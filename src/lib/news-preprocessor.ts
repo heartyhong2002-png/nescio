@@ -1,0 +1,216 @@
+import type { NewsItem } from "./types";
+
+/**
+ * 다국어(한국·일본·중국·대만·홍콩·영문) 증시 뉴스 전용 전처리 파이프라인.
+ *
+ * 1. 유니코드 NFKC 정규화 & 10진/16진 HTML 엔티티 디코딩 (전각 문자/기호 정리)
+ * 2. 언론사별 반복 접미사(`| ビジネス | 東洋経済オンライン` 등) 및 Google News 중복 description 제거
+ * 3. 종목 직접 언급 + 증시 핵심 키워드(실적·수주·목표가·배당·외인수급) + 최신성 기반 관련성 랭킹
+ * 4. 번역 결과 Sanity Check (깨진 유니코드 기호 `℉㎝` 및 엔화→원화 오역 탐지)
+ */
+
+const DIRECT_MEDIA_SOURCES = new Set([
+  "한국경제",
+  "아시아경제",
+  "NHK 경제",
+  "東洋経済(동양경제)",
+  "Yahoo!ニュース",
+  "Nikkei Asia",
+  "鉅亨網(거형망)",
+  "中央社(CNA)",
+  "自由時報(LTN)",
+  "新浪财经(시나재경)",
+]);
+
+const HIGH_SIGNAL_KEYWORDS =
+  /실적|영업이익|매출|수주|공급계약|목표가|목표주가|배당|자사주|유상증자|외국인|기관|공매도|가이던스|어닝|신고가|급등|급락|業績|営業利益|上方修正|下方修正|決算|配当|自社株|受注|目標株価|増益|減益|财报|財報|营收|營收|净利润|淨利|分红|分紅|目标价|目標價|外资|外資|法说会|法說會|订单|訂單|业绩|業績|earnings|revenue|profit|guidance|target|dividend|buyback|upgrade|downgrade|forecast|margin|surge|plunge/i;
+
+function decodeHtmlEntities(text: string): string {
+  return text
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => {
+      const code = Number.parseInt(hex, 16);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : "";
+    })
+    .replace(/&#(\d+);/g, (_, dec) => {
+      const code = Number.parseInt(dec, 10);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : "";
+    })
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, "&")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">");
+}
+
+/** HTML 제거 + 엔티티 디코딩 + NFKC 전각→반각 정규화 + 공백 정리 */
+export function normalizeNewsText(raw: string): string {
+  if (!raw) return "";
+  return decodeHtmlEntities(raw.replace(/<[^>]+>/g, " "))
+    .normalize("NFKC")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** 제목 끝의 언론사/섹션 중복 접미사 제거 */
+export function stripMediaNoise(rawTitle: string, source?: string): string {
+  let title = normalizeNewsText(rawTitle);
+  if (!title) return "";
+
+  if (source) {
+    const normalizedSource = normalizeNewsText(source);
+    if (normalizedSource && title.endsWith(` - ${normalizedSource}`)) {
+      title = title.slice(0, -(normalizedSource.length + 3)).trim();
+    }
+  }
+
+  // 예: "... | ビジネス | 東洋経済オンライン", "... | 證券 | 工商時報"
+  title = title.replace(/\s*\|\s*[^|]{1,24}\s*\|\s*[^|]{1,30}$/, "").trim();
+  // 끝의 단독 언론사 파이프 접미사 (예: " ... | 東洋経済オンライン")
+  title = title.replace(/\s*\|\s*(?:東洋経済オンライン|日本経済新聞|Yahoo!ニュース|Nikkei Asia|工商時報|經濟日報|鉅亨網)$/i, "").trim();
+
+  return title;
+}
+
+/** 중복 키 생성용(공백·기호 제거 소문자) */
+export function dedupeTitleKey(title: string): string {
+  return normalizeNewsText(title)
+    .replace(/[^\p{L}\p{N}]/gu, "")
+    .toLowerCase();
+}
+
+/** Google News RSS 등에서 description이 제목 반복에 불과할 때 제거해 LLM 토큰 절약 */
+export function cleanNewsDescription(rawDescription: string, cleanTitle: string): string {
+  const desc = normalizeNewsText(rawDescription);
+  if (!desc) return "";
+
+  const titleKey = dedupeTitleKey(cleanTitle);
+  const descKey = dedupeTitleKey(desc);
+  // 요약이 제목과 같거나 제목 뒤에 언론사명 정도만 붙은 경우(길이 차이 20자 이내) 중복 요약으로 제거
+  if (titleKey && (descKey === titleKey || (descKey.startsWith(titleKey) && descKey.length - titleKey.length <= 20))) {
+    return "";
+  }
+  return desc.length > 240 ? `${desc.slice(0, 240).trim()}…` : desc;
+}
+
+export type NewsRankContext = {
+  koName?: string;
+  localName?: string;
+  englishName?: string;
+  nowMs?: number;
+};
+
+/** 종목 직접 언급 + 증시 핵심 키워드 + 1차 언론사 + 최신성 가중치 점수 */
+export function scoreNewsRelevance(item: NewsItem, context: NewsRankContext): number {
+  let score = 0;
+  const titleLower = item.title.toLowerCase();
+  const combined = `${item.title} ${item.description}`;
+
+  // 1. 종목명 직접 언급 (+3)
+  const nameTokens = [
+    context.koName?.trim(),
+    context.localName?.trim(),
+    context.englishName?.trim().split(/\s+/)[0],
+  ].filter((t): t is string => !!t && t.length >= 2);
+
+  if (nameTokens.some((token) => titleLower.includes(token.toLowerCase()))) {
+    score += 3;
+  }
+
+  // 2. 핵심 증시/실적/수급 키워드 (+2)
+  if (HIGH_SIGNAL_KEYWORDS.test(combined)) {
+    score += 2;
+  }
+
+  // 3. 현지/국내 1차 언론사 직접 피드 보너스 (+1)
+  if (item.source && DIRECT_MEDIA_SOURCES.has(item.source)) {
+    score += 1;
+  }
+
+  // 4. 최신성 보정 (-1 ~ +2)
+  const nowMs = context.nowMs ?? Date.now();
+  const pubMs = new Date(item.pubDate).getTime();
+  if (!Number.isNaN(pubMs)) {
+    const ageHours = (nowMs - pubMs) / (1000 * 60 * 60);
+    if (ageHours <= 24) score += 2;
+    else if (ageHours <= 72) score += 1;
+    else if (ageHours > 24 * 7) score -= 1;
+  }
+
+  return score;
+}
+
+/**
+ * 수집된 뉴스 배열을 정규화·노이즈 제거·중복 병합·관련성+최신순 랭킹으로 전처리한다.
+ */
+export function preprocessAndRankNews(
+  items: NewsItem[],
+  context: NewsRankContext & { maxItems?: number } = {},
+): NewsItem[] {
+  const byKey = new Map<string, NewsItem>();
+
+  for (const raw of items) {
+    const title = stripMediaNoise(raw.title, raw.source);
+    if (!title || !raw.link) continue;
+    const description = cleanNewsDescription(raw.description, title);
+    const cleaned: NewsItem = {
+      ...raw,
+      title,
+      description,
+    };
+
+    const key = dedupeTitleKey(title);
+    if (!key) continue;
+
+    const existing = byKey.get(key);
+    if (!existing) {
+      byKey.set(key, cleaned);
+    } else {
+      // 동일 기사라면 description이 더 풍부하거나 1차 언론사인 항목을 우선 보존
+      const existingDirect = existing.source ? DIRECT_MEDIA_SOURCES.has(existing.source) : false;
+      const candidateDirect = cleaned.source ? DIRECT_MEDIA_SOURCES.has(cleaned.source) : false;
+      if ((!existingDirect && candidateDirect) || (!existing.description && cleaned.description)) {
+        byKey.set(key, cleaned);
+      }
+    }
+  }
+
+  const scored = [...byKey.values()].map((item) => ({
+    item,
+    score: scoreNewsRelevance(item, context),
+    pubMs: new Date(item.pubDate).getTime(),
+  }));
+
+  scored.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    const aValid = !Number.isNaN(a.pubMs);
+    const bValid = !Number.isNaN(b.pubMs);
+    if (aValid && bValid && b.pubMs !== a.pubMs) return b.pubMs - a.pubMs;
+    if (aValid && !bValid) return -1;
+    if (!aValid && bValid) return 1;
+    return 0;
+  });
+
+  const maxItems = context.maxItems ?? 40;
+  return scored.slice(0, maxItems).map((entry) => entry.item);
+}
+
+/**
+ * 번역 출력 후처리 검증(Sanity Check).
+ * - 깨진 유니코드 기호(℉, ㎝,  등 Letterlike/CJK Compatibility 이상 토큰) 차단
+ * - 일본어 원문(億円/兆円)이 한국어 '원'으로 오역된 경우 차단
+ * - 최소 1자 이상의 한글 포함 여부 확인
+ */
+export function isValidKoreanTranslation(translated: string, original: string): boolean {
+  const ko = translated.trim();
+  const orig = original.trim();
+  if (!ko || ko === orig) return false;
+  if (!/[가-힣]/.test(ko)) return false;
+  // 깨진 특수문자 / CJK 호환 단위 기호(℉, ㎝ 등) / replacement char() 차단
+  if (/[\u2100-\u214F\u3300-\u33FF\uFFFD]/.test(ko)) return false;
+  // 일본 엔화(億円/兆円)가 한국 '원'으로 오역되고 '엔' 표기가 빠진 경우 차단
+  if (/[億兆万]円/.test(orig) && /[억조만]\s*원/.test(ko) && !ko.includes("엔")) {
+    return false;
+  }
+  return true;
+}

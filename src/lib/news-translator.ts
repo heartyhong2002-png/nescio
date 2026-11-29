@@ -47,6 +47,20 @@ export function needsKoreanTranslation(item: Pick<NewsItem, "title" | "language"
   return !/[가-힣]/.test(item.title) && /[A-Za-z\u3040-\u30ff\u4e00-\u9fff]/.test(item.title);
 }
 
+export function isSaneKoreanTranslation(translated: string, original: string): boolean {
+  const ko = translated.trim();
+  const orig = original.trim();
+  if (!ko || ko === orig) return false;
+  if (!/[가-힣]/.test(ko)) return false;
+  // 깨진 특수문자 / CJK 호환 단위 기호(℉, ㎝ 등) / replacement char 차단
+  if (/[\u2100-\u214F\u3300-\u33FF\uFFFD]/.test(ko)) return false;
+  // 일본 엔화(億円/兆円)가 한국 '원'으로 오역되고 '엔' 표기가 빠진 경우 차단
+  if (/[億兆万]円/.test(orig) && /[억조만]\s*원/.test(ko) && !ko.includes("엔")) {
+    return false;
+  }
+  return true;
+}
+
 export function parseTranslationBatch(raw: string, expectedCount: number): string[] | null {
   const cleaned = raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
   if (!cleaned) return null;
@@ -239,9 +253,14 @@ export async function translateOverseasNewsTitles(
         try {
           const raw = await provider.call();
           const parsed = parseTranslationBatch(raw, pendingTitles.length);
+          // 배치 결과 중 절반 이상이 정상 한국어 번역(깨진 기호·엔→원 오역 없음)일 때만 채택
           if (parsed) {
-            translated = parsed;
-            break;
+            const validCount = parsed.filter((ko, idx) => isSaneKoreanTranslation(ko, pendingTitles[idx])).length;
+            if (validCount >= Math.ceil(pendingTitles.length / 2)) {
+              translated = parsed;
+              break;
+            }
+            console.warn("[news-translator] 번역 품질 검증 탈락(깨진 토큰/통화 오역), 다음 제공자로 폴백");
           }
         } catch (error) {
           console.warn(
@@ -256,7 +275,7 @@ export async function translateOverseasNewsTitles(
       const expiresAt = Date.now() + CACHE_TTL_MS;
       pendingTitles.forEach((orig, idx) => {
         const ko = translated![idx];
-        if (ko && ko !== orig) {
+        if (ko && (options?.translator ? ko !== orig : isSaneKoreanTranslation(ko, orig))) {
           translationCache.set(orig, { value: ko, expiresAt });
         }
       });

@@ -96,10 +96,11 @@
 - **공용 타입·포맷·KRX 호환**: `src/lib/types.ts`, `src/lib/format.ts`, `src/lib/krx.ts`
 - **해외 주식 수집 엔진(신규)**: `src/lib/overseas-stocks.ts` (`yahoo-finance2` v4 기반, 별도 API 키 불필요)
 - **기존 API 라우트 해외 분기**: `src/app/api/stocks/route.ts`, `src/app/api/price-summary/route.ts`, `src/app/api/price-history/route.ts`, `src/app/api/valuation/route.ts`
-- **자동화 테스트(신규)**: `tests/overseas-stocks.test.mjs`, `tests/overseas-news-local.test.mjs`
-- **3국 현지 언론사 직접 피드 & 배치 번역(신규)**:
+- **자동화 테스트(신규)**: `tests/overseas-stocks.test.mjs`, `tests/overseas-news-local.test.mjs`, `tests/news-preprocessor.test.mjs`
+- **3국 현지 언론사 직접 피드 · 전처리 · 배치 번역(신규)**:
   - `src/lib/local-media-feeds.ts`: 일본(NHK 경제·동양경제·Yahoo!뉴스·Nikkei Asia), 대만(鉅亨網 cnyes·중앙사 CNA·자유시보 LTN), 중국/홍콩(新浪财经 Sina Finance) 직접 피드 수집(3분 캐시, 종목명/경계 코드 매칭)을 `src/lib/news-sources.ts` 병렬 집계에 추가.
-  - `src/lib/news-translator.ts`: `NewsItem.translatedTitle` 선택 필드를 추가하고 `Groq(openai/gpt-oss-120b) → Gemini(gemini-3.5-flash) → Ollama(qwen2.5:7b, OLLAMA_BASE_URL 설정 시 비상 폴백; OLLAMA_TRANSLATE_PRIORITY=primary 시 1순위)` 1회 JSON 배치 번역(6시간 캐시, 실패 시 원문 무중단 폴백)을 연결. `src/components/CauseDetailView.tsx`에서 번역 제목 + 원문 병기 및 현지 언어 배지 표기.
+  - `src/lib/news-preprocessor.ts`: NFKC 전각 정규화, 10진/16진 HTML 엔티티 디코딩, 언론사 파이프 접미사 및 Google News 중복 `description` 제거, `종목명 직접 언급 + 증시 핵심 키워드 + 1차 언론사 + 최신성` 복합 랭킹 적용.
+  - `src/lib/news-translator.ts`: `NewsItem.translatedTitle` 선택 필드를 추가하고 `Groq(openai/gpt-oss-120b) → Gemini(gemini-3.5-flash) → Ollama(qwen2.5:7b, OLLAMA_BASE_URL 설정 시 비상 폴백; OLLAMA_TRANSLATE_PRIORITY=primary 시 1순위)` 1회 JSON 배치 번역(6시간 캐시, 깨진 기호·엔→원 오역 Sanity Check 및 실패 시 원문 무중단 폴백)을 연결. `src/components/CauseDetailView.tsx`에서 번역 제목 + 원문 병기 및 현지 언어 배지 표기.
 
 ### 2. 공용 계약 변경점 (100% 하위 호환)
 - `Market`: 기존 국내 6개(`DomesticMarket`) + 해외 5개(`OverseasMarket`: `"TSE" | "SSE" | "SZSE" | "HKEX" | "TWSE"`)로 확장.

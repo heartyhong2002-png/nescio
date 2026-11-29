@@ -1,5 +1,6 @@
 import YahooFinance from "yahoo-finance2";
 import { getNewsFromLocalMedia } from "./local-media-feeds";
+import { preprocessAndRankNews } from "./news-preprocessor";
 import { translateOverseasNewsTitles } from "./news-translator";
 import {
   extractEnglishSearchName,
@@ -215,29 +216,6 @@ async function getNewsFromGoogleNews(query: string, language: "ko" | "en", limit
   return getNewsFromGoogleNewsWithLocale(query, locale, language, limit);
 }
 
-/** 두 뉴스 항목이 사실상 같은 기사(제목이 거의 동일)인지 — 소스 간 중복 제거용. */
-function normalizeTitle(title: string): string {
-  return title.replace(/\s+/g, "").replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
-}
-
-function dedupeAndSort(items: NewsItem[]): NewsItem[] {
-  const seen = new Set<string>();
-  const unique = items.filter((item) => {
-    const key = normalizeTitle(item.title);
-    if (!key || seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-  return unique.sort((a, b) => {
-    const bTime = new Date(b.pubDate).getTime();
-    const aTime = new Date(a.pubDate).getTime();
-    // 날짜 파싱 실패(NaN)는 맨 뒤로 보낸다.
-    if (Number.isNaN(aTime)) return 1;
-    if (Number.isNaN(bTime)) return -1;
-    return bTime - aTime;
-  });
-}
-
 function withTimeoutPromise<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
@@ -380,7 +358,13 @@ export async function getNewsMultiSource(name: string, ticker?: string): Promise
     }
   });
 
-  const sorted = dedupeAndSort(merged).slice(0, MAX_MERGED_NEWS);
-  // 해외/현지어 뉴스 제목이 포함되어 있으면 Groq -> Gemini 1회 배치 호출로 한국어 번역 제목을 덧붙인다(실패 시 원문 유지).
-  return translateOverseasNewsTitles(sorted);
+  // NFKC 정규화·언론사 접미사 제거·중복 요약 정제·관련성+최신순 랭킹 전처리 적용
+  const preprocessed = preprocessAndRankNews(merged, {
+    koName: koQuery,
+    localName: normalizedTicker ? LOCAL_NAME_MAP[normalizedTicker] : undefined,
+    englishName,
+    maxItems: MAX_MERGED_NEWS,
+  });
+  // 해외/현지어 뉴스 제목이 포함되어 있으면 1회 배치 호출로 한국어 번역 제목을 덧붙인다(실패 시 원문 유지).
+  return translateOverseasNewsTitles(preprocessed);
 }

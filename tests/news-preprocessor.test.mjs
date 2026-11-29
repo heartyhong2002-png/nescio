@@ -1,0 +1,102 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  cleanNewsDescription,
+  isValidKoreanTranslation,
+  normalizeNewsText,
+  preprocessAndRankNews,
+  stripMediaNoise,
+} from "../src/lib/news-preprocessor.ts";
+import { isSaneKoreanTranslation } from "../src/lib/news-translator.ts";
+
+test("normalizeNewsText decodes numeric/hex HTML entities and normalizes full-width characters (NFKC)", () => {
+  assert.equal(normalizeNewsText("Ａ１４&#x300C;テスト&#x300D;&nbsp;<b>３兆円</b>"), "A14「テスト」 3兆円");
+  assert.equal(normalizeNewsText("Toyota&#39;s EV &amp; AI"), "Toyota's EV & AI");
+});
+
+test("stripMediaNoise removes pipe media suffixes and duplicate Google News source suffixes", () => {
+  assert.equal(
+    stripMediaNoise("トヨタ業績上方修正 | ビジネス | 東洋経済オンライン", "東洋経済(동양경제)"),
+    "トヨタ業績上方修正",
+  );
+  assert.equal(
+    stripMediaNoise("台積電營收創新高 - 工商時報", "工商時報"),
+    "台積電營收創新高",
+  );
+});
+
+test("cleanNewsDescription drops redundant title-only Google News descriptions and preserves rich summaries", () => {
+  assert.equal(cleanNewsDescription("トヨタ業績上方修正 日本経済新聞", "トヨタ業績上方修正"), "");
+  const rich = cleanNewsDescription("トヨタ自動車は今期の営業利益見通しを3兆4000億円へ引き上げた。", "トヨタ業績上方修正");
+  assert.ok(rich.includes("3兆4000億円"));
+});
+
+test("preprocessAndRankNews deduplicates cross-source articles and ranks high-signal stock news above noise", () => {
+  const nowMs = Date.parse("2026-11-30T05:00:00Z");
+  const items = [
+    {
+      title: "오늘의 날씨와 여행 추천",
+      description: "주말 나들이",
+      link: "https://a",
+      pubDate: "2026-11-30T04:50:00Z",
+      source: "블로그",
+      language: "ko",
+    },
+    {
+      title: "トヨタ 今年度の営業利益を上方修正",
+      description: "トヨタ自動車は今期の営業利益見通しを引き上げた。",
+      link: "https://b",
+      pubDate: "2026-11-29T10:00:00Z",
+      source: "NHK 경제",
+      language: "ja",
+    },
+    {
+      // 동일 기사 중복 (구글뉴스에서 description이 비어 있음)
+      title: "トヨタ 今年度の営業利益を上方修正 - NHK",
+      description: "トヨタ 今年度の営業利益を上方修正 NHK",
+      link: "https://c",
+      pubDate: "2026-11-29T10:00:00Z",
+      source: "NHK",
+      language: "ja",
+    },
+  ];
+
+  const ranked = preprocessAndRankNews(items, {
+    koName: "도요타",
+    localName: "トヨタ",
+    englishName: "Toyota Motor",
+    nowMs,
+  });
+
+  // 중복 제거되어 2건만 남고, 종목명+실적+1차언론사 기사(NHK)가 1순위로 랭킹됨
+  assert.equal(ranked.length, 2);
+  assert.equal(ranked[0].source, "NHK 경제");
+  assert.ok(ranked[0].description.includes("営業利益"));
+});
+
+test("isValidKoreanTranslation and isSaneKoreanTranslation reject corrupted symbols and JPY->KRW mistranslations", () => {
+  // 정상 번역 통과
+  assert.equal(
+    isValidKoreanTranslation(
+      "도요타, 올해 실적 전망 상향 조정… 영업이익 3조 4천억 엔",
+      "トヨタ 今年度の業績見通しを上方修正 営業利益は3兆4000億円",
+    ),
+    true,
+  );
+  // 깨진 기호(℉, ㎝) 차단
+  assert.equal(
+    isSaneKoreanTranslation(
+      "테이℉㎝에LEC, AI 설계 도구 A14 도입",
+      "台積電展示AI設計套件A14布局布線可由AI輔助",
+    ),
+    false,
+  );
+  // 엔화(億円)를 한국 '원'으로 오역한 경우 차단
+  assert.equal(
+    isSaneKoreanTranslation(
+      "토요타, 올해 영업이익 3조 4000억원으로 상향 조정",
+      "トヨタ 今年度の業績見通しを上方修正 営業利益は3兆4000億円",
+    ),
+    false,
+  );
+});
