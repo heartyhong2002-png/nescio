@@ -3,7 +3,15 @@ import { requireAuth } from "@/lib/require-auth";
 import { serverEnv, resolveGroqModel, resolveGeminiModel } from "@/lib/server-env";
 import { getPriceForTicker } from "@/lib/krx";
 import { fetchMajorRatesSummary, fetchInternationalRatesSummary } from "@/lib/exim";
+import { formatCurrencyLabel, formatMarketCap, formatPrice } from "@/lib/format";
 import { getNewsMultiSource } from "@/lib/news-sources";
+import {
+  fetchOverseasPriceSummary,
+  inferCurrencyFromTicker,
+  inferMarketFromTicker,
+  isOverseasTicker,
+  normalizeOverseasTicker,
+} from "@/lib/overseas-stocks";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { fetchStockMultiSignals, formatSignalsForPrompt, StockMultiSignals } from "@/lib/stock-signals";
 import { createClient as createServerSupabaseClient } from "@/lib/supabase/server";
@@ -381,6 +389,29 @@ function formatHistoryContext(rows: HistoryRow[]): string {
 // ---------------------------------------------------------------------------
 // 1단계: NVIDIA Nemotron (폴백 Gemini) — 사실 확인 목적의 원본 분석 (formal한 문체, 캐릭터 없음)
 // ---------------------------------------------------------------------------
+const OVERSEAS_MARKET_META: Record<string, { label: string; fxHint: string }> = {
+  TSE: {
+    label: "일본 도쿄증권거래소(TSE, JPY 엔)",
+    fxHint: "엔/원 및 달러/엔 환율 흐름이 일본 수출주·내수주 실적과 투자심리에 미치는 영향을 연관성이 확인될 때 자연스럽게 연결해라.",
+  },
+  SSE: {
+    label: "중국 상해증권거래소(SSE, CNY 위안)",
+    fxHint: "위안/원 환율, 중국 경기부양·내수 정책 및 글로벌 공급망 이슈와의 연관성이 확인될 때 자연스럽게 연결해라.",
+  },
+  SZSE: {
+    label: "중국 심천증권거래소(SZSE, CNY 위안)",
+    fxHint: "위안/원 환율, 중국 기술·배터리·제조업 업황 및 글로벌 수요 흐름과의 연관성이 확인될 때 자연스럽게 연결해라.",
+  },
+  HKEX: {
+    label: "홍콩증권거래소(HKEX, HKD 홍콩달러)",
+    fxHint: "홍콩달러(HKD)·위안화 환율, 중국 빅테크 규제·소비 흐름 및 글로벌 자금 유입과의 연관성이 확인될 때 자연스럽게 연결해라.",
+  },
+  TWSE: {
+    label: "대만증권거래소(TWSE, TWD 대만달러)",
+    fxHint: "대만달러(TWD)·달러 환율과 글로벌 AI·반도체·파운드리 업황과의 연관성이 확인될 때 자연스럽게 연결해라.",
+  },
+};
+
 function buildRawAnalysisPrompt(
   name: string,
   ticker: string,
@@ -391,7 +422,12 @@ function buildRawAnalysisPrompt(
   historySummary: string,
   signalsSummary: string,
 ) {
-  const priceText = `종가: ${price.close ?? "데이터 없음"}, 등락률: ${price.changeRate ?? "데이터 없음"}%, 시가총액: ${price.marketCap ?? "데이터 없음"}`;
+  const overseas = isOverseasTicker(ticker);
+  const currency = price.currency ?? inferCurrencyFromTicker(ticker);
+  const unitLabel = formatCurrencyLabel(currency);
+  const closeStr = price.close !== null ? `${formatPrice(price.close, currency)} ${unitLabel} (${currency})` : "데이터 없음";
+  const capStr = price.marketCap !== null ? formatMarketCap(price.marketCap, currency) : "데이터 없음";
+  const priceText = `종가: ${closeStr}, 등락률: ${price.changeRate ?? "데이터 없음"}%, 시가총액: ${capStr}`;
   const newsText = news.length
     ? news.map((item, index) => `${index}. ${item.title} (${item.pubDate})\n${item.description.slice(0, 180)}`).join("\n")
     : "관련 뉴스 없음";
@@ -403,6 +439,42 @@ function buildRawAnalysisPrompt(
   const signalsBlock = signalsSummary
     ? `\n[6대 다차원 정량·공시·수급·컨센서스·기술적 시그널]\n${signalsSummary}\n`
     : "";
+
+  if (overseas) {
+    const market = inferMarketFromTicker(ticker) ?? "TSE";
+    const meta = OVERSEAS_MARKET_META[market] ?? {
+      label: `해외 거래소(${market}, ${currency})`,
+      fxHint: "해당 국가 환율과 글로벌 거시·업종 흐름을 연관성이 확인될 때 자연스럽게 연결해라.",
+    };
+    const system =
+      "너는 아시아·글로벌 주식 리서치 애널리스트다. 제공된 해외 종목의 현지 통화 시세, 해외·국내 뉴스, 주요 환율 및 국제금리를 종합해 " +
+      "한국 투자자가 이해하기 쉽게 한국어로 분석하라. 현지 통화 단위를 정확히 표기하고 원화로 임의 환산하거나 없는 국내 수급·DART 공시를 지어내지 마라. " +
+      "확인된 사실과 해석을 구분하고, 투자 매수·매도 권유나 확정적인 미래 예측은 하지 말라.";
+    const prompt = `다음은 ${meta.label} 상장 종목 ${name}(${ticker})의 최근 시세, 관련 뉴스(영문·국문), 그리고 오늘의 주요 환율·국제금리다.
+
+[시세 데이터 (통화: ${currency} / ${unitLabel})]
+${priceText}
+${historyText}
+[오늘의 환율(매매기준율, 참고용)]
+${fxText}
+
+[오늘의 국제금리(참고용)]
+${intlRateText}
+
+[관련 뉴스]
+${newsText}
+
+아래 형식으로 한국어 종합 분석을 작성해라.
+1. 최근 주가 흐름 (현지 통화 ${unitLabel} 기준 가격과 등락률 정확히 표기)
+2. 핵심 뉴스 및 실적·업황 이슈 요약 (영문 기사의 핵심 내용을 한국어로 정확히 번역·정리)
+3. 주가 변동 원인: 뉴스·실적·업종 흐름·거시/환율 요인을 연결한 원인 분석.
+   ${meta.fxHint}
+4. 긍정 요인과 부정 요인
+5. 추가 확인할 리스크와 다음에 관찰할 지표
+과거 분석 이력이 주어졌다면, 이번 분석이 그 흐름과 어떻게 이어지는지(반복되는지, 달라졌는지)도 간단히 짚어줘라 — 단, 오늘 데이터가 우선이다.
+각 항목은 간결한 bullet로 작성하고, 전체 답변은 1,500자 이내로 끝내라. 근거가 부족하면 '판단 유보'라고 표시해라.`;
+    return { system, prompt };
+  }
 
   const system =
     "너는 한국 주식 리서치 애널리스트다. 제공된 뉴스뿐만 아니라 투자자별 수급(외인·기관·개인), 최근 전자공시, 증권사 컨센서스, " +
@@ -556,20 +628,22 @@ function buildRuleBasedRawAnalysis(
   news: NewsItem[],
   signalsSummary: string,
 ): string {
+  const unitLabel = formatCurrencyLabel(price.currency);
   const changeText =
     price.changeRate === null ? "등락률 데이터 없음" : `조회된 등락률 ${price.changeRate > 0 ? "+" : ""}${price.changeRate.toFixed(2)}%`;
-  const closeText = price.close === null ? "현재가 데이터 없음" : `조회된 기준 가격 ${price.close.toLocaleString("ko-KR")}원`;
+  const closeText =
+    price.close === null ? "현재가 데이터 없음" : `조회된 기준 가격 ${formatPrice(price.close, price.currency)}${unitLabel}`;
   const newsText = news.length
     ? news.slice(0, 5).map((item) => `- ${item.title} (발행: ${item.pubDate || "시각 미상"})`).join("\n")
     : "관련 뉴스가 수집되지 않았습니다.";
 
-  return `[자동 대체 분석: AI 분석 제공자들이 응답하지 않아 확인된 6대 시장 시그널과 뉴스 입력만 정리]
+  return `[자동 대체 분석: AI 분석 제공자들이 응답하지 않아 확인된 시세·시그널과 뉴스 입력만 정리]
 종목: ${name}
 시세: ${closeText}, ${changeText}.
 ${signalsSummary ? `\n[6대 다차원 시장 시그널]\n${signalsSummary}\n` : ""}
 확인된 뉴스:
 ${newsText}
-주의: 이 정보만으로 단일 원인을 확정할 수 없으나, 수급·공시·업종 흐름을 함께 참고하세요.`;
+주의: 이 정보만으로 단일 원인을 확정할 수 없으나, 최근 뉴스와 시장 흐름을 함께 참고하세요.`;
 }
 
 function buildRuleBasedBriefing(
@@ -659,10 +733,13 @@ function buildRuleBasedBriefing(
     });
   }
 
+  const summaryText = signals
+    ? "시세와 뉴스, 투자자별 수급(외인·기관·개인), 최근 전자공시, 증권사 컨센서스, 기술적 지표 및 동종 업종 흐름을 종합 정리했어요."
+    : "조회된 현지 시세와 최신 뉴스, 환율·거시 흐름을 바탕으로 핵심 이슈를 정리했어요.";
   return {
     oneLiner: `${name}은(는) ${move}. ${signals ? signals.investorFlow.summary : ""}`.trim(),
     causes: causes.slice(0, 3),
-    aiComment: `시세와 뉴스, 투자자별 수급(외인·기관·개인), 최근 전자공시, 증권사 컨센서스, 기술적 지표 및 동종 업종 흐름을 종합 정리했어요.\n\n${DISCLAIMER}`,
+    aiComment: `${summaryText}\n\n${DISCLAIMER}`,
   };
 }
 
@@ -708,13 +785,26 @@ async function saveAnalysisForUser(userId: string, ticker: string, name: string,
 }
 
 async function generateAnalysis(userId: string, name: string, ticker: string, tone: Tone): Promise<AnalysisResponseData> {
+  const overseas = isOverseasTicker(ticker);
+  const normalizedTicker = overseas ? normalizeOverseasTicker(ticker) : ticker;
+  const fallbackPrice: Price = overseas
+    ? { close: null, changeRate: null, marketCap: null, currency: inferCurrencyFromTicker(normalizedTicker) }
+    : { close: null, changeRate: null, marketCap: null };
+
   const [news, price, fxSummary, intlRateSummary, historySummary, multiSignals] = await Promise.all([
-    withTimeout(getNewsMultiSource(name, ticker), OPTIONAL_INPUT_TIMEOUT_MS, "뉴스 수집", [] as NewsItem[]),
-    withTimeout(getPriceForTicker(ticker), OPTIONAL_INPUT_TIMEOUT_MS, "시세 수집", { close: null, changeRate: null, marketCap: null }),
+    withTimeout(getNewsMultiSource(name, normalizedTicker), OPTIONAL_INPUT_TIMEOUT_MS, "뉴스 수집", [] as NewsItem[]),
+    withTimeout(
+      overseas ? fetchOverseasPriceSummary(normalizedTicker) : getPriceForTicker(normalizedTicker),
+      OPTIONAL_INPUT_TIMEOUT_MS,
+      overseas ? "해외 시세 수집" : "시세 수집",
+      fallbackPrice,
+    ),
     withTimeout(fetchMajorRatesSummary(), OPTIONAL_INPUT_TIMEOUT_MS, "환율 수집", ""),
     withTimeout(fetchInternationalRatesSummary(), OPTIONAL_INPUT_TIMEOUT_MS, "국제금리 수집", ""),
-    withTimeout(fetchAnalysisHistory(userId, ticker).then(formatHistoryContext), OPTIONAL_INPUT_TIMEOUT_MS, "이력 컨텍스트", ""),
-    withTimeout(fetchStockMultiSignals(ticker), OPTIONAL_INPUT_TIMEOUT_MS, "6대 멀티시그널 수집", null),
+    withTimeout(fetchAnalysisHistory(userId, normalizedTicker).then(formatHistoryContext), OPTIONAL_INPUT_TIMEOUT_MS, "이력 컨텍스트", ""),
+    overseas
+      ? Promise.resolve(null)
+      : withTimeout(fetchStockMultiSignals(normalizedTicker), OPTIONAL_INPUT_TIMEOUT_MS, "6대 멀티시그널 수집", null),
   ]);
 
   const signalsSummary = multiSignals ? formatSignalsForPrompt(multiSignals) : "";
@@ -779,7 +869,8 @@ export async function POST(request: Request) {
     const tone: Tone =
       typeof requestedTone === "string" && requestedTone in TONE_RULES ? (requestedTone as Tone) : DEFAULT_TONE;
     const forceRefresh = (body as { refresh?: unknown }).refresh === true;
-    const tickerKey = typeof ticker === "string" ? ticker : "";
+    const rawTicker = typeof ticker === "string" ? ticker.trim() : "";
+    const tickerKey = isOverseasTicker(rawTicker) ? normalizeOverseasTicker(rawTicker) : rawTicker;
     const cacheKey = `${auth.user.id}:${tickerKey || name}:${tone}`;
 
     if (!forceRefresh) {

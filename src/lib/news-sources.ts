@@ -1,5 +1,11 @@
+import YahooFinance from "yahoo-finance2";
+import { extractEnglishSearchName, extractKoreanSearchName } from "./overseas-news-helpers";
+import { isOverseasTicker, normalizeOverseasTicker } from "./overseas-stocks";
 import { serverEnv } from "./server-env";
 import { NewsItem } from "./types";
+
+const yahooFinance = new YahooFinance({ suppressNotices: ["yahooSurvey"] });
+const YAHOO_NEWS_TIMEOUT_MS = 4_500;
 
 /**
  * 뉴스 소스 다중화.
@@ -43,21 +49,7 @@ const FETCH_HEADERS = {
 // 비용도 늘어난다. 합치기 전 소스별 개수는 각 fetch 함수 안에서 개별적으로 제한한다.
 const MAX_MERGED_NEWS = 40;
 
-// 종목의 해외 보도를 찾기 위한 영문명 매핑. 여기 없는 종목은 영문 Google News 쿼리를
-// 건너뛴다(매핑 없이 한글 종목명으로 영어 로케일 검색을 하면 관련 없는 결과만 나옴).
-// 커버리지를 넓히려면 이 표에 항목을 추가하면 된다.
-const GLOBAL_NAME_MAP: Record<string, string> = {
-  "000660": "SK Hynix",
-  "005930": "Samsung Electronics",
-  "035420": "Naver Corporation",
-  "035720": "Kakao Corp",
-  "373220": "LG Energy Solution",
-  "005380": "Hyundai Motor",
-  "000270": "Kia Corporation",
-  "051910": "LG Chem",
-  "006400": "Samsung SDI",
-  "207940": "Samsung Biologics",
-};
+// 영문명 매핑(GLOBAL_NAME_MAP) 및 검색어 추출 헬퍼는 overseas-news-helpers.ts에서 관리한다.
 
 function clean(value: string) {
   return value
@@ -228,32 +220,121 @@ function dedupeAndSort(items: NewsItem[]): NewsItem[] {
   });
 }
 
+function withTimeoutPromise<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} 시간 초과 (${timeoutMs}ms)`)), timeoutMs);
+  });
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
+async function resolveOverseasEnglishName(ticker: string): Promise<string | undefined> {
+  try {
+    const normalized = normalizeOverseasTicker(ticker);
+    const quote = (await withTimeoutPromise(
+      yahooFinance.quote(normalized),
+      YAHOO_NEWS_TIMEOUT_MS,
+      `Yahoo 영문명 조회(${normalized})`,
+    )) as { shortName?: string; longName?: string } | null | undefined;
+    const raw = (quote?.shortName || quote?.longName || "").trim();
+    return raw || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function formatYahooPublishDate(raw: unknown): string {
+  if (raw instanceof Date && !Number.isNaN(raw.getTime())) {
+    return raw.toISOString();
+  }
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    const ms = raw > 1e12 ? raw : raw * 1000;
+    const dt = new Date(ms);
+    if (!Number.isNaN(dt.getTime())) return dt.toISOString();
+  }
+  if (typeof raw === "string" && raw.trim()) {
+    const dt = new Date(raw);
+    if (!Number.isNaN(dt.getTime())) return dt.toISOString();
+  }
+  return "";
+}
+
+async function getNewsFromYahooFinance(query: string): Promise<NewsItem[]> {
+  const trimmed = query.trim();
+  if (!trimmed) return [];
+  const result = await withTimeoutPromise(
+    yahooFinance.search(trimmed, { newsCount: 10, quotesCount: 0 }),
+    YAHOO_NEWS_TIMEOUT_MS,
+    `Yahoo Finance 뉴스(${trimmed})`,
+  );
+  const items = Array.isArray(result?.news) ? result.news : [];
+  return items
+    .map((raw) => {
+      const item = raw as {
+        title?: string;
+        link?: string;
+        publisher?: string;
+        providerPublishTime?: Date | number | string;
+        type?: string;
+      };
+      const title = clean(item.title ?? "");
+      const link = (item.link ?? "").trim();
+      const source = (item.publisher ?? "Yahoo Finance").trim() || "Yahoo Finance";
+      return {
+        title,
+        description: title,
+        link,
+        pubDate: formatYahooPublishDate(item.providerPublishTime),
+        source,
+        language: "en" as const,
+      };
+    })
+    .filter((item) => item.title && item.link);
+}
+
 /**
- * 시도 가능한 모든 뉴스 소스를 병렬로 호출해 합친다. ticker가 GLOBAL_NAME_MAP에 있으면
- * 해외(영문) Google News 쿼리도 같이 돌려서 결과에 섞는다.
+ * 시도 가능한 모든 뉴스 소스를 병렬로 호출해 합친다.
+ * - 국내 종목: 네이버·다음·구글뉴스(국내)·한경 RSS·아경 RSS (+ GLOBAL_NAME_MAP 시 구글뉴스 해외)
+ * - 해외 종목(.T/.SS/.SZ/.HK/.TW/.TWO): 네이버(한글명)·다음(한글명)·구글뉴스(국내)·구글뉴스(영문)·Yahoo Finance 뉴스 병렬 집계
  */
 export async function getNewsMultiSource(name: string, ticker?: string): Promise<NewsItem[]> {
-  const englishName = ticker ? GLOBAL_NAME_MAP[ticker] : undefined;
+  const overseas = !!ticker && isOverseasTicker(ticker);
+  const normalizedTicker = ticker ? normalizeOverseasTicker(ticker) : undefined;
+  const koQuery = overseas ? extractKoreanSearchName(name) : name;
 
-  const tasks: Promise<NewsItem[]>[] = [
-    getNewsFromNaver(name),
-    getNewsFromDaum(name),
-    getNewsFromGoogleNews(name, "ko", 8),
-    getNewsFromHankyung(name),
-    getNewsFromAsiae(name),
-  ];
-  if (englishName) {
-    tasks.push(getNewsFromGoogleNews(englishName, "en", 6));
+  let englishName = extractEnglishSearchName(name, normalizedTicker);
+  if (overseas && !englishName && normalizedTicker) {
+    englishName = await resolveOverseasEnglishName(normalizedTicker);
   }
 
-  const results = await Promise.allSettled(tasks);
+  const taskEntries: Array<{ label: string; promise: Promise<NewsItem[]> }> = overseas
+    ? [
+        { label: "네이버", promise: getNewsFromNaver(koQuery) },
+        { label: "다음뉴스", promise: getNewsFromDaum(koQuery) },
+        { label: "구글뉴스(국내)", promise: getNewsFromGoogleNews(koQuery, "ko", 6) },
+        ...(englishName ? [{ label: "구글뉴스(해외)", promise: getNewsFromGoogleNews(englishName, "en", 10) }] : []),
+        ...(englishName || normalizedTicker
+          ? [{ label: "Yahoo Finance 뉴스", promise: getNewsFromYahooFinance(englishName || normalizedTicker!) }]
+          : []),
+      ]
+    : [
+        { label: "네이버", promise: getNewsFromNaver(name) },
+        { label: "다음뉴스", promise: getNewsFromDaum(name) },
+        { label: "구글뉴스(국내)", promise: getNewsFromGoogleNews(name, "ko", 8) },
+        { label: "한국경제 RSS", promise: getNewsFromHankyung(name) },
+        { label: "아시아경제 RSS", promise: getNewsFromAsiae(name) },
+        ...(englishName ? [{ label: "구글뉴스(해외)", promise: getNewsFromGoogleNews(englishName, "en", 6) }] : []),
+      ];
+
+  const results = await Promise.allSettled(taskEntries.map((entry) => entry.promise));
   const merged: NewsItem[] = [];
-  const labels = ["네이버", "다음뉴스", "구글뉴스(국내)", "한국경제 RSS", "아시아경제 RSS", "구글뉴스(해외)"];
   results.forEach((result, index) => {
     if (result.status === "fulfilled") {
       merged.push(...result.value);
     } else {
-      console.warn(`[news] ${labels[index] ?? "소스"} 실패:`, result.reason);
+      console.warn(`[news] ${taskEntries[index]?.label ?? "소스"} 실패:`, result.reason);
     }
   });
 

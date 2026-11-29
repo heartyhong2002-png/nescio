@@ -51,6 +51,8 @@ export const StockConsensusCard = memo(function StockConsensusCard({ ticker }: {
         </div>
       ) : current.error ? (
         <div className="stock-consensus-state" role="status">증권사 리포트를 불러오지 못했어요. 잠시 후 다시 확인해 주세요.</div>
+      ) : current.data?.isOverseasUnsupported ? (
+        <div className="stock-consensus-state" role="status">국내 상장 종목 전용 증권사 리서치 컨센서스입니다.</div>
       ) : reports.length === 0 ? (
         <div className="stock-consensus-state" role="status">아직 확인된 증권사 리포트가 없어요.</div>
       ) : (

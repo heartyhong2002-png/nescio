@@ -1,4 +1,4 @@
-import type { Currency } from "./types";
+import type { Currency, Market } from "./types";
 
 const CURRENCY_LABELS: Record<Currency, string> = {
   KRW: "원",
@@ -8,8 +8,33 @@ const CURRENCY_LABELS: Record<Currency, string> = {
   TWD: "TWD",
 };
 
+const OVERSEAS_TICKER_SUFFIXES = [".TWO", ".TW", ".SS", ".SZ", ".HK", ".T"] as const;
+
+export function isOverseasStockTicker(ticker: string): boolean {
+  const upper = ticker.trim().toUpperCase();
+  if (!upper || !upper.includes(".")) return false;
+  return OVERSEAS_TICKER_SUFFIXES.some((suffix) => upper.endsWith(suffix));
+}
+
+export function getMarketBadgeLabel(market?: Market, ticker?: string): string {
+  if (market === "TSE" || ticker?.toUpperCase().endsWith(".T")) return "🇯🇵 도쿄";
+  if (market === "SSE" || ticker?.toUpperCase().endsWith(".SS")) return "🇨🇳 상해";
+  if (market === "SZSE" || ticker?.toUpperCase().endsWith(".SZ")) return "🇨🇳 심천";
+  if (market === "HKEX" || ticker?.toUpperCase().endsWith(".HK")) return "🇭🇰 홍콩";
+  if (market === "TWSE" || ticker?.toUpperCase().endsWith(".TW") || ticker?.toUpperCase().endsWith(".TWO")) return "🇹🇼 대만";
+  return "국내 주식";
+}
+
 export function formatCurrencyLabel(currency?: Currency): string {
   return CURRENCY_LABELS[currency ?? "KRW"] ?? "원";
+}
+
+export function formatPriceWithUnit(value: number | null, currency?: Currency): string {
+  if (value === null || Number.isNaN(value)) return "—";
+  const formatted = formatPrice(value, currency);
+  const unit = formatCurrencyLabel(currency);
+  const spacer = currency === "HKD" || currency === "TWD" ? " " : "";
+  return `${formatted}${spacer}${unit}`;
 }
 
 export function formatPrice(value: number | null, currency?: Currency) {

@@ -22,4 +22,5 @@ export interface StockConsensus {
   ticker: string;
   reports: AnalystReport[];
   aiAnalysis: ConsensusAiReport | null; // 스몰캡 등 리포트 부족 시 null 처리
+  isOverseasUnsupported?: boolean; // 해외 상장 종목(네이버 국내 리서치 미지원) 표시
 }

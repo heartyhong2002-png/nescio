@@ -1,3 +1,58 @@
+# Handoff notes (2026-11-30) — 해외 주식 뉴스·AI 브리핑·상세 화면 연동
+
+## 최신 인계 — 아시아 4개국 해외 주식 뉴스·AI 브리핑 및 상세 화면 연동 (2026-11-30)
+
+### 1. 변경 파일 목록
+- **해외 뉴스 수집 확장**: `src/lib/news-sources.ts`
+- **해외 종목 AI 원인 분석**: `src/app/api/analyze/route.ts`
+- **국내 전용 보조 API 해외 티커 방어**: `src/app/api/stock/[ticker]/consensus/route.ts`, `src/app/api/stock/[ticker]/signals/route.ts`, `src/lib/consensus-types.ts`
+- **상세 화면 및 포맷터 UI 연동**: `src/lib/format.ts`, `src/app/stock/[ticker]/page.tsx`, `src/components/StockConsensusCard.tsx`, `src/components/StockMultiSignalCard.tsx`
+
+### 2. 주요 구현 내용
+- **다중 뉴스 수집 (`src/lib/news-sources.ts`)**: 일본·중국·홍콩·대만 대표주 `GLOBAL_NAME_MAP` 확장, 미등록 해외 종목의 동적 영문명(`extractEnglishSearchName` / `resolveOverseasEnglishName`) Google News 영문 검색, `yahooFinance.search(..., { newsCount: 10 })` 병렬 병합 및 중복 제거 적용(국내 종목 경로는 기존 유지).
+- **AI 원인 분석 (`/api/analyze`)**: 해외 티커(`.T`, `.SS`, `.SZ`, `.HK`, `.TW`, `.TWO`)일 때 `fetchOverseasPriceSummary`로 분기하고 국내 전용 6대 시그널 호출은 건너뜁니다. 1단계 프롬프트와 룰베이스 대체 문구에서 현지 통화(`JPY 엔`, `CNY 위안`, `HKD`, `TWD`) 및 환율 컨텍스트를 정확히 표기합니다.
+- **국내 전용 API·UI 방어**: `/api/stock/[ticker]/consensus`와 `/api/stock/[ticker]/signals`는 해외 티커 요청 시 400/500 대신 `isOverseasUnsupported: true` 정상 응답을 반환합니다. `StockConsensusCard`, `StockMultiSignalCard`에서도 이를 안전하게 처리하며, `/stock/[ticker]` 화면에서는 해외 종목일 때 시장 뱃지(`🇯🇵 도쿄`, `🇨🇳 상해/심천`, `🇭🇰 홍콩`, `🇹🇼 대만`), 현지 통화 가격·시가총액(`formatPriceWithUnit`, `formatMarketCap`), 국내 전용 지표 안내를 표시하고 관심종목 저장 시 실제 `summary.stock.market`을 사용합니다.
+
+### 3. 검증 결과 (2026-11-30)
+- `npm test`: 26개 테스트 전체 통과 (`tests/overseas-stocks.test.mjs`, `tests/cost-apis.test.mjs` 등 포함)
+- `npm run lint`: 오류 0건 통과 (기존 파일 미사용 변수 경고 3건만 존재)
+- `npx tsc --noEmit`: 타입 오류 0건 통과
+- `npm run build`: Next.js 16.3.7 프로덕션 빌드 및 27개 정적/동적 라우트 생성 성공
+
+---
+
+# Handoff notes (2026-11-30) — 해외 주식(일본·중국·홍콩·대만) 뉴스·AI 브리핑 및 상세/검색 UI 연동 완료
+
+## 최신 인계 — 아시아 4개국 해외 주식 뉴스·AI 브리핑·UI 전면 연동 (2026-11-30)
+
+### 1. 변경 파일 목록
+- **해외 뉴스 검색어/수집 확장**: `src/lib/overseas-news-helpers.ts`(신규), `src/lib/news-sources.ts`
+- **AI 원인 분석 해외 분기**: `src/app/api/analyze/route.ts`
+- **국내 전용 보조 API/카드 방어**: `src/lib/consensus-types.ts`, `src/app/api/stock/[ticker]/consensus/route.ts`, `src/app/api/stock/[ticker]/signals/route.ts`, `src/components/StockConsensusCard.tsx`, `src/components/StockMultiSignalCard.tsx`
+- **클라이언트 포맷·상세/검색 UI**: `src/lib/format.ts`, `src/app/stock/[ticker]/page.tsx`, `src/app/watchlist/add/page.tsx`
+- **자동화 테스트(신규)**: `tests/overseas-briefing.test.mjs`
+
+### 2. 핵심 구현 및 실측 개선 사항
+- **뉴스 다중 수집 (`src/lib/news-sources.ts`)**:
+  - `GLOBAL_NAME_MAP`에 일본·중국·홍콩·대만 대표주 35종 영문명 등록 + 미등록 해외 종목도 괄호 영문명/ASCII명/Yahoo `quote` 기반 동적 영문 검색어 추출.
+  - **실측 발견 반영**: Yahoo Finance `search`에 아시아 티커 접미사(`7203.T` 등)를 넘기면 뉴스 0건이 반환되는 현상을 실측 확인하여, 영문 회사명(`Toyota Motor`, `Tencent`, `TSMC` 등)으로 조회하도록 개선(각 5~10건 정상 수집 확인).
+  - 국내 종목은 기존 네이버·다음·한경·아경·구글뉴스 파이프라인 100% 보존.
+- **AI 브리핑 (`/api/analyze`)**:
+  - 해외 티커 판별 시 `fetchOverseasPriceSummary`로 현지 시세 조회, 국내 전용 `fetchStockMultiSignals` 호출 생략.
+  - 1단계 프롬프트에 거래소(도쿄/상해/심천/홍콩/대만), 현지 통화 단위(`엔`/`위안`/`HKD`/`TWD`), 국가별 환율 맥락을 반영하고 2단계 쩐형 재작성 및 폴백 체인·영속 캐시(`stock_analyses`) 유지.
+- **국내 전용 API/UI 안전 처리**:
+  - `/api/stock/[ticker]/consensus` 및 `/api/stock/[ticker]/signals`는 해외 티커 요청 시 400/500 대신 `isOverseasUnsupported: true` 정상 응답(200) 반환.
+  - 종목 상세 페이지(`/stock/[ticker]`)에서 국가/거래소 뱃지(`🇯🇵 도쿄`, `🇨🇳 상해/심천`, `🇭🇰 홍콩`, `🇹🇼 대만`) 및 현지 통화 가격·시가총액 표시, 국내 전용 카드는 안내 박스로 대체.
+  - 종목 검색(`/watchlist/add`)에서 대소문자 무시 검색 + `/api/stocks?q=...` 디바운스(350ms) 실시간 해외 검색 병합 및 캐시 키 `v4` 갱신.
+
+### 3. 검증 결과
+- `npm test`: 28개 테스트 전체 통과 (0 fail)
+- `npx tsc --noEmit`: 통과 (0 error)
+- `npm run lint`: 통과 (0 error, 기존 미사용 변수 warning 3건)
+- `npm run build`: Next.js 16.3.7 Turbopack 프로덕션 빌드 성공
+
+---
+
 # Handoff notes (2026-11-30) — 해외 주식(일본·중국·홍콩·대만) 데이터·시세 파이프라인 구축
 
 ## 최신 인계 — 아시아 4개국 해외 주식 데이터·시세 파이프라인 구축 (2026-11-30)

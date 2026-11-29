@@ -8,6 +8,7 @@ type SignalState = {
   ticker: string;
   data: StockMultiSignals | null;
   error: boolean;
+  unsupported?: boolean;
 };
 
 function formatSignedShares(n: number): string {
@@ -34,9 +35,13 @@ export const StockMultiSignalCard = memo(function StockMultiSignalCard({ ticker 
     fetch(`/api/stock/${encodeURIComponent(ticker)}/signals`)
       .then(async (res) => {
         if (!res.ok) throw new Error("시그널 조회 실패");
-        const json = (await res.json()) as { signals?: StockMultiSignals };
+        const json = (await res.json()) as { signals?: StockMultiSignals | null; isOverseasUnsupported?: boolean };
         if (!cancelled) {
-          setState({ ticker, data: json.signals ?? null, error: !json.signals });
+          if (json.isOverseasUnsupported) {
+            setState({ ticker, data: null, error: false, unsupported: true });
+          } else {
+            setState({ ticker, data: json.signals ?? null, error: !json.signals });
+          }
         }
       })
       .catch(() => {
@@ -152,6 +157,10 @@ export const StockMultiSignalCard = memo(function StockMultiSignalCard({ ticker 
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <div className="skeleton" style={{ height: 64, borderRadius: 12 }} />
           <div className="skeleton" style={{ height: 96, borderRadius: 12 }} />
+        </div>
+      ) : current.unsupported ? (
+        <div className="muted" style={{ fontSize: 13 }}>
+          국내 상장 종목 전용 지표(수급·DART 공시·국내 컨센서스)입니다.
         </div>
       ) : current.error || !s ? (
         <div className="muted" style={{ fontSize: 13 }}>

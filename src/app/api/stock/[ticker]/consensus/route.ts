@@ -3,6 +3,7 @@ import { scrapeAnalystReports } from "@/lib/consensus-scraper";
 import { analyzeConsensus } from "@/lib/consensus-analyzer";
 import { fetchCurrentPrice } from "@/lib/kis";
 import { StockConsensus } from "@/lib/consensus-types";
+import { isOverseasTicker, normalizeOverseasTicker } from "@/lib/overseas-stocks";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 
 // 30분 동안 Vercel Edge Cache (ISR 방식) 적용
@@ -25,8 +26,20 @@ export async function GET(request: Request, context: { params: Promise<{ ticker:
 
     const params = await context.params;
     const ticker = params.ticker;
-    
-    // Ticker validation: 1-10자리 영숫자 (한국 거래소 종목코드 '005930', 해외 'AAPL' 등)
+
+    // 해외 상장 종목(.T/.SS/.SZ/.HK/.TW/.TWO)은 네이버 국내 리서치 전용 API가 지원하지 않으므로
+    // 400/500 오류 대신 빈 리포트 호환 응답을 반환해 상세 화면 깨짐을 방지한다.
+    if (isOverseasTicker(ticker)) {
+      const data: StockConsensus = {
+        ticker: normalizeOverseasTicker(ticker),
+        reports: [],
+        aiAnalysis: null,
+        isOverseasUnsupported: true,
+      };
+      return NextResponse.json(data);
+    }
+
+    // Ticker validation: 1-10자리 영숫자 (한국 거래소 종목코드 '005930' 등)
     if (!/^[a-zA-Z0-9]{1,10}$/.test(ticker)) {
       return NextResponse.json({ error: "올바르지 않은 종목 코드예요." }, { status: 400 });
     }

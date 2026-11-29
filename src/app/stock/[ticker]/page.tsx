@@ -17,7 +17,9 @@ import {
   formatMarketCap,
   formatMultiple,
   formatPercent,
-  formatPrice,
+  formatPriceWithUnit,
+  getMarketBadgeLabel,
+  isOverseasStockTicker,
 } from "@/lib/format";
 import type { Price, Stock, Valuation, ValuationInterpretation } from "@/lib/types";
 import { useStockBriefing } from "@/lib/use-briefing";
@@ -51,6 +53,7 @@ function StockBriefingContent() {
   const causes = analysis?.briefing.causes ?? [];
   const selectedCause = causes.find((cause) => cause.id === selectedCauseId) ?? causes[0] ?? null;
   const inWatchlist = has(ticker);
+  const overseas = isOverseasStockTicker(ticker);
 
   return (
     <AppShell variant="intelligence">
@@ -60,7 +63,7 @@ function StockBriefingContent() {
         <button
           className={inWatchlist ? undefined : "muted"}
           disabled={watchlistLoading}
-          onClick={() => toggle({ name: displayName, ticker, market: "KOSPI" })}
+          onClick={() => toggle({ name: displayName, ticker, market: summary?.stock.market ?? "KOSPI" })}
         >
           {watchlistLoading ? "관심종목 확인 중…" : inWatchlist ? "★ 관심종목에 담김" : "☆ 관심종목 담기"}
         </button>
@@ -85,7 +88,11 @@ function StockBriefingContent() {
 
             <div className="stock-section-heading">
               <span>오늘의 변동 요인</span>
-              <small>뉴스·수급·공시·컨센서스·기술적 지표·업종 흐름을 종합해 정리했어요</small>
+              <small>
+                {overseas
+                  ? "현지 시세·글로벌 뉴스·환율 흐름을 종합해 정리했어요"
+                  : "뉴스·수급·공시·컨센서스·기술적 지표·업종 흐름을 종합해 정리했어요"}
+              </small>
             </div>
             {briefingLoading ? (
               <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 26 }}>
@@ -135,11 +142,25 @@ function StockBriefingContent() {
               </div>
             )}
 
-            {/* 6대 다차원 종목 분석 시그널 (수급·공시·기술적위치·업종비교·리스크) */}
-            <StockMultiSignalCard ticker={ticker} />
+            {overseas ? (
+              <div className="note-box" style={{ marginTop: 18, marginBottom: 18 }}>
+                <div className="eyebrow" style={{ marginBottom: 4 }}>
+                  국내 상장 종목 전용 지표 안내
+                </div>
+                <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.6 }}>
+                  외국인·기관 수급, DART 전자공시, 국내 증권사 리서치 컨센서스 카드는 국내 상장 종목 전용 지표입니다.
+                  해외 종목은 위 시세·차트·밸류에이션과 글로벌 뉴스 기반 AI 브리핑을 참고해 주세요.
+                </div>
+              </div>
+            ) : (
+              <>
+                {/* 6대 다차원 종목 분석 시그널 (수급·공시·기술적위치·업종비교·리스크) */}
+                <StockMultiSignalCard ticker={ticker} />
 
-            {/* 전문가 컨센서스 (비동기 로딩) */}
-            <StockConsensusCard ticker={ticker} />
+                {/* 전문가 컨센서스 (비동기 로딩) */}
+                <StockConsensusCard ticker={ticker} />
+              </>
+            )}
           </div>
 
           <aside className="stock-aside">
@@ -179,10 +200,10 @@ const StockHeader = memo(function StockHeader({
           <div className="eyebrow">STOCK ANALYSIS · {stock.ticker}</div>
           <div className="stock-name-row">
             <h1>{stock.name}</h1>
-            <span>국내 주식</span>
+            <span>{getMarketBadgeLabel(stock.market, stock.ticker)}</span>
           </div>
           <div className="stock-price-row">
-            <strong>{formatPrice(price.close)}원</strong>
+            <strong>{formatPriceWithUnit(price.close, price.currency)}</strong>
             <span className={`price-${direction}`}>
               {changeArrow(price.changeRate)}
               {price.changeRate !== null ? ` ${Math.abs(price.changeRate).toFixed(2)}%` : " 데이터 없음"}
@@ -310,7 +331,7 @@ const MetricsRow = memo(function MetricsRow({ stock, price }: { stock: Stock; pr
     { key: "per" as const, label: "PER", value: formatMultiple(valuation?.per ?? null) },
     { key: "pbr" as const, label: "PBR", value: formatMultiple(valuation?.pbr ?? null) },
     { key: "dividend" as const, label: "배당수익률", value: formatPercent(valuation?.dividendYield ?? null) },
-    { key: "marketCap" as const, label: "시가총액", value: formatMarketCap(valuation?.marketCap ?? price.marketCap) },
+    { key: "marketCap" as const, label: "시가총액", value: formatMarketCap(valuation?.marketCap ?? price.marketCap, price.currency) },
   ];
 
   return (

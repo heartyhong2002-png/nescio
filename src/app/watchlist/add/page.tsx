@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import AppShell from "@/components/AppShell";
+import { getMarketBadgeLabel } from "@/lib/format";
 import { recommendStocksForSectors, SECTORS, SECTOR_STOCKS } from "@/lib/sectors";
 import { useAuth, useOnboardingProfile, useRecentSearches, useWatchlist } from "@/lib/storage";
 import { Stock } from "@/lib/types";
@@ -24,11 +25,16 @@ function WatchlistAddContent() {
   const [allStocks, setAllStocks] = useState<Stock[]>(() => {
     if (typeof window === "undefined") return [];
     try {
-      const cached = window.sessionStorage.getItem("nescio.stocks-cache-v3");
+      const cached = window.sessionStorage.getItem("nescio.stocks-cache-v4");
       return cached ? JSON.parse(cached) : [];
     } catch {
       return [];
     }
+  });
+  const [remoteSearch, setRemoteSearch] = useState<{ query: string; items: Stock[]; loading: boolean }>({
+    query: "",
+    items: [],
+    loading: false,
   });
   const [stocksError, setStocksError] = useState("");
 
@@ -42,7 +48,7 @@ function WatchlistAddContent() {
           setNewListings(data.newListings);
         }
         try {
-          window.sessionStorage.setItem("nescio.stocks-cache-v3", JSON.stringify(data.stocks));
+          window.sessionStorage.setItem("nescio.stocks-cache-v4", JSON.stringify(data.stocks));
         } catch {
           // ignore
         }
@@ -55,13 +61,69 @@ function WatchlistAddContent() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // 큐레이션 35종 외 임의 해외 주식(일본/중국/홍콩/대만) 실시간 검색 연동
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (trimmed.length < 2) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      setRemoteSearch({ query: trimmed, items: [], loading: true });
+      fetch(`/api/stocks?q=${encodeURIComponent(trimmed)}`)
+        .then(async (res) => {
+          if (!res.ok) return;
+          const data = (await res.json()) as { stocks?: Stock[] };
+          if (!cancelled && Array.isArray(data.stocks)) {
+            const lower = trimmed.toLowerCase();
+            setRemoteSearch({
+              query: trimmed,
+              loading: false,
+              items: data.stocks.filter(
+                (stock) =>
+                  stock.name.toLowerCase().includes(lower) || stock.ticker.toLowerCase().includes(lower),
+              ),
+            });
+          }
+        })
+        .catch(() => {
+          /* 실시간 해외 검색 실패 시 로컬 캐시 결과만 유지 */
+          if (!cancelled) {
+            setRemoteSearch((prev) => (prev.query === trimmed ? { ...prev, loading: false } : prev));
+          }
+        });
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [query]);
+
+  const trimmedQuery = query.trim();
+  const remoteSearchResults = useMemo(
+    () => (trimmedQuery.length >= 2 && remoteSearch.query === trimmedQuery ? remoteSearch.items : []),
+    [remoteSearch, trimmedQuery],
+  );
+  const remoteSearching = trimmedQuery.length >= 2 && (remoteSearch.query !== trimmedQuery || remoteSearch.loading);
+
   const recommended = useMemo(() => recommendStocksForSectors(profile.sectors), [profile.sectors]);
 
   const searchResults = useMemo(() => {
     const trimmed = query.trim();
     if (!trimmed) return [];
-    return allStocks.filter((stock) => stock.name.includes(trimmed) || stock.ticker.includes(trimmed)).slice(0, 24);
-  }, [allStocks, query]);
+    const lower = trimmed.toLowerCase();
+    const merged = new Map<string, Stock>();
+    for (const stock of allStocks) {
+      if (stock.name.toLowerCase().includes(lower) || stock.ticker.toLowerCase().includes(lower)) {
+        merged.set(stock.ticker, stock);
+      }
+    }
+    for (const stock of remoteSearchResults) {
+      if (!merged.has(stock.ticker)) {
+        merged.set(stock.ticker, stock);
+      }
+    }
+    return [...merged.values()].slice(0, 24);
+  }, [allStocks, remoteSearchResults, query]);
 
   function finish() {
     router.push(fromOnboarding ? "/" : "/my");
@@ -127,7 +189,7 @@ function WatchlistAddContent() {
 
       <div className="search-field" style={{ marginBottom: 16 }}>
         🔍
-        <input placeholder="종목명 · 티커 검색 (예: 네오사피엔스, 삼성전자...)" value={query} onChange={(event) => setQuery(event.target.value)} />
+        <input placeholder="종목명 · 티커 검색 (예: 삼성전자, 도요타, TSMC, 0700.HK...)" value={query} onChange={(event) => setQuery(event.target.value)} />
         {searching && (
           <button className="btn-ghost" onClick={() => setQuery("")}>
             취소
@@ -217,7 +279,7 @@ function WatchlistAddContent() {
           </div>
           {searchResults.length === 0 ? (
             <div className="placeholder-box" style={{ padding: 20 }}>
-              찾는 종목이 없어요. 티커로도 검색해 보세요.
+              {remoteSearching ? "해외 종목까지 실시간 검색 중이에요…" : "찾는 종목이 없어요. 티커(예: 7203.T, 0700.HK)로도 검색해 보세요."}
             </div>
           ) : (
             <div className="list-panel">
@@ -349,7 +411,7 @@ function StockRow({
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: 14, fontWeight: 600 }}>{stock.name}</div>
         <div className="muted" style={{ fontSize: 11, marginTop: 3 }}>
-          {stock.ticker} · {stock.market}
+          {stock.ticker} · {getMarketBadgeLabel(stock.market, stock.ticker)}
         </div>
       </div>
       <button className={`pill ${added ? "filled" : ""}`} disabled={disabled} onClick={onToggle}>
