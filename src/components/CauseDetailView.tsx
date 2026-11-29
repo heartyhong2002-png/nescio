@@ -1,5 +1,12 @@
 import { Analysis, Cause } from "@/lib/types";
 
+const LANGUAGE_BADGES: Record<string, string> = {
+  ja: "일본 현지",
+  "zh-CN": "중국 현지",
+  "zh-TW": "대만·홍콩 현지",
+  en: "영문 해외",
+};
+
 export default function CauseDetailView({ analysis, cause }: { analysis: Analysis; cause: Cause }) {
   const sourceNews = cause.newsIndices.map((index) => analysis.news[index]).filter(Boolean);
 
@@ -49,18 +56,30 @@ export default function CauseDetailView({ analysis, cause }: { analysis: Analysi
         <>
           <div className="section-title">이 이야기가 나온 뉴스 {sourceNews.length}개</div>
           <div style={{ borderTop: "1px solid var(--line)", marginBottom: 20 }}>
-            {sourceNews.map((item) => (
-              <a key={item.link} href={item.link} target="_blank" rel="noreferrer" style={{ display: "block", padding: "11px 0", borderBottom: "1px solid var(--line)", color: "inherit" }}>
-                <div style={{ fontSize: 12, lineHeight: 1.5 }}>{item.title}</div>
-                <div className="muted" style={{ fontSize: 10, marginTop: 4, display: "flex", alignItems: "center", gap: 6 }}>
-                  {item.source && <span>{item.source}</span>}
-                  {item.language === "en" && (
-                    <span style={{ padding: "1px 5px", borderRadius: 4, border: "1px solid var(--line)", fontSize: 9 }}>해외</span>
+            {sourceNews.map((item) => {
+              const langBadge = item.language && item.language !== "ko" ? LANGUAGE_BADGES[item.language] ?? "해외" : null;
+              return (
+                <a key={item.link} href={item.link} target="_blank" rel="noreferrer" style={{ display: "block", padding: "11px 0", borderBottom: "1px solid var(--line)", color: "inherit" }}>
+                  <div style={{ fontSize: 12, lineHeight: 1.5, fontWeight: item.translatedTitle ? 500 : 400 }}>
+                    {item.translatedTitle || item.title}
+                  </div>
+                  {item.translatedTitle && (
+                    <div className="muted" style={{ fontSize: 10.5, lineHeight: 1.4, marginTop: 2 }}>
+                      원문: {item.title}
+                    </div>
                   )}
-                  <span>{new Date(item.pubDate).toLocaleDateString("ko-KR")}</span>
-                </div>
-              </a>
-            ))}
+                  <div className="muted" style={{ fontSize: 10, marginTop: 4, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                    {item.source && <span>{item.source}</span>}
+                    {langBadge && (
+                      <span style={{ padding: "1px 5px", borderRadius: 4, border: "1px solid var(--line)", fontSize: 9 }}>
+                        {langBadge}
+                      </span>
+                    )}
+                    <span>{new Date(item.pubDate).toLocaleDateString("ko-KR")}</span>
+                  </div>
+                </a>
+              );
+            })}
           </div>
         </>
       )}

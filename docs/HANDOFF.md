@@ -96,7 +96,10 @@
 - **공용 타입·포맷·KRX 호환**: `src/lib/types.ts`, `src/lib/format.ts`, `src/lib/krx.ts`
 - **해외 주식 수집 엔진(신규)**: `src/lib/overseas-stocks.ts` (`yahoo-finance2` v4 기반, 별도 API 키 불필요)
 - **기존 API 라우트 해외 분기**: `src/app/api/stocks/route.ts`, `src/app/api/price-summary/route.ts`, `src/app/api/price-history/route.ts`, `src/app/api/valuation/route.ts`
-- **자동화 테스트(신규)**: `tests/overseas-stocks.test.mjs`
+- **자동화 테스트(신규)**: `tests/overseas-stocks.test.mjs`, `tests/overseas-news-local.test.mjs`
+- **3국 현지 언론사 직접 피드 & 배치 번역(신규)**:
+  - `src/lib/local-media-feeds.ts`: 일본(NHK 경제·동양경제·Yahoo!뉴스·Nikkei Asia), 대만(鉅亨網 cnyes·중앙사 CNA·자유시보 LTN), 중국/홍콩(新浪财经 Sina Finance) 직접 피드 수집(3분 캐시, 종목명/경계 코드 매칭)을 `src/lib/news-sources.ts` 병렬 집계에 추가.
+  - `src/lib/news-translator.ts`: `NewsItem.translatedTitle` 선택 필드를 추가하고 Groq(`openai/gpt-oss-120b`) → Gemini(`gemini-3.5-flash`) 1회 JSON 배치 번역(6시간 캐시, 실패 시 원문 무중단 폴백)을 연결. `src/components/CauseDetailView.tsx`에서 번역 제목 + 원문 병기 및 현지 언어 배지 표기.
 
 ### 2. 공용 계약 변경점 (100% 하위 호환)
 - `Market`: 기존 국내 6개(`DomesticMarket`) + 해외 5개(`OverseasMarket`: `"TSE" | "SSE" | "SZSE" | "HKEX" | "TWSE"`)로 확장.

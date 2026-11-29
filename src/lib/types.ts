@@ -30,6 +30,7 @@ export type OnboardingProfile = {
 
 export type NewsItem = {
   title: string;
+  translatedTitle?: string;
   description: string;
   link: string;
   pubDate: string;

@@ -1,8 +1,11 @@
 import YahooFinance from "yahoo-finance2";
+import { getNewsFromLocalMedia } from "./local-media-feeds";
+import { translateOverseasNewsTitles } from "./news-translator";
 import {
   extractEnglishSearchName,
   extractKoreanSearchName,
   extractLocalNewsConfig,
+  LOCAL_NAME_MAP,
   type NewsLanguage,
 } from "./overseas-news-helpers";
 import { isOverseasTicker, normalizeOverseasTicker } from "./overseas-stocks";
@@ -332,6 +335,14 @@ export async function getNewsMultiSource(name: string, ticker?: string): Promise
         { label: "네이버", promise: getNewsFromNaver(koQuery) },
         { label: "다음뉴스", promise: getNewsFromDaum(koQuery) },
         { label: "구글뉴스(국내)", promise: getNewsFromGoogleNews(koQuery, "ko", 6) },
+        ...(normalizedTicker
+          ? [
+              {
+                label: "현지 언론사 직접 피드",
+                promise: getNewsFromLocalMedia(normalizedTicker, LOCAL_NAME_MAP[normalizedTicker], englishName),
+              },
+            ]
+          : []),
         ...(localNewsConfig
           ? [
               {
@@ -369,5 +380,7 @@ export async function getNewsMultiSource(name: string, ticker?: string): Promise
     }
   });
 
-  return dedupeAndSort(merged).slice(0, MAX_MERGED_NEWS);
+  const sorted = dedupeAndSort(merged).slice(0, MAX_MERGED_NEWS);
+  // 해외/현지어 뉴스 제목이 포함되어 있으면 Groq -> Gemini 1회 배치 호출로 한국어 번역 제목을 덧붙인다(실패 시 원문 유지).
+  return translateOverseasNewsTitles(sorted);
 }

@@ -1,0 +1,256 @@
+import type { NewsLanguage } from "./overseas-news-helpers";
+import type { NewsItem } from "./types";
+
+/**
+ * 일본·중국·홍콩·대만 현지 언론사 직접 RSS / 공개 JSON 피드 수집기.
+ *
+ * 애그리게이터(Google News)에 의존하지 않고 각국 주요 경제·증시 언론사에서 직접 속보를 수집한다.
+ * - 일본(.T): NHK 경제, 동양경제(東洋経済), Yahoo!뉴스 경제, Nikkei Asia
+ * - 대만(.TW/.TWO): 거형망(鉅亨網 cnyes 대만증시 API), 중앙사 재경(CNA), 자유시보 재경(LTN)
+ * - 중국·홍콩(.SS/.SZ/.HK): 시나재경(新浪财经 Sina Finance API)
+ *
+ * 언론사 전체 피드는 3분 인메모리 캐시하여 여러 종목 조회 시 외부 서버 부하와 응답 지연을 줄인다.
+ */
+
+const FEED_TIMEOUT_MS = 4_500;
+const FEED_CACHE_TTL_MS = 3 * 60_000;
+
+const FETCH_HEADERS = {
+  "User-Agent":
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
+};
+
+type CachedFeed = { items: NewsItem[]; expiresAt: number };
+const feedCache = new Map<string, CachedFeed>();
+
+function cleanText(value: string): string {
+  return value
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, "&")
+    .replace(/&#39;/g, "'")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function parseRssXml(xml: string, source: string, language: NewsLanguage): NewsItem[] {
+  const blocks = xml.match(/<item[\s\S]*?<\/item>/g) ?? [];
+  const items: NewsItem[] = [];
+  for (const raw of blocks) {
+    const pick = (tag: string) => {
+      const cdata = raw.match(new RegExp(`<${tag}[^>]*>\\s*<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>\\s*<\\/${tag}>`));
+      if (cdata) return cdata[1];
+      const plain = raw.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`));
+      return plain ? plain[1] : "";
+    };
+    const title = cleanText(pick("title"));
+    const link = pick("link").trim();
+    const pubDate = pick("pubDate").trim();
+    const description = cleanText(pick("description")) || title;
+    if (title && link) {
+      items.push({ title, description, link, pubDate, source, language });
+    }
+  }
+  return items;
+}
+
+async function fetchCachedFeed(
+  key: string,
+  loader: () => Promise<NewsItem[]>,
+): Promise<NewsItem[]> {
+  const hit = feedCache.get(key);
+  if (hit && hit.expiresAt > Date.now()) return hit.items;
+  try {
+    const items = await loader();
+    feedCache.set(key, { items, expiresAt: Date.now() + FEED_CACHE_TTL_MS });
+    return items;
+  } catch (error) {
+    console.warn(`[local-media] ${key} 수집 실패:`, error instanceof Error ? error.message : error);
+    return hit ? hit.items : [];
+  }
+}
+
+async function fetchRssDirect(url: string, source: string, language: NewsLanguage): Promise<NewsItem[]> {
+  return fetchCachedFeed(`rss:${source}`, async () => {
+    const res = await fetch(url, {
+      headers: { ...FETCH_HEADERS, Accept: "application/rss+xml, application/xml, text/xml, */*" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(FEED_TIMEOUT_MS),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const xml = await res.text();
+    return parseRssXml(xml, source, language);
+  });
+}
+
+async function fetchCnyesTwStock(): Promise<NewsItem[]> {
+  return fetchCachedFeed("json:cnyes-tw", async () => {
+    const res = await fetch("https://api.cnyes.com/media/api/v1/newslist/category/tw_stock?limit=30", {
+      headers: FETCH_HEADERS,
+      cache: "no-store",
+      signal: AbortSignal.timeout(FEED_TIMEOUT_MS),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const payload = (await res.json()) as {
+      items?: {
+        data?: Array<{
+          newsId?: number;
+          title?: string;
+          summary?: string;
+          publishAt?: number;
+        }>;
+      };
+    };
+    const rows = payload.items?.data ?? [];
+    return rows
+      .map((row) => {
+        const title = cleanText(row.title ?? "");
+        const link = row.newsId ? `https://news.cnyes.com/news/id/${row.newsId}` : "";
+        const pubDate =
+          typeof row.publishAt === "number" && Number.isFinite(row.publishAt)
+            ? new Date(row.publishAt * 1000).toISOString()
+            : "";
+        return {
+          title,
+          description: cleanText(row.summary ?? "") || title,
+          link,
+          pubDate,
+          source: "鉅亨網(거형망)",
+          language: "zh-TW" as const,
+        };
+      })
+      .filter((item) => item.title && item.link);
+  });
+}
+
+async function fetchSinaFinanceCn(): Promise<NewsItem[]> {
+  return fetchCachedFeed("json:sina-cn", async () => {
+    const res = await fetch(
+      "https://feed.mix.sina.com.cn/api/roll/get?pageid=153&lid=2516&k=&num=30&page=1",
+      {
+        headers: FETCH_HEADERS,
+        cache: "no-store",
+        signal: AbortSignal.timeout(FEED_TIMEOUT_MS),
+      },
+    );
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const payload = (await res.json()) as {
+      result?: {
+        data?: Array<{
+          title?: string;
+          intro?: string;
+          url?: string;
+          wapurl?: string;
+          ctime?: string;
+          media_name?: string;
+        }>;
+      };
+    };
+    const rows = payload.result?.data ?? [];
+    return rows
+      .map((row) => {
+        const title = cleanText(row.title ?? "");
+        const link = (row.url || row.wapurl || "").trim();
+        const ctimeNum = Number(row.ctime);
+        const pubDate =
+          Number.isFinite(ctimeNum) && ctimeNum > 0 ? new Date(ctimeNum * 1000).toISOString() : "";
+        const media = cleanText(row.media_name ?? "") || "新浪财经(시나재경)";
+        return {
+          title,
+          description: cleanText(row.intro ?? "") || title,
+          link,
+          pubDate,
+          source: media,
+          language: "zh-CN" as const,
+        };
+      })
+      .filter((item) => item.title && item.link);
+  });
+}
+
+export function buildLocalMediaKeywords(
+  ticker: string,
+  localName?: string,
+  englishName?: string,
+): { exactNames: string[]; tickerCode: string | null } {
+  const normalized = ticker.trim().toUpperCase();
+  const dotIdx = normalized.lastIndexOf(".");
+  const tickerCode = dotIdx > 0 ? normalized.slice(0, dotIdx) : null;
+  const exactNames: string[] = [];
+
+  if (localName && localName.trim()) exactNames.push(localName.trim());
+
+  if (englishName) {
+    const firstToken = englishName.trim().split(/\s+/)[0];
+    if (firstToken && firstToken.length >= 3) {
+      exactNames.push(firstToken);
+    }
+    if (englishName.trim().length >= 3 && !exactNames.includes(englishName.trim())) {
+      exactNames.push(englishName.trim());
+    }
+  }
+
+  return { exactNames, tickerCode };
+}
+
+export function matchesLocalMediaArticle(
+  item: Pick<NewsItem, "title" | "description">,
+  keywords: { exactNames: string[]; tickerCode: string | null },
+): boolean {
+  const haystack = `${item.title} ${item.description}`.toLowerCase();
+  for (const name of keywords.exactNames) {
+    if (name && haystack.includes(name.toLowerCase())) return true;
+  }
+  if (keywords.tickerCode && keywords.tickerCode.length >= 4) {
+    // 4~6자리 종목코드는 다른 숫자열의 일부로 오탐되지 않게 경계 매칭
+    const escaped = keywords.tickerCode.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (new RegExp(`(?:^|[^0-9])${escaped}(?:[^0-9]|$)`).test(haystack)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * 티커의 시장(.T / .TW / .TWO / .SS / .SZ / .HK)에 맞는 현지 언론사 직접 피드를 병렬 조회하고,
+ * 해당 종목과 관련된 최신 기사만 필터링하여 반환한다.
+ */
+export async function getNewsFromLocalMedia(
+  ticker: string,
+  localName?: string,
+  englishName?: string,
+): Promise<NewsItem[]> {
+  const normalized = ticker.trim().toUpperCase();
+  const dotIdx = normalized.lastIndexOf(".");
+  if (dotIdx <= 0) return [];
+  const suffix = normalized.slice(dotIdx);
+
+  let tasks: Array<Promise<NewsItem[]>> = [];
+  if (suffix === ".T") {
+    tasks = [
+      fetchRssDirect("https://www3.nhk.or.jp/rss/news/cat5.xml", "NHK 경제", "ja"),
+      fetchRssDirect("https://toyokeizai.net/list/feed/rss", "東洋経済(동양경제)", "ja"),
+      fetchRssDirect("https://news.yahoo.co.jp/rss/topics/business.xml", "Yahoo!ニュース", "ja"),
+      fetchRssDirect("https://asia.nikkei.com/rss/feed/nar", "Nikkei Asia", "en"),
+    ];
+  } else if (suffix === ".TW" || suffix === ".TWO") {
+    tasks = [
+      fetchCnyesTwStock(),
+      fetchRssDirect("https://feeds.feedburner.com/rsscna/finance", "中央社(CNA)", "zh-TW"),
+      fetchRssDirect("https://news.ltn.com.tw/rss/business.xml", "自由時報(LTN)", "zh-TW"),
+    ];
+  } else if (suffix === ".SS" || suffix === ".SZ" || suffix === ".HK") {
+    tasks = [fetchSinaFinanceCn()];
+  } else {
+    return [];
+  }
+
+  const settled = await Promise.allSettled(tasks);
+  const allItems = settled.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
+  const keywords = buildLocalMediaKeywords(normalized, localName, englishName);
+
+  return allItems.filter((item) => matchesLocalMediaArticle(item, keywords)).slice(0, 8);
+}

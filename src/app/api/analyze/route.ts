@@ -799,7 +799,7 @@ async function generateAnalysis(userId: string, name: string, ticker: string, to
 
   const [news, price, fxSummary, intlRateSummary, historySummary, multiSignals] = await Promise.all([
     withTimeout(getNewsMultiSource(name, normalizedTicker), OPTIONAL_INPUT_TIMEOUT_MS, "뉴스 수집", [] as NewsItem[]),
-    withTimeout(
+    withTimeout<Price>(
       overseas ? fetchOverseasPriceSummary(normalizedTicker) : getPriceForTicker(normalizedTicker),
       OPTIONAL_INPUT_TIMEOUT_MS,
       overseas ? "해외 시세 수집" : "시세 수집",
