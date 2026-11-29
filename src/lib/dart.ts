@@ -253,9 +253,7 @@ const SUBSCRIPTION_TO_LISTING_BUSINESS_DAYS = 2;
 // 발행공시(C) 전체가 그대로 섞여 나오는 게 확인됐다 — 이 파라미터는 사실상 필터로 안 먹는다.
 // 그래서 report_nm 텍스트에 "증권신고서"와 "지분증권"이 둘 다 있는 것만 후보로 남기는 방식으로
 // 클라이언트 쪽에서 직접 거른다(초기 신고/[정정]/[발행조건확정] 전부 이 두 단어를 포함하는 걸
-// 실측으로 확인함). 필터가 서버에서 안 걸러주니 대상 집합이 커져서(하루 발행공시만 100건 넘게
-// 나올 때도 있음) 60일 치를 다 보려면 페이지 상한도 크게 잡아야 한다.
-const MAX_LIST_PAGES = 10; // Vercel 서버리스 타임아웃 방지를 위해 최근 1,000건 공시 탐색
+// 실측으로 확인함).
 
 function isEquityRegistrationTitle(reportNm: string | undefined) {
   return !!reportNm && reportNm.includes("증권신고서") && reportNm.includes("지분증권");

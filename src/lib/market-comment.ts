@@ -116,22 +116,6 @@ function callGroq(system: string, prompt: string, temperature: number, maxTokens
   });
 }
 
-/** Cerebras — Groq와 같은 이유의 2순위 폴백. Groq가 무료 한도에 걸리거나 실패했을 때만 탄다. */
-function callCerebras(system: string, prompt: string, temperature: number, maxTokens?: number): Promise<string> {
-  const apiKey = serverEnv("CEREBRAS_API_KEY");
-  if (!apiKey) throw new Error("CEREBRAS_API_KEY를 .env에 설정하세요. (발급: https://cloud.cerebras.ai)");
-  return callOpenAiCompatible({
-    label: "Cerebras",
-    url: "https://api.cerebras.ai/v1/chat/completions",
-    apiKey,
-    model: serverEnv("CEREBRAS_MODEL") || "gpt-oss-120b",
-    system,
-    prompt,
-    temperature,
-    maxTokens,
-  });
-}
-
 async function callGemini(system: string, prompt: string, temperature: number): Promise<string> {
   const apiKey = serverEnv("GEMINI_API_KEY");
   if (!apiKey) throw new Error("GEMINI_API_KEY를 .env에 설정하세요. (발급: https://aistudio.google.com/apikey)");
