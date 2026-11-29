@@ -73,14 +73,10 @@ function WatchlistAddContent() {
           if (!res.ok) return;
           const data = (await res.json()) as { stocks?: Stock[] };
           if (!cancelled && Array.isArray(data.stocks)) {
-            const lower = trimmed.toLowerCase();
             setRemoteSearch({
               query: trimmed,
               loading: false,
-              items: data.stocks.filter(
-                (stock) =>
-                  stock.name.toLowerCase().includes(lower) || stock.ticker.toLowerCase().includes(lower),
-              ),
+              items: data.stocks,
             });
           }
         })
