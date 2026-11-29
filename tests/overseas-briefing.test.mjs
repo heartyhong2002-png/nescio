@@ -8,7 +8,9 @@ import {
 import {
   extractEnglishSearchName,
   extractKoreanSearchName,
+  extractLocalNewsConfig,
 } from "../src/lib/overseas-news-helpers.ts";
+import { calculateOverseasConsensusScore } from "../src/lib/consensus-types.ts";
 
 test("client-safe overseas ticker helpers identify Asian markets and format currencies", () => {
   assert.equal(isOverseasStockTicker("7203.T"), true);
@@ -48,4 +50,80 @@ test("news-sources search name extractors resolve Korean and English queries acc
   assert.equal(extractEnglishSearchName("Hon Hai Precision", "2317.TW"), "Foxconn Hon Hai");
   assert.equal(extractEnglishSearchName("Lasertec Corp", "6920.T"), "Lasertec Corp");
   assert.equal(extractEnglishSearchName("중소형국내주", "123456"), undefined);
+});
+
+test("extractLocalNewsConfig resolves country-specific Google News RSS locales and queries", () => {
+  const jp = extractLocalNewsConfig("도요타자동차 (Toyota)", "7203.T");
+  assert.deepEqual(jp, {
+    query: "トヨタ OR 7203",
+    hl: "ja",
+    gl: "JP",
+    ceid: "JP:ja",
+    language: "ja",
+    label: "구글뉴스(일본어)",
+  });
+
+  const tw = extractLocalNewsConfig("TSMC (대만반도체)", "2330.TW");
+  assert.deepEqual(tw, {
+    query: "台積電 OR 2330",
+    hl: "zh-TW",
+    gl: "TW",
+    ceid: "TW:zh-Hant",
+    language: "zh-TW",
+    label: "구글뉴스(대만어)",
+  });
+
+  const cn = extractLocalNewsConfig("귀주모태주 (마오타이)", "600519.SS");
+  assert.deepEqual(cn, {
+    query: "贵州茅台 OR 600519",
+    hl: "zh-CN",
+    gl: "CN",
+    ceid: "CN:zh-Hans",
+    language: "zh-CN",
+    label: "구글뉴스(중국어)",
+  });
+
+  const hk = extractLocalNewsConfig("텐센트 (Tencent)", "0700.HK");
+  assert.deepEqual(hk, {
+    query: "騰訊 OR 0700",
+    hl: "zh-HK",
+    gl: "HK",
+    ceid: "HK:zh-Hant",
+    language: "zh-TW",
+    label: "구글뉴스(홍콩어)",
+  });
+
+  // Unmapped overseas ticker falls back to shortName + numeric code
+  const unmapped = extractLocalNewsConfig("Lasertec Corp", "6920.T", "Lasertec Corp");
+  assert.equal(unmapped?.query, "Lasertec Corp OR 6920");
+  assert.equal(unmapped?.language, "ja");
+
+  // Domestic ticker returns null
+  assert.equal(extractLocalNewsConfig("삼성전자", "005930"), null);
+});
+
+test("calculateOverseasConsensusScore computes weighted score from trend or recommendationKey", () => {
+  const strongBuyScore = calculateOverseasConsensusScore({
+    currency: "TWD",
+    currentPrice: 2180,
+    averageTargetPrice: 3417,
+    highTargetPrice: 5000,
+    lowTargetPrice: 2700,
+    analystCount: 35,
+    recommendationKey: "strong_buy",
+    recommendationTrend: { strongBuy: 9, buy: 26, hold: 1, sell: 0, strongSell: 0 },
+  });
+  assert.ok(strongBuyScore >= 4.0 && strongBuyScore <= 5.0);
+
+  const keyOnlyScore = calculateOverseasConsensusScore({
+    currency: "JPY",
+    currentPrice: 3384,
+    averageTargetPrice: 3835,
+    highTargetPrice: 4800,
+    lowTargetPrice: 2930,
+    analystCount: 19,
+    recommendationKey: "hold",
+    recommendationTrend: null,
+  });
+  assert.equal(keyOnlyScore, 2.5);
 });

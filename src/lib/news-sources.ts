@@ -1,5 +1,10 @@
 import YahooFinance from "yahoo-finance2";
-import { extractEnglishSearchName, extractKoreanSearchName } from "./overseas-news-helpers";
+import {
+  extractEnglishSearchName,
+  extractKoreanSearchName,
+  extractLocalNewsConfig,
+  type NewsLanguage,
+} from "./overseas-news-helpers";
 import { isOverseasTicker, normalizeOverseasTicker } from "./overseas-stocks";
 import { serverEnv } from "./server-env";
 import { NewsItem } from "./types";
@@ -148,6 +153,7 @@ async function fetchRssFeed(url: string): Promise<RssItem[]> {
   const response = await fetch(url, {
     cache: "no-store",
     headers: { ...FETCH_HEADERS, Accept: "application/rss+xml, application/xml, text/xml, */*" },
+    signal: AbortSignal.timeout(YAHOO_NEWS_TIMEOUT_MS),
   });
   if (!response.ok) throw new Error(`RSS 피드 오류 (${response.status}): ${url}`);
   const xml = await response.text();
@@ -184,8 +190,12 @@ async function getNewsFromAsiae(name: string): Promise<NewsItem[]> {
  * title이 " - 언론사명"으로 안 잘리고 깔끔한지, source가 채워지는지 직접 확인해 달라. 포맷이
  * 다르면 이 함수의 <source> 파싱/제목 자르기 로직만 손보면 된다.
  */
-async function getNewsFromGoogleNews(query: string, language: "ko" | "en", limit: number): Promise<NewsItem[]> {
-  const locale = language === "ko" ? { hl: "ko", gl: "KR", ceid: "KR:ko" } : { hl: "en-US", gl: "US", ceid: "US:en" };
+async function getNewsFromGoogleNewsWithLocale(
+  query: string,
+  locale: { hl: string; gl: string; ceid: string },
+  language: NewsLanguage,
+  limit: number,
+): Promise<NewsItem[]> {
   const url = `${GOOGLE_NEWS_RSS}?q=${encodeURIComponent(query)}&hl=${locale.hl}&gl=${locale.gl}&ceid=${locale.ceid}`;
   const items = await fetchRssFeed(url);
   return items.slice(0, limit).map((item) => {
@@ -195,6 +205,11 @@ async function getNewsFromGoogleNews(query: string, language: "ko" | "en", limit
     const title = source && item.title.endsWith(` - ${source}`) ? item.title.slice(0, -(source.length + 3)) : item.title;
     return { title, description: item.description, link: item.link, pubDate: item.pubDate, source, language };
   });
+}
+
+async function getNewsFromGoogleNews(query: string, language: "ko" | "en", limit: number): Promise<NewsItem[]> {
+  const locale = language === "ko" ? { hl: "ko", gl: "KR", ceid: "KR:ko" } : { hl: "en-US", gl: "US", ceid: "US:en" };
+  return getNewsFromGoogleNewsWithLocale(query, locale, language, limit);
 }
 
 /** 두 뉴스 항목이 사실상 같은 기사(제목이 거의 동일)인지 — 소스 간 중복 제거용. */
@@ -297,7 +312,7 @@ async function getNewsFromYahooFinance(query: string): Promise<NewsItem[]> {
 /**
  * 시도 가능한 모든 뉴스 소스를 병렬로 호출해 합친다.
  * - 국내 종목: 네이버·다음·구글뉴스(국내)·한경 RSS·아경 RSS (+ GLOBAL_NAME_MAP 시 구글뉴스 해외)
- * - 해외 종목(.T/.SS/.SZ/.HK/.TW/.TWO): 네이버(한글명)·다음(한글명)·구글뉴스(국내)·구글뉴스(영문)·Yahoo Finance 뉴스 병렬 집계
+ * - 해외 종목(.T/.SS/.SZ/.HK/.TW/.TWO): 네이버(한글명)·다음(한글명)·구글뉴스(국내)·구글뉴스(현지어 ja/zh-TW/zh-CN/zh-HK)·구글뉴스(영문)·Yahoo Finance 뉴스 병렬 집계
  */
 export async function getNewsMultiSource(name: string, ticker?: string): Promise<NewsItem[]> {
   const overseas = !!ticker && isOverseasTicker(ticker);
@@ -308,12 +323,28 @@ export async function getNewsMultiSource(name: string, ticker?: string): Promise
   if (overseas && !englishName && normalizedTicker) {
     englishName = await resolveOverseasEnglishName(normalizedTicker);
   }
+  const localNewsConfig = overseas
+    ? extractLocalNewsConfig(name, normalizedTicker, englishName)
+    : null;
 
   const taskEntries: Array<{ label: string; promise: Promise<NewsItem[]> }> = overseas
     ? [
         { label: "네이버", promise: getNewsFromNaver(koQuery) },
         { label: "다음뉴스", promise: getNewsFromDaum(koQuery) },
         { label: "구글뉴스(국내)", promise: getNewsFromGoogleNews(koQuery, "ko", 6) },
+        ...(localNewsConfig
+          ? [
+              {
+                label: localNewsConfig.label,
+                promise: getNewsFromGoogleNewsWithLocale(
+                  localNewsConfig.query,
+                  { hl: localNewsConfig.hl, gl: localNewsConfig.gl, ceid: localNewsConfig.ceid },
+                  localNewsConfig.language,
+                  10,
+                ),
+              },
+            ]
+          : []),
         ...(englishName ? [{ label: "구글뉴스(해외)", promise: getNewsFromGoogleNews(englishName, "en", 10) }] : []),
         ...(englishName || normalizedTicker
           ? [{ label: "Yahoo Finance 뉴스", promise: getNewsFromYahooFinance(englishName || normalizedTicker!) }]

@@ -1,5 +1,11 @@
 import { serverEnv, resolveGroqModel, resolveGeminiModel } from "./server-env";
-import { AnalystReport, ConsensusAiReport } from "./consensus-types";
+import {
+  AnalystReport,
+  calculateOverseasConsensusScore,
+  ConsensusAiReport,
+  OverseasConsensusSummary,
+} from "./consensus-types";
+import { formatPriceWithUnit } from "./format";
 
 // 인메모리 캐시 (TTL 2시간)
 const ANALYSIS_CACHE = new Map<string, { analysis: ConsensusAiReport; expiresAt: number }>();
@@ -97,6 +103,7 @@ async function callOpenAiFormat(opts: { url: string; apiKey: string; model: stri
       ],
     }),
     cache: "no-store",
+    signal: AbortSignal.timeout(8000),
   });
   if (!res.ok) {
     const text = await res.text();
@@ -120,6 +127,7 @@ async function callGeminiFormat(opts: { apiKey: string; model: string; system: s
       },
     }),
     cache: "no-store",
+    signal: AbortSignal.timeout(8000),
   });
   if (!res.ok) {
     const text = await res.text();
@@ -238,4 +246,166 @@ export async function analyzeConsensus(
 
   ANALYSIS_CACHE.set(cacheKey, { analysis: aiReport, expiresAt: now + CACHE_TTL_MS });
   return aiReport;
+}
+
+export { calculateOverseasConsensusScore };
+
+function generateOverseasRuleBasedAnalysis(summary: OverseasConsensusSummary): ConsensusAiReport {
+  const score = calculateOverseasConsensusScore(summary);
+  const avgTarget = summary.averageTargetPrice !== null ? Math.round(summary.averageTargetPrice * 100) / 100 : 0;
+  const current = summary.currentPrice ?? 0;
+  const upsidePercent =
+    current > 0 && avgTarget > 0 ? Math.round(((avgTarget - current) / current) * 1000) / 10 : 0;
+
+  const trend = summary.recommendationTrend;
+  const buyTotal = trend ? trend.strongBuy + trend.buy : 0;
+  const holdTotal = trend ? trend.hold : 0;
+  const sellTotal = trend ? trend.sell + trend.strongSell : 0;
+  const trendTotal = buyTotal + holdTotal + sellTotal;
+  const analystCount = summary.analystCount ?? (trendTotal > 0 ? trendTotal : null);
+
+  const opinionPhrase =
+    trendTotal > 0
+      ? buyTotal >= holdTotal && buyTotal >= sellTotal
+        ? `매수 의견(${buyTotal}/${trendTotal}명)이 우세합니다.`
+        : holdTotal >= sellTotal
+          ? `중립 의견(${holdTotal}/${trendTotal}명)이 중심을 이루고 있습니다.`
+          : `보수적·매도 의견(${sellTotal}/${trendTotal}명) 비중이 높은 편입니다.`
+      : "투자의견 분포는 집계 중입니다.";
+
+  const targetPart =
+    avgTarget > 0
+      ? `평균 목표가는 ${formatPriceWithUnit(avgTarget, summary.currency)}이며, 현재가 대비 ${upsidePercent >= 0 ? `+${upsidePercent}%` : `${upsidePercent}%`} 수준입니다.`
+      : "집계된 목표가 정보가 아직 충분하지 않습니다.";
+
+  const summaryText = analystCount
+    ? `글로벌·현지 애널리스트 ${analystCount}명의 의견을 종합하면 ${opinionPhrase} ${targetPart} 목표가와 의견은 기관별 가정에 따라 달라질 수 있어 참고 지표로만 확인하세요.`
+    : `공개된 글로벌 애널리스트 컨센서스 데이터가 제한적입니다. ${targetPart}`;
+
+  const keyDrivers: string[] = [];
+  if (trendTotal > 0) {
+    keyDrivers.push(`의견 분포: 매수 ${buyTotal}명 · 중립 ${holdTotal}명 · 매도 ${sellTotal}명`);
+  }
+  if (summary.lowTargetPrice !== null && summary.highTargetPrice !== null) {
+    keyDrivers.push(
+      `목표가 범위: ${formatPriceWithUnit(summary.lowTargetPrice, summary.currency)} – ${formatPriceWithUnit(summary.highTargetPrice, summary.currency)}`,
+    );
+  }
+  if (avgTarget > 0 && current > 0) {
+    keyDrivers.push(`현재가 대비 괴리율: ${upsidePercent >= 0 ? `+${upsidePercent}%` : `${upsidePercent}%`}`);
+  }
+
+  return {
+    consensusScore: score,
+    averageTargetPrice: avgTarget,
+    upsidePercent,
+    summary: summaryText,
+    keyDrivers: keyDrivers.slice(0, 3),
+  };
+}
+
+const OVERSEAS_CONSENSUS_SYSTEM_PROMPT = `너는 글로벌·아시아 증시 애널리스트 컨센서스를 주식 초보자에게 쉽게 풀어주는 안내자다.
+주어진 해외 종목의 애널리스트 참여 수, 목표가(평균·최고·최저), 현재가, 매수/중립/매도 의견 분포만 근거로 3문장 이내로 간결하게 요약하라.
+
+규칙:
+- 주어진 수치에 없는 실적·뉴스·목표가를 절대 지어내지 마라.
+- 통화는 반드시 제공된 현지 통화 단위 그대로 표기하고 원화로 임의 환산하지 마라.
+- "사야 한다/팔아야 한다" 같은 매매 권유 문구는 절대 쓰지 마라.
+- 반드시 아래 JSON 스키마로만 출력한다(마크다운 백틱 금지):
+{
+  "summary": string,
+  "keyDrivers": string[]
+}`;
+
+/**
+ * 해외 종목 Yahoo quoteSummary 기반 정량 컨센서스를 초보자용 3줄 AI 요약으로 변환한다.
+ * Groq -> Gemini -> 룰베이스 폴백을 거치며, 정량 수치(점수/평균목표가/상승여력)는 코드에서 확정한다.
+ */
+export async function analyzeOverseasConsensus(
+  ticker: string,
+  summary: OverseasConsensusSummary,
+): Promise<ConsensusAiReport> {
+  const ruleBased = generateOverseasRuleBasedAnalysis(summary);
+  if (summary.averageTargetPrice === null && !summary.recommendationTrend) {
+    return ruleBased;
+  }
+
+  const roundedTarget = summary.averageTargetPrice !== null ? Math.round(summary.averageTargetPrice) : 0;
+  const roundedCur = summary.currentPrice !== null ? Math.round(summary.currentPrice) : 0;
+  const cacheKey = `overseas|${ticker}|${summary.analystCount ?? 0}|${roundedTarget}|${roundedCur}|${PROMPT_VERSION}`;
+  const now = Date.now();
+  const cached = ANALYSIS_CACHE.get(cacheKey);
+  if (cached && now < cached.expiresAt) {
+    return cached.analysis;
+  }
+
+  const prompt = `종목: ${ticker} (통화: ${summary.currency})
+현재가: ${formatPriceWithUnit(summary.currentPrice, summary.currency)}
+평균 목표가: ${formatPriceWithUnit(summary.averageTargetPrice, summary.currency)} (현재가 대비 ${ruleBased.upsidePercent >= 0 ? `+${ruleBased.upsidePercent}%` : `${ruleBased.upsidePercent}%`})
+목표가 범위: ${formatPriceWithUnit(summary.lowTargetPrice, summary.currency)} ~ ${formatPriceWithUnit(summary.highTargetPrice, summary.currency)}
+참여 애널리스트 수: ${summary.analystCount ?? "미집계"}명
+통합 의견 키: ${summary.recommendationKey ?? "없음"}
+의견 분포: ${
+    summary.recommendationTrend
+      ? `강력매수 ${summary.recommendationTrend.strongBuy}, 매수 ${summary.recommendationTrend.buy}, 중립 ${summary.recommendationTrend.hold}, 매도 ${summary.recommendationTrend.sell}, 강력매도 ${summary.recommendationTrend.strongSell}`
+      : "없음"
+  }
+
+위 수치만 근거로 초보자가 이해하기 쉽게 3문장 이내 요약(summary)과 핵심 포인트 2~3개(keyDrivers)를 JSON으로 작성해줘.`;
+
+  let aiText = "";
+  const groqKey = serverEnv("GROQ_API_KEY");
+  if (groqKey) {
+    try {
+      aiText = await callOpenAiFormat({
+        url: "https://api.groq.com/openai/v1/chat/completions",
+        apiKey: groqKey,
+        model: resolveGroqModel(),
+        system: OVERSEAS_CONSENSUS_SYSTEM_PROMPT,
+        prompt,
+      });
+    } catch (e) {
+      console.warn(`[ConsensusAnalyzer:Overseas] Groq failed, fallback to Gemini:`, e);
+    }
+  }
+
+  if (!aiText) {
+    const geminiKey = serverEnv("GEMINI_API_KEY");
+    if (geminiKey) {
+      try {
+        aiText = await callGeminiFormat({
+          apiKey: geminiKey,
+          model: resolveGeminiModel(),
+          system: OVERSEAS_CONSENSUS_SYSTEM_PROMPT,
+          prompt,
+        });
+      } catch (e) {
+        console.warn(`[ConsensusAnalyzer:Overseas] Gemini failed, fallback to Rule-based:`, e);
+      }
+    }
+  }
+
+  let report: ConsensusAiReport = ruleBased;
+  if (aiText) {
+    try {
+      const parsed = JSON.parse(aiText.replace(/```json/g, "").replace(/```/g, "").trim()) as {
+        summary?: unknown;
+        keyDrivers?: unknown;
+      };
+      const parsedSummary = typeof parsed.summary === "string" && parsed.summary.trim() ? parsed.summary.trim() : ruleBased.summary;
+      const parsedDrivers = Array.isArray(parsed.keyDrivers)
+        ? parsed.keyDrivers.filter((item): item is string => typeof item === "string" && item.trim().length > 0).slice(0, 3)
+        : ruleBased.keyDrivers;
+      report = {
+        ...ruleBased,
+        summary: parsedSummary,
+        keyDrivers: parsedDrivers.length > 0 ? parsedDrivers : ruleBased.keyDrivers,
+      };
+    } catch (e) {
+      console.warn(`[ConsensusAnalyzer:Overseas] Failed to parse JSON, using rule-based:`, e);
+    }
+  }
+
+  ANALYSIS_CACHE.set(cacheKey, { analysis: report, expiresAt: now + CACHE_TTL_MS });
+  return report;
 }

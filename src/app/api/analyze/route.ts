@@ -429,7 +429,12 @@ function buildRawAnalysisPrompt(
   const capStr = price.marketCap !== null ? formatMarketCap(price.marketCap, currency) : "데이터 없음";
   const priceText = `종가: ${closeStr}, 등락률: ${price.changeRate ?? "데이터 없음"}%, 시가총액: ${capStr}`;
   const newsText = news.length
-    ? news.map((item, index) => `${index}. ${item.title} (${item.pubDate})\n${item.description.slice(0, 180)}`).join("\n")
+    ? news
+        .map((item, index) => {
+          const langTag = item.language && item.language !== "ko" ? `[${item.language}] ` : "";
+          return `${index}. ${langTag}${item.title} (${item.pubDate})\n${item.description.slice(0, 180)}`;
+        })
+        .join("\n")
     : "관련 뉴스 없음";
   const fxText = fxSummary || "데이터 없음";
   const intlRateText = intlRateSummary || "데이터 없음";
@@ -447,10 +452,11 @@ function buildRawAnalysisPrompt(
       fxHint: "해당 국가 환율과 글로벌 거시·업종 흐름을 연관성이 확인될 때 자연스럽게 연결해라.",
     };
     const system =
-      "너는 아시아·글로벌 주식 리서치 애널리스트다. 제공된 해외 종목의 현지 통화 시세, 해외·국내 뉴스, 주요 환율 및 국제금리를 종합해 " +
-      "한국 투자자가 이해하기 쉽게 한국어로 분석하라. 현지 통화 단위를 정확히 표기하고 원화로 임의 환산하거나 없는 국내 수급·DART 공시를 지어내지 마라. " +
+      "너는 아시아·글로벌 주식 리서치 애널리스트다. 제공된 해외 종목의 현지 통화 시세, 현지어(일본어·중국어)·영문·국문 뉴스, 주요 환율 및 국제금리를 종합해 " +
+      "한국 투자자가 이해하기 쉽게 한국어로 분석하라. 외국어 기사 원문을 한국어로 정확히 해석하되 확인된 사실만 추출하고, " +
+      "현지 통화 단위를 정확히 표기하며 원화로 임의 환산하거나 없는 국내 수급·DART 공시를 지어내지 마라. " +
       "확인된 사실과 해석을 구분하고, 투자 매수·매도 권유나 확정적인 미래 예측은 하지 말라.";
-    const prompt = `다음은 ${meta.label} 상장 종목 ${name}(${ticker})의 최근 시세, 관련 뉴스(영문·국문), 그리고 오늘의 주요 환율·국제금리다.
+    const prompt = `다음은 ${meta.label} 상장 종목 ${name}(${ticker})의 최근 시세, 관련 뉴스(현지어·영문·국문), 그리고 오늘의 주요 환율·국제금리다.
 
 [시세 데이터 (통화: ${currency} / ${unitLabel})]
 ${priceText}
@@ -466,7 +472,7 @@ ${newsText}
 
 아래 형식으로 한국어 종합 분석을 작성해라.
 1. 최근 주가 흐름 (현지 통화 ${unitLabel} 기준 가격과 등락률 정확히 표기)
-2. 핵심 뉴스 및 실적·업황 이슈 요약 (영문 기사의 핵심 내용을 한국어로 정확히 번역·정리)
+2. 핵심 뉴스 및 실적·업황 이슈 요약 (외국어[ja/zh-CN/zh-TW/en] 기사 원문을 한국어로 정확히 해석하되 확인된 사실만 추출)
 3. 주가 변동 원인: 뉴스·실적·업종 흐름·거시/환율 요인을 연결한 원인 분석.
    ${meta.fxHint}
 4. 긍정 요인과 부정 요인

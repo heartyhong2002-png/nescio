@@ -1,10 +1,79 @@
 import { NextResponse } from "next/server";
+import YahooFinance from "yahoo-finance2";
 import { scrapeAnalystReports } from "@/lib/consensus-scraper";
-import { analyzeConsensus } from "@/lib/consensus-analyzer";
+import { analyzeConsensus, analyzeOverseasConsensus } from "@/lib/consensus-analyzer";
 import { fetchCurrentPrice } from "@/lib/kis";
-import { StockConsensus } from "@/lib/consensus-types";
-import { isOverseasTicker, normalizeOverseasTicker } from "@/lib/overseas-stocks";
+import { OverseasConsensusSummary, RecommendationTrendCounts, StockConsensus } from "@/lib/consensus-types";
+import { inferCurrencyFromTicker, isOverseasTicker, normalizeOverseasTicker } from "@/lib/overseas-stocks";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
+
+const yahooFinance = new YahooFinance({ suppressNotices: ["yahooSurvey"] });
+const OVERSEAS_CONSENSUS_TIMEOUT_MS = 6_000;
+
+function finitePositive(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+function nonNegInt(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.round(value) : 0;
+}
+
+async function fetchOverseasConsensus(ticker: string): Promise<StockConsensus> {
+  const normalized = normalizeOverseasTicker(ticker);
+  // 거래소 거래 통화 기준(예: 0700.HK는 재무보고 통화가 CNY이지만 주가·목표가는 HKD)
+  const currency = inferCurrencyFromTicker(normalized);
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`Yahoo quoteSummary 시간 초과(${normalized})`)), OVERSEAS_CONSENSUS_TIMEOUT_MS);
+  });
+
+  const summaryRes = await Promise.race([
+    yahooFinance.quoteSummary(normalized, { modules: ["financialData", "recommendationTrend"] }),
+    timeout,
+  ]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+
+  const fd = summaryRes?.financialData;
+  const latestTrend = summaryRes?.recommendationTrend?.trend?.[0];
+  const trend: RecommendationTrendCounts | null = latestTrend
+    ? {
+        strongBuy: nonNegInt(latestTrend.strongBuy),
+        buy: nonNegInt(latestTrend.buy),
+        hold: nonNegInt(latestTrend.hold),
+        sell: nonNegInt(latestTrend.sell),
+        strongSell: nonNegInt(latestTrend.strongSell),
+      }
+    : null;
+  const trendTotal = trend ? trend.strongBuy + trend.buy + trend.hold + trend.sell + trend.strongSell : 0;
+
+  const overseasSummary: OverseasConsensusSummary = {
+    currency,
+    currentPrice: finitePositive(fd?.currentPrice),
+    averageTargetPrice: finitePositive(fd?.targetMeanPrice),
+    highTargetPrice: finitePositive(fd?.targetHighPrice),
+    lowTargetPrice: finitePositive(fd?.targetLowPrice),
+    analystCount: finitePositive(fd?.numberOfAnalystOpinions) ?? (trendTotal > 0 ? trendTotal : null),
+    recommendationKey: typeof fd?.recommendationKey === "string" && fd.recommendationKey !== "none" ? fd.recommendationKey : null,
+    recommendationTrend: trendTotal > 0 ? trend : null,
+  };
+
+  const hasData =
+    overseasSummary.averageTargetPrice !== null ||
+    overseasSummary.analystCount !== null ||
+    overseasSummary.recommendationTrend !== null;
+
+  const aiAnalysis = hasData ? await analyzeOverseasConsensus(normalized, overseasSummary) : null;
+
+  return {
+    ticker: normalized,
+    reports: [],
+    aiAnalysis,
+    isOverseas: true,
+    overseasSummary: hasData ? overseasSummary : null,
+  };
+}
 
 // 30분 동안 Vercel Edge Cache (ISR 방식) 적용
 export const revalidate = 1800;
@@ -27,16 +96,50 @@ export async function GET(request: Request, context: { params: Promise<{ ticker:
     const params = await context.params;
     const ticker = params.ticker;
 
-    // 해외 상장 종목(.T/.SS/.SZ/.HK/.TW/.TWO)은 네이버 국내 리서치 전용 API가 지원하지 않으므로
-    // 400/500 오류 대신 빈 리포트 호환 응답을 반환해 상세 화면 깨짐을 방지한다.
+    // 해외 상장 종목(.T/.SS/.SZ/.HK/.TW/.TWO)은 Yahoo Finance quoteSummary 기반 글로벌 컨센서스를 제공한다.
     if (isOverseasTicker(ticker)) {
-      const data: StockConsensus = {
-        ticker: normalizeOverseasTicker(ticker),
-        reports: [],
-        aiAnalysis: null,
-        isOverseasUnsupported: true,
-      };
-      return NextResponse.json(data);
+      const normalized = normalizeOverseasTicker(ticker);
+      const cacheKey = `consensus:overseas:${normalized}:v1`;
+      const now = Date.now();
+      const cached = cache.get(cacheKey);
+      if (cached && cached.expiry > now) {
+        return NextResponse.json(cached.data);
+      }
+
+      if (inFlightPromises.has(cacheKey)) {
+        try {
+          const data = await inFlightPromises.get(cacheKey);
+          return NextResponse.json(data);
+        } catch {
+          // Fallthrough on error to retry
+        }
+      }
+
+      const fetchPromise = (async () => {
+        try {
+          const data = await fetchOverseasConsensus(normalized);
+          cache.set(cacheKey, { data, expiry: Date.now() + 30 * 60 * 1000 });
+          return data;
+        } finally {
+          inFlightPromises.delete(cacheKey);
+        }
+      })();
+
+      inFlightPromises.set(cacheKey, fetchPromise);
+      try {
+        const data = await fetchPromise;
+        return NextResponse.json(data);
+      } catch (overseasErr) {
+        console.warn(`[Consensus API Overseas Fallback] ${normalized}:`, overseasErr);
+        const fallback: StockConsensus = {
+          ticker: normalized,
+          reports: [],
+          aiAnalysis: null,
+          isOverseas: true,
+          overseasSummary: null,
+        };
+        return NextResponse.json(fallback);
+      }
     }
 
     // Ticker validation: 1-10자리 영숫자 (한국 거래소 종목코드 '005930' 등)

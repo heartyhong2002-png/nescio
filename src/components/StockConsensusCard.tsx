@@ -2,11 +2,22 @@
 
 import { memo, useEffect, useState } from "react";
 import type { StockConsensus } from "@/lib/consensus-types";
+import { formatPriceWithUnit, isOverseasStockTicker } from "@/lib/format";
 
 type ConsensusState = { ticker: string; data: StockConsensus | null; error: boolean };
 
 function won(value: number) {
   return `${value.toLocaleString("ko-KR")}원`;
+}
+
+function recommendationLabel(key: string | null | undefined): string {
+  const k = (key ?? "").toLowerCase();
+  if (k === "strong_buy") return "강력 매수 우세";
+  if (k === "buy") return "매수 우세";
+  if (k === "hold") return "중립 우세";
+  if (k === "underperform" || k === "sell") return "매도·비중축소";
+  if (k === "strong_sell") return "강력 매도";
+  return "의견 집계 중";
 }
 
 export const StockConsensusCard = memo(function StockConsensusCard({ ticker }: { ticker: string }) {
@@ -29,28 +40,126 @@ export const StockConsensusCard = memo(function StockConsensusCard({ ticker }: {
   }, [ticker]);
 
   const current = state.ticker === ticker ? state : null;
+  const overseas = current?.data?.isOverseas ?? isOverseasStockTicker(ticker);
+  const overseasSummary = current?.data?.overseasSummary ?? null;
   const reports = current?.data?.reports ?? [];
   const analysis = current?.data?.aiAnalysis;
   const targets = reports.map((report) => report.targetPrice).filter((value): value is number => value !== null && value > 0);
   const averageTarget = targets.length ? Math.round(targets.reduce((sum, value) => sum + value, 0) / targets.length) : null;
   const latestDate = reports.map((report) => report.writeDate).sort().at(-1);
 
+  // 해외 종목 매수/중립/매도 비율 계산
+  const trend = overseasSummary?.recommendationTrend ?? null;
+  const buyCount = trend ? trend.strongBuy + trend.buy : 0;
+  const holdCount = trend ? trend.hold : 0;
+  const sellCount = trend ? trend.sell + trend.strongSell : 0;
+  const trendTotal = buyCount + holdCount + sellCount;
+  const buyPct = trendTotal > 0 ? Math.round((buyCount / trendTotal) * 100) : 0;
+  const holdPct = trendTotal > 0 ? Math.round((holdCount / trendTotal) * 100) : 0;
+  const sellPct = trendTotal > 0 ? Math.max(0, 100 - buyPct - holdPct) : 0;
+
   return (
     <section className="stock-consensus-panel" aria-labelledby="stock-consensus-title">
       <div className="stock-consensus-head">
         <div>
-          <h2 id="stock-consensus-title">증권사 리서치 컨센서스</h2>
-          <p>공개된 증권사 리포트의 목표가와 의견을 모았어요</p>
+          <h2 id="stock-consensus-title">
+            {overseas ? "글로벌 애널리스트 컨센서스" : "증권사 리서치 컨센서스"}
+          </h2>
+          <p>
+            {overseas
+              ? "글로벌·현지 애널리스트의 목표가와 투자의견 분포를 모았어요"
+              : "공개된 증권사 리포트의 목표가와 의견을 모았어요"}
+          </p>
         </div>
-        {latestDate && <span className="stock-consensus-updated">최근 {latestDate} 발간</span>}
+        {overseas && overseasSummary?.analystCount ? (
+          <span className="stock-consensus-updated">애널리스트 {overseasSummary.analystCount}명 참여</span>
+        ) : (
+          latestDate && <span className="stock-consensus-updated">최근 {latestDate} 발간</span>
+        )}
       </div>
 
       {!current ? (
-        <div className="stock-consensus-loading" role="status" aria-label="증권사 리포트 불러오는 중">
+        <div className="stock-consensus-loading" role="status" aria-label="컨센서스 불러오는 중">
           <div className="skeleton" /><div className="skeleton" /><div className="skeleton" />
         </div>
       ) : current.error ? (
-        <div className="stock-consensus-state" role="status">증권사 리포트를 불러오지 못했어요. 잠시 후 다시 확인해 주세요.</div>
+        <div className="stock-consensus-state" role="status">컨센서스 정보를 불러오지 못했어요. 잠시 후 다시 확인해 주세요.</div>
+      ) : overseas ? (
+        !overseasSummary ? (
+          <div className="stock-consensus-state" role="status">아직 집계된 글로벌 애널리스트 컨센서스 데이터가 없어요.</div>
+        ) : (
+          <>
+            <div className="stock-consensus-summary">
+              <div>
+                <span>평균 목표가</span>
+                <strong>{formatPriceWithUnit(overseasSummary.averageTargetPrice, overseasSummary.currency)}</strong>
+                <small>
+                  {analysis && overseasSummary.averageTargetPrice !== null && overseasSummary.currentPrice !== null
+                    ? `현재가 대비 ${analysis.upsidePercent >= 0 ? `+${analysis.upsidePercent}%` : `${analysis.upsidePercent}%`}`
+                    : "현지 통화 기준"}
+                </small>
+              </div>
+              <div>
+                <span>목표가 범위</span>
+                <strong>
+                  {overseasSummary.lowTargetPrice !== null && overseasSummary.highTargetPrice !== null
+                    ? `${formatPriceWithUnit(overseasSummary.lowTargetPrice, overseasSummary.currency)}–${formatPriceWithUnit(overseasSummary.highTargetPrice, overseasSummary.currency)}`
+                    : "—"}
+                </strong>
+                <small>최저–최고 목표가</small>
+              </div>
+              <div>
+                <span>참여 애널리스트</span>
+                <strong>{overseasSummary.analystCount !== null ? `${overseasSummary.analystCount}명` : "—"}</strong>
+                <small>{recommendationLabel(overseasSummary.recommendationKey)}</small>
+              </div>
+              <div>
+                <span>컨센서스 평점</span>
+                <strong>{analysis ? `${analysis.consensusScore.toFixed(1)} / 5.0` : "—"}</strong>
+                <small>글로벌 의견 종합</small>
+              </div>
+            </div>
+
+            {trendTotal > 0 && (
+              <div className="stock-consensus-dist" aria-label="애널리스트 투자의견 분포">
+                <div className="stock-consensus-dist-head">
+                  <strong>매수 · 중립 · 매도 의견 분포</strong>
+                  <span>총 {trendTotal}건 기준</span>
+                </div>
+                <div className="stock-consensus-dist-bar" role="img" aria-label={`매수 ${buyPct}%, 중립 ${holdPct}%, 매도 ${sellPct}%`}>
+                  {buyCount > 0 && <div className="buy" style={{ width: `${buyPct}%` }} />}
+                  {holdCount > 0 && <div className="hold" style={{ width: `${holdPct}%` }} />}
+                  {sellCount > 0 && <div className="sell" style={{ width: `${sellPct}%` }} />}
+                </div>
+                <div className="stock-consensus-dist-legend">
+                  <span><i className="buy" />매수 {buyCount}명 ({buyPct}%)</span>
+                  <span><i className="hold" />중립 {holdCount}명 ({holdPct}%)</span>
+                  <span><i className="sell" />매도 {sellCount}명 ({sellPct}%)</span>
+                </div>
+              </div>
+            )}
+
+            {analysis?.summary && (
+              <div className="stock-consensus-context">
+                <span aria-hidden="true">✳</span>
+                <div>
+                  <strong>글로벌 컨센서스 AI 요약</strong>
+                  <p>{analysis.summary}</p>
+                  {analysis.keyDrivers.length > 0 && (
+                    <div className="stock-consensus-drivers">
+                      {analysis.keyDrivers.map((driver, i) => (
+                        <span key={i}>{driver}</span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+            <p className="stock-consensus-disclaimer">
+              글로벌 애널리스트 목표가와 의견 분포는 Yahoo Finance 공개 집계 데이터이며 Nescio의 의견이나 매매 권유가 아닙니다.
+            </p>
+          </>
+        )
       ) : current.data?.isOverseasUnsupported ? (
         <div className="stock-consensus-state" role="status">국내 상장 종목 전용 증권사 리서치 컨센서스입니다.</div>
       ) : reports.length === 0 ? (

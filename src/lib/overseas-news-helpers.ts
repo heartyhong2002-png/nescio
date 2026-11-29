@@ -90,3 +90,101 @@ export function extractEnglishSearchName(name: string, ticker?: string): string 
   }
   return undefined;
 }
+
+// 아시아 4개국 대표주 35종의 현지 언어 종목명 매핑 (Google News 현지 로케일 RSS 검색용)
+export const LOCAL_NAME_MAP: Record<string, string> = {
+  // 일본 (TSE — 일본어)
+  "7203.T": "トヨタ",
+  "6758.T": "ソニー",
+  "7974.T": "任天堂",
+  "8035.T": "東京エレクトロン",
+  "9984.T": "ソフトバンクグループ",
+  "6861.T": "キーエンス",
+  "8306.T": "三菱UFJ",
+  "9983.T": "ファーストリテイリング",
+  "6857.T": "アドバンテスト",
+  "6501.T": "日立製作所",
+
+  // 중국 상해 (SSE — 중국어 간체)
+  "600519.SS": "贵州茅台",
+  "601398.SS": "工商银行",
+  "601318.SS": "中国平安",
+  "600036.SS": "招商银行",
+  "601899.SS": "紫金矿业",
+  "600900.SS": "长江电力",
+
+  // 중국 심천 (SZSE — 중국어 간체)
+  "300750.SZ": "宁德时代",
+  "002594.SZ": "比亚迪",
+  "000333.SZ": "美的集团",
+  "000858.SZ": "五粮液",
+  "300760.SZ": "迈瑞医疗",
+
+  // 홍콩 (HKEX — 중국어 번체)
+  "0700.HK": "騰訊",
+  "9988.HK": "阿里巴巴",
+  "1810.HK": "小米",
+  "1211.HK": "比亞迪",
+  "3690.HK": "美團",
+  "9618.HK": "京東",
+  "0981.HK": "中芯國際",
+  "1299.HK": "友邦保險",
+
+  // 대만 (TWSE — 중국어 번체)
+  "2330.TW": "台積電",
+  "2317.TW": "鴻海",
+  "2454.TW": "聯發科",
+  "2308.TW": "台達電",
+  "2382.TW": "廣達",
+  "2303.TW": "聯電",
+};
+
+export type NewsLanguage = "ko" | "en" | "ja" | "zh-CN" | "zh-TW";
+
+export type LocalNewsLocaleConfig = {
+  query: string;
+  hl: string;
+  gl: string;
+  ceid: string;
+  language: NewsLanguage;
+  label: string;
+};
+
+/**
+ * 해외 티커(.T/.SS/.SZ/.HK/.TW/.TWO)에 대응하는 현지 언어 Google News RSS 로케일과 검색 쿼리를 반환한다.
+ * - 매핑된 대표주: "{현지명} OR {코드}" (예: "トヨタ OR 7203", "台積電 OR 2330")
+ * - 미등록 해외 종목: "{영문명/shortName} OR {코드}" 또는 "{코드}"
+ */
+export function extractLocalNewsConfig(
+  name: string,
+  ticker?: string,
+  shortName?: string,
+): LocalNewsLocaleConfig | null {
+  if (!ticker) return null;
+  const normalized = ticker.trim().toUpperCase();
+  const dotIdx = normalized.lastIndexOf(".");
+  if (dotIdx <= 0) return null;
+
+  const code = normalized.slice(0, dotIdx);
+  const suffix = normalized.slice(dotIdx);
+
+  let locale: Omit<LocalNewsLocaleConfig, "query"> | null = null;
+  if (suffix === ".T") {
+    locale = { hl: "ja", gl: "JP", ceid: "JP:ja", language: "ja", label: "구글뉴스(일본어)" };
+  } else if (suffix === ".TW" || suffix === ".TWO") {
+    locale = { hl: "zh-TW", gl: "TW", ceid: "TW:zh-Hant", language: "zh-TW", label: "구글뉴스(대만어)" };
+  } else if (suffix === ".SS" || suffix === ".SZ") {
+    locale = { hl: "zh-CN", gl: "CN", ceid: "CN:zh-Hans", language: "zh-CN", label: "구글뉴스(중국어)" };
+  } else if (suffix === ".HK") {
+    locale = { hl: "zh-HK", gl: "HK", ceid: "HK:zh-Hant", language: "zh-TW", label: "구글뉴스(홍콩어)" };
+  }
+  if (!locale) return null;
+
+  const localName = LOCAL_NAME_MAP[normalized];
+  if (localName) {
+    return { ...locale, query: `${localName} OR ${code}` };
+  }
+  const fallbackName = (shortName || extractEnglishSearchName(name, normalized) || "").trim();
+  const query = fallbackName ? `${fallbackName} OR ${code}` : code;
+  return { ...locale, query };
+}

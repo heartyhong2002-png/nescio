@@ -1,3 +1,38 @@
+# Handoff notes (2026-11-30) — 해외 주식 다국어 뉴스 · AI 브리핑 · Yahoo quoteSummary 해외 컨센서스 완성
+
+## 최신 인계 — 아시아 4개국 현지어 뉴스 RSS · 해외 컨센서스(Yahoo quoteSummary) · 상세 UI 연동 (2026-11-30)
+
+### 1. 변경 파일 목록 (데이터·시세 세션 라우트 미접촉 확인)
+- **다국어 뉴스 수집 확장**: `src/lib/overseas-news-helpers.ts`, `src/lib/news-sources.ts`
+- **해외 AI 브리핑 다국어 해석 프롬프트 보강**: `src/app/api/analyze/route.ts`
+- **해외 컨센서스 API & AI 요약 (Yahoo `quoteSummary`)**: `src/lib/consensus-types.ts`, `src/lib/consensus-analyzer.ts`, `src/app/api/stock/[ticker]/consensus/route.ts`
+- **상세 화면 및 해외 컨센서스 UI**: `src/components/StockConsensusCard.tsx`, `src/app/stock/[ticker]/page.tsx`, `src/app/globals.css`
+- **단위 테스트 확장**: `tests/overseas-briefing.test.mjs`
+
+### 2. 주요 구현 및 공용 스키마 영향 (100% 하위 호환)
+- **국가별 로케일 Google News RSS 병렬 수집**:
+  - `LOCAL_NAME_MAP`(아시아 4개국 대표주 35종) 및 `extractLocalNewsConfig`를 추가해 `.T`(`hl=ja&gl=JP&ceid=JP:ja`), `.TW/.TWO`(`hl=zh-TW&gl=TW&ceid=TW:zh-Hant`), `.SS/.SZ`(`hl=zh-CN&gl=CN&ceid=CN:zh-Hans`), `.HK`(`hl=zh-HK&gl=HK&ceid=HK:zh-Hant`) 현지어 피드를 Yahoo Finance 뉴스·영문/국문 Google News·네이버·다음과 병렬 집계합니다(`language: "ja" | "zh-CN" | "zh-TW" | "en" | "ko"` 표기, RSS 4.5초 타임아웃 적용).
+- **AI 원인 분석 (`/api/analyze`)**:
+  - 해외 종목 뉴스 목록에 언어 태그(`[ja]`, `[zh-TW]`, `[zh-CN]`, `[en]`)를 표기하고 1단계 프롬프트에 외국어 원문의 사실 기반 한국어 해석 지침을 명시했습니다.
+  - 기존 폴백 체인(`NVIDIA nemotron-3.5-super-vl-120b → NVIDIA-Lightning → Groq openai/gpt-oss-120b → Gemini gemini-3.5-flash`) 및 영속 캐시(`stock_analyses`) 유지.
+- **해외 컨센서스 (`/api/stock/[ticker]/consensus`) & 시그널 우회 (`/api/stock/[ticker]/signals`)**:
+  - `StockConsensus`에 선택 필드 `isOverseas?: boolean`, `overseasSummary?: OverseasConsensusSummary | null`을 추가했습니다(기존 국내 응답 스키마 100% 보존).
+  - 해외 티커 요청 시 `yahooFinance.quoteSummary(ticker, { modules: ["financialData", "recommendationTrend"] })`로 목표가(평균·최고·최저), 애널리스트 수, 매수/중립/매도 분포를 조회(30분 캐시 + 인플라이트 중복 제거 + 6초 타임아웃)하고 `analyzeOverseasConsensus`로 초보자용 3줄 AI 요약을 생성합니다.
+  - **실측 보정**: `0700.HK`(텐센트)처럼 `financialCurrency`는 `CNY`이지만 실제 주가·목표가는 거래 통화 `HKD`로 반환되므로, 거래소 접미사 기반 거래 통화(`inferCurrencyFromTicker`)를 적용했습니다.
+  - `/api/stock/[ticker]/signals`는 해외 티커에 대해 `{ signals: null, isOverseasUnsupported: true }` 200 응답으로 안전 우회합니다.
+- **상세 화면 UI (`StockConsensusCard`, `/stock/[ticker]`)**:
+  - 해외 종목에서도 `StockConsensusCard`를 렌더링해 참여 애널리스트 수, 현지 통화 평균 목표가·범위, 매수·중립·매도 비율 바, AI 요약을 표시합니다.
+
+### 3. 실측 및 품질 게이트 검증 결과 (2026-11-30)
+- **현지어 Google News RSS 실측**: `7203.T`(ja 100건), `2330.TW`(zh-TW 100건), `600519.SS`(zh-CN 100건), `0700.HK`(zh-HK 100건) 모두 `200 OK`.
+- **Yahoo `quoteSummary` 실측**: `7203.T`(19명, 평균 3,835엔), `0700.HK`(41명, 평균 609.74 HKD), `2330.TW`(35명, 평균 3,417 TWD), `600519.SS`(18명, 평균 1,705.34위안) 정상 집계 확인.
+- `npm test`: **30/30 통과** (기존 `tests/cost-apis.test.mjs` 등 회귀 0건)
+- `npm run lint`: **0 errors** 통과 (기존 파일 미사용 변수 warning 3건만 존재)
+- `npx tsc --noEmit`: **0 errors** 통과
+- `npm run build`: Next.js 16.3.7 프로덕션 빌드 성공
+
+---
+
 # Handoff notes (2026-11-30) — 해외 주식 뉴스·AI 브리핑·상세 화면 연동
 
 ## 최신 인계 — 아시아 4개국 해외 주식 뉴스·AI 브리핑 및 상세 화면 연동 (2026-11-30)

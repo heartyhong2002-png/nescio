@@ -143,15 +143,19 @@ function StockBriefingContent() {
             )}
 
             {overseas ? (
-              <div className="note-box" style={{ marginTop: 18, marginBottom: 18 }}>
-                <div className="eyebrow" style={{ marginBottom: 4 }}>
-                  국내 상장 종목 전용 지표 안내
+              <>
+                {/* 해외 종목 글로벌 애널리스트 컨센서스 (Yahoo quoteSummary 기반) */}
+                <StockConsensusCard ticker={ticker} />
+                <div className="note-box" style={{ marginTop: 18, marginBottom: 18 }}>
+                  <div className="eyebrow" style={{ marginBottom: 4 }}>
+                    국내 상장 종목 전용 시그널 안내
+                  </div>
+                  <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.6 }}>
+                    KRX 외국인·기관 수급 및 DART 전자공시 6대 시그널 카드는 국내 상장 종목 전용입니다.
+                    해외 종목은 위 시세·차트·글로벌 컨센서스와 다국어 뉴스 기반 AI 브리핑을 참고해 주세요.
+                  </div>
                 </div>
-                <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.6 }}>
-                  외국인·기관 수급, DART 전자공시, 국내 증권사 리서치 컨센서스 카드는 국내 상장 종목 전용 지표입니다.
-                  해외 종목은 위 시세·차트·밸류에이션과 글로벌 뉴스 기반 AI 브리핑을 참고해 주세요.
-                </div>
-              </div>
+              </>
             ) : (
               <>
                 {/* 6대 다차원 종목 분석 시그널 (수급·공시·기술적위치·업종비교·리스크) */}
