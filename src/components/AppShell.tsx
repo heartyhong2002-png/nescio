@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useLastViewedStock } from "@/lib/last-stock";
 import { useAuth, useWatchlist } from "@/lib/storage";
 import SiteHeader from "./SiteHeader";
 import BottomNav from "./BottomNav";
@@ -37,8 +38,10 @@ function IntelligenceSidebar() {
   const pathname = usePathname();
   const { watchlist } = useWatchlist();
   const { user, loading } = useAuth();
-  const firstStock = watchlist[0] ?? { ticker: "005930", name: "삼성전자" };
-  const stockHref = `/stock/${firstStock.ticker}?name=${encodeURIComponent(firstStock.name)}`;
+  const lastStock = useLastViewedStock();
+
+  const targetStock = lastStock ?? watchlist[0] ?? { ticker: "005930", name: "삼성전자" };
+  const stockHref = `/stock/${encodeURIComponent(targetStock.ticker)}?name=${encodeURIComponent(targetStock.name)}`;
 
   return (
     <aside className="workspace-sidebar" aria-label="주요 메뉴">

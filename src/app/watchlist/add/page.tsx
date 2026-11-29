@@ -126,7 +126,7 @@ function WatchlistAddContent() {
   }, [allStocks, remoteSearchResults, query]);
 
   function finish() {
-    router.push(fromOnboarding ? "/" : "/my");
+    router.push("/");
   }
 
   function sectorAllAdded(sectorId: keyof typeof SECTOR_STOCKS) {
@@ -150,9 +150,11 @@ function WatchlistAddContent() {
       <div className="topbar watchlist-topbar" style={{ alignItems: "flex-start" }}>
         <div>
           <div className="eyebrow">WATCHLIST</div>
-          <div className="page-title">관심종목 담기</div>
+          <div className="page-title">{fromOnboarding ? "관심종목 담기" : "관심종목"}</div>
           <p className="muted" style={{ fontSize: 13, marginTop: 6 }}>
-            {fromOnboarding ? "고른 섹터에서 먼저 추천했어요." : "종목이나 섹터를 검색해 담아보세요."}
+            {fromOnboarding
+              ? "고른 섹터에서 먼저 추천했어요."
+              : "종목을 클릭하면 바로 분석으로 이동하고, + 담기로 관심종목에 추가할 수 있어요."}
           </p>
         </div>
         <div style={{ fontSize: 13, fontWeight: 600, color: "var(--accent)", whiteSpace: "nowrap" }}>
@@ -289,6 +291,8 @@ function WatchlistAddContent() {
                   stock={stock}
                   added={has(stock.ticker)}
                   disabled={watchlistLoading}
+                  allowNavigate={!fromOnboarding}
+                  onNavigate={() => push(query.trim())}
                   onToggle={() => {
                     toggle(stock);
                     push(query.trim());
@@ -315,6 +319,26 @@ function WatchlistAddContent() {
         </>
       ) : (
         <>
+          {!fromOnboarding && watchlist.length > 0 && (
+            <div style={{ marginBottom: 24 }}>
+              <div className="eyebrow" style={{ marginBottom: 10 }}>
+                내 관심종목 ({watchlist.length})
+              </div>
+              <div className="list-panel">
+                {watchlist.map((stock) => (
+                  <StockRow
+                    key={stock.ticker}
+                    stock={stock}
+                    added
+                    disabled={watchlistLoading}
+                    allowNavigate
+                    onToggle={() => toggle(stock)}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="tabs" style={{ marginBottom: 20 }}>
             <button className={`tab ${tab === "recommend" ? "active" : ""}`} onClick={() => setTab("recommend")}>
               추천
@@ -340,6 +364,7 @@ function WatchlistAddContent() {
                       stock={stock}
                       added={has(stock.ticker)}
                       disabled={watchlistLoading}
+                      allowNavigate={!fromOnboarding}
                       onToggle={() => toggle(stock)}
                     />
                   ))}
@@ -379,15 +404,18 @@ function WatchlistAddContent() {
       )}
 
       <div style={{ display: "flex", gap: 10, marginTop: 32, alignItems: "center" }}>
-        <button
-          className="btn btn-primary"
-          style={{ minWidth: 180 }}
-          disabled={watchlistLoading || watchlist.length === 0}
-          onClick={finish}
-        >
-          {fromOnboarding ? `${watchlist.length}개 담고 시작하기` : "완료"}
-        </button>
-        {!fromOnboarding && <Link href="/" className="btn-ghost">← 홈으로</Link>}
+        {fromOnboarding ? (
+          <button
+            className="btn btn-primary"
+            style={{ minWidth: 180 }}
+            disabled={watchlistLoading || watchlist.length === 0}
+            onClick={finish}
+          >
+            {watchlist.length}개 담고 시작하기
+          </button>
+        ) : (
+          <Link href="/" className="btn-ghost">← 브리핑으로</Link>
+        )}
       </div>
       </div>
     </AppShell>
@@ -398,22 +426,56 @@ function StockRow({
   stock,
   added,
   disabled,
+  allowNavigate = false,
+  onNavigate,
   onToggle,
 }: {
   stock: Stock;
   added: boolean;
   disabled?: boolean;
+  allowNavigate?: boolean;
+  onNavigate?: () => void;
   onToggle: () => void;
 }) {
+  const stockHref = `/stock/${encodeURIComponent(stock.ticker)}?name=${encodeURIComponent(stock.name)}`;
   return (
     <div className="list-row">
-      <div className="stock-icon">{stock.name.slice(0, 1)}</div>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: 14, fontWeight: 600 }}>{stock.name}</div>
-        <div className="muted" style={{ fontSize: 11, marginTop: 3 }}>
-          {stock.ticker} · {getMarketBadgeLabel(stock.market, stock.ticker)}
-        </div>
-      </div>
+      {allowNavigate ? (
+        <Link
+          href={stockHref}
+          onClick={onNavigate}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 12,
+            flex: 1,
+            minWidth: 0,
+            textDecoration: "none",
+            color: "inherit",
+          }}
+        >
+          <div className="stock-icon">{stock.name.slice(0, 1)}</div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 14, fontWeight: 600 }}>{stock.name}</div>
+            <div className="muted" style={{ fontSize: 11, marginTop: 3 }}>
+              {stock.ticker} · {getMarketBadgeLabel(stock.market, stock.ticker)}
+            </div>
+          </div>
+          <span className="muted" style={{ fontSize: 12, fontWeight: 600, whiteSpace: "nowrap" }}>
+            분석 →
+          </span>
+        </Link>
+      ) : (
+        <>
+          <div className="stock-icon">{stock.name.slice(0, 1)}</div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 14, fontWeight: 600 }}>{stock.name}</div>
+            <div className="muted" style={{ fontSize: 11, marginTop: 3 }}>
+              {stock.ticker} · {getMarketBadgeLabel(stock.market, stock.ticker)}
+            </div>
+          </div>
+        </>
+      )}
       <button className={`pill ${added ? "filled" : ""}`} disabled={disabled} onClick={onToggle}>
         {added ? "담김" : "+ 담기"}
       </button>

@@ -22,6 +22,7 @@ import {
   isOverseasStockTicker,
 } from "@/lib/format";
 import type { Price, Stock, Valuation, ValuationInterpretation } from "@/lib/types";
+import { saveLastViewedStock } from "@/lib/last-stock";
 import { useStockBriefing } from "@/lib/use-briefing";
 import { useStockSummary } from "@/lib/use-summary";
 import { useWatchlist } from "@/lib/storage";
@@ -54,6 +55,11 @@ function StockBriefingContent() {
   const selectedCause = causes.find((cause) => cause.id === selectedCauseId) ?? causes[0] ?? null;
   const inWatchlist = has(ticker);
   const overseas = isOverseasStockTicker(ticker);
+
+  useEffect(() => {
+    if (!ticker) return;
+    saveLastViewedStock({ ticker, name: displayName });
+  }, [ticker, displayName]);
 
   return (
     <AppShell variant="intelligence">
