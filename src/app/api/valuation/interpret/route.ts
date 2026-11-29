@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/require-auth";
-import { serverEnv } from "@/lib/server-env";
+import { serverEnv, resolveGroqModel, resolveGeminiModel } from "@/lib/server-env";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { createClient as createServerSupabaseClient } from "@/lib/supabase/server";
 import { MetricNote, ValuationInterpretation } from "@/lib/types";
@@ -229,7 +229,7 @@ async function generate(
       return await callOpenAiCompatibleJson({
         url: "https://api.groq.com/openai/v1/chat/completions",
         apiKey: groqKey,
-        model: serverEnv("GROQ_MODEL") || "openai/gpt-oss-120b",
+        model: resolveGroqModel(),
         prompt,
         reasoningEffort: "low",
       });
@@ -242,7 +242,7 @@ async function generate(
   const geminiKey = serverEnv("GEMINI_API_KEY");
   if (geminiKey) {
     try {
-      const model = serverEnv("GEMINI_MODEL") || "gemini-3.8-flash";
+      const model = resolveGeminiModel();
       const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
         method: "POST",
         headers: { "x-goog-api-key": geminiKey, "Content-Type": "application/json" },

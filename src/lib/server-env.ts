@@ -42,13 +42,21 @@ export function resolveGroqModel(): string {
 
 /**
  * Gemini 서빙 모델을 검증하여 반환한다.
- * 2.5/2.0/1.5는 404로 폐기되었고, 3.8-flash는 트래픽 과부하(503/timeout)가 잦으므로
- * 1초대로 응답이 가장 안정적인 gemini-3.5-flash-lite를 기본값으로 사용한다.
+ * 2.5/2.0/1.5는 404로 폐기되었고, 3.6~3.8-flash는 트래픽 과부하(503/timeout)가 잦으므로
+ * 무료 티어에서 2초대 응답과 높은 한국어·JSON 품질을 보장하는 gemini-3.5-flash를 기본값으로 사용한다.
  */
 export function resolveGeminiModel(): string {
   const model = serverEnv("GEMINI_MODEL");
-  if (!model || model.includes("2.5") || model.includes("1.5") || model.includes("2.0") || model === "gemini-3.8-flash") {
-    return "gemini-3.5-flash-lite";
+  if (
+    !model ||
+    model.includes("2.5") ||
+    model.includes("1.5") ||
+    model.includes("2.0") ||
+    model === "gemini-3.6-flash" ||
+    model === "gemini-3.7-flash" ||
+    model === "gemini-3.8-flash"
+  ) {
+    return "gemini-3.5-flash";
   }
   return model;
 }
