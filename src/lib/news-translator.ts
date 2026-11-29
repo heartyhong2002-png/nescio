@@ -5,15 +5,19 @@ async function loadEnvHelpers() {
 }
 
 /**
- * 해외/현지어 뉴스 제목 배치 번역기 (Groq GPT-OSS 120B -> 폴백 Gemini Flash).
+ * 해외/현지어 뉴스 제목 배치 번역기 (Ollama qwen2.5:7b -> Groq GPT-OSS 120B -> Gemini Flash).
  *
- * - 추가 번역 API 키 없이 기존 LLM 키를 재사용해 1회 호출로 최대 20건의 제목을 한국어로 번역한다.
+ * - OLLAMA_BASE_URL이 설정된 환경(로컬 개발 또는 터널링)에서는 번역 전용 Ollama 모델(기본 qwen2.5:7b)을
+ *   1순위로 사용해 외부 API 쿼터를 전혀 소모하지 않는다.
+ * - Vercel 배포 환경처럼 OLLAMA_BASE_URL이 비어 있거나 Ollama가 꺼져 있으면 즉시 Groq -> Gemini로 폴백한다.
  * - 금융/증시 현지 용어(重訊, 外資提款, 下方修正, 破發 등)를 자연스러운 한국 증시 표현으로 의역한다.
  * - 번역 결과는 제목 기준으로 6시간 인메모리 캐시하여 중복 호출을 막고,
- *   외부 장애/타임아웃/키 미설정 시 원문 그대로 반환하는 무중단 폴백을 보장한다.
+ *   전체 실패 시에도 원문 그대로 반환하는 무중단 폴백을 보장한다.
  */
 
+const OLLAMA_TIMEOUT_MS = 10_000;
 const TRANSLATE_TIMEOUT_MS = 5_500;
+const DEFAULT_OLLAMA_TRANSLATE_MODEL = "qwen2.5:7b";
 const CACHE_TTL_MS = 6 * 60 * 60_000;
 const MAX_CACHE_ENTRIES = 500;
 const DEFAULT_MAX_TRANSLATE = 20;
@@ -65,6 +69,43 @@ const SYSTEM_PROMPT =
   "입력으로 주어지는 외국어 뉴스 제목 배열을 자연스러운 한국어 증시 헤드라인으로 번역하라. " +
   "현지 증시 용어(예: 重訊→공시, 外資提款→외국인 순매도, 下方修正→실적 하향, 破發→공모가 하회, 目標價→목표주가)는 한국 투자자가 바로 이해할 수 있게 의역하라. " +
   '반드시 {"translations": ["번역1", "번역2", ...]} JSON 형식으로만 응답하고, 배열 길이는 입력과 정확히 일치시켜라.';
+
+async function callOllamaTranslate(titles: string[]): Promise<string> {
+  const { serverEnv } = await loadEnvHelpers();
+  const baseUrl = serverEnv("OLLAMA_BASE_URL")?.trim().replace(/\/+$/, "");
+  if (!baseUrl) throw new Error("OLLAMA_BASE_URL 미설정");
+  const model = serverEnv("OLLAMA_TRANSLATE_MODEL")?.trim() || DEFAULT_OLLAMA_TRANSLATE_MODEL;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), OLLAMA_TIMEOUT_MS);
+  try {
+    const response = await fetch(`${baseUrl}/api/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model,
+        stream: false,
+        format: "json",
+        options: { temperature: 0.1 },
+        messages: [
+          { role: "system", content: SYSTEM_PROMPT },
+          { role: "user", content: JSON.stringify({ titles }) },
+        ],
+      }),
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error(`Ollama 번역 오류 (${response.status})`);
+    const payload = (await response.json()) as {
+      message?: { content?: string };
+    };
+    const content = payload.message?.content;
+    if (!content) throw new Error("Ollama 번역 응답 비어 있음");
+    return content;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 async function callGroqTranslate(titles: string[]): Promise<string> {
   const { resolveGroqModel, serverEnv } = await loadEnvHelpers();
@@ -181,10 +222,18 @@ export async function translateOverseasNewsTitles(
       }
     } else {
       const { serverEnv } = await loadEnvHelpers();
-      const providers = [
+      const ollamaProvider = {
+        hasKey: !!serverEnv("OLLAMA_BASE_URL"),
+        call: () => callOllamaTranslate(pendingTitles),
+      };
+      const cloudProviders = [
         { hasKey: !!serverEnv("GROQ_API_KEY"), call: () => callGroqTranslate(pendingTitles) },
         { hasKey: !!serverEnv("GEMINI_API_KEY"), call: () => callGeminiTranslate(pendingTitles) },
       ];
+      // 기본값은 번역 품질·속도가 검증된 Groq -> Gemini -> Ollama(로컬 비상 폴백) 순으로 호출한다.
+      // 로컬 Ollama를 최우선으로 쓰고 싶으면 OLLAMA_TRANSLATE_PRIORITY=primary를 설정하면 된다.
+      const preferOllama = serverEnv("OLLAMA_TRANSLATE_PRIORITY")?.toLowerCase() === "primary";
+      const providers = preferOllama ? [ollamaProvider, ...cloudProviders] : [...cloudProviders, ollamaProvider];
       for (const provider of providers) {
         if (!provider.hasKey) continue;
         try {
