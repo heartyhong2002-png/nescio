@@ -1,6 +1,23 @@
-export function formatPrice(value: number | null) {
+import type { Currency } from "./types";
+
+const CURRENCY_LABELS: Record<Currency, string> = {
+  KRW: "원",
+  JPY: "엔",
+  CNY: "위안",
+  HKD: "HKD",
+  TWD: "TWD",
+};
+
+export function formatCurrencyLabel(currency?: Currency): string {
+  return CURRENCY_LABELS[currency ?? "KRW"] ?? "원";
+}
+
+export function formatPrice(value: number | null, currency?: Currency) {
   if (value === null || Number.isNaN(value)) return "—";
-  return value.toLocaleString("ko-KR");
+  if (!currency || currency === "KRW") {
+    return value.toLocaleString("ko-KR");
+  }
+  return value.toLocaleString("ko-KR", { maximumFractionDigits: 2 });
 }
 
 export function changeDirection(rate: number | null): "up" | "down" | "flat" {
@@ -35,13 +52,21 @@ export function formatPercent(value: number | null) {
   return `${value.toFixed(2)}%`;
 }
 
-export function formatMarketCap(value: number | null) {
+export function formatMarketCap(value: number | null, currency?: Currency) {
   if (value === null || Number.isNaN(value)) return "—";
   const jo = Math.floor(value / 1e12);
   const eok = Math.round((value % 1e12) / 1e8);
-  if (jo > 0) return eok > 0 ? `${jo}조 ${eok}억` : `${jo}조`;
-  if (eok > 0) return `${eok}억`;
-  return `${value.toLocaleString("ko-KR")}원`;
+  if (!currency || currency === "KRW") {
+    if (jo > 0) return eok > 0 ? `${jo}조 ${eok}억` : `${jo}조`;
+    if (eok > 0) return `${eok}억`;
+    return `${value.toLocaleString("ko-KR")}원`;
+  }
+  const unit = formatCurrencyLabel(currency);
+  if (jo > 0) {
+    return eok > 0 ? `${jo.toLocaleString("ko-KR")}조 ${eok.toLocaleString("ko-KR")}억 ${unit}` : `${jo.toLocaleString("ko-KR")}조 ${unit}`;
+  }
+  if (eok > 0) return `${eok.toLocaleString("ko-KR")}억 ${unit}`;
+  return `${value.toLocaleString("ko-KR", { maximumFractionDigits: 2 })} ${unit}`;
 }
 
 export function formatSharesCompact(shares: number | null) {

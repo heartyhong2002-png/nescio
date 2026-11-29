@@ -18,7 +18,7 @@ const KRX_BASE_URL = "https://data-dbg.krx.co.kr/svc/apis";
 // "sto"(증권상품), ETF/ETN은 "etp"(상장지수상품). KONEX·신주인수권증권 경로는 KRX 공식 문서가
 // 로그인 뒤에만 보여서 기존 sto/{코드}_bydd_trd 명명 규칙으로 추정했다 — 실제로 다르면 아래
 // safe 래퍼가 그 시장만 조용히 건너뛰므로 나머지 시장은 영향 없다.
-const MARKET_SVC_PATH: Record<Market, string> = {
+const MARKET_SVC_PATH: Partial<Record<Market, string>> = {
   KOSPI: "sto/stk_bydd_trd",
   KOSDAQ: "sto/ksq_bydd_trd",
   KONEX: "sto/knx_bydd_trd",
@@ -34,8 +34,10 @@ function dateString(offset: number) {
 }
 
 async function fetchRows(market: Market, basDd: string, key: string): Promise<KrxRow[]> {
+  const svcPath = MARKET_SVC_PATH[market];
+  if (!svcPath) return [];
   const response = await fetch(
-    `${KRX_BASE_URL}/${MARKET_SVC_PATH[market]}?AUTH_KEY=${encodeURIComponent(key)}&basDd=${basDd}`,
+    `${KRX_BASE_URL}/${svcPath}?AUTH_KEY=${encodeURIComponent(key)}&basDd=${basDd}`,
     { cache: "no-store" },
   );
   if (!response.ok) throw new Error(`KRX ${market} 종목 API 오류 (${response.status})`);

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { fetchPriceHistory } from "@/lib/krx";
 import { fetchKisPriceHistory, isRetryableKisMessage } from "@/lib/kis";
+import { fetchOverseasPriceHistory, isOverseasTicker } from "@/lib/overseas-stocks";
 
 // Calendar-day lookback per range for the KRX fallback, generous enough to cover market holidays.
 const RANGE_CALENDAR_DAYS: Record<string, number> = {
@@ -11,6 +12,9 @@ const RANGE_CALENDAR_DAYS: Record<string, number> = {
 
 const VALID_RANGES = new Set(["1일", "1주", "1개월", "1년"]);
 
+export const maxDuration = 30;
+export const dynamic = "force-dynamic";
+
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const ticker = searchParams.get("ticker") ?? "";
@@ -18,6 +22,16 @@ export async function GET(request: Request) {
 
   if (!ticker || !VALID_RANGES.has(range)) {
     return NextResponse.json({ error: "잘못된 요청입니다." }, { status: 400 });
+  }
+
+  if (isOverseasTicker(ticker)) {
+    try {
+      const points = await fetchOverseasPriceHistory(ticker, range);
+      return NextResponse.json({ points });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "해외 가격 이력을 불러오지 못했습니다.";
+      return NextResponse.json({ error: message }, { status: 500 });
+    }
   }
 
   // 1차: KIS (분봉 + 기간별 시세를 한 번의 호출로). 실패 시 KRX 일별 스냅샷으로 폴백(분봉 제외).

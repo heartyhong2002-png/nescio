@@ -1,4 +1,8 @@
-export type Market = "KOSPI" | "KOSDAQ" | "KONEX" | "ETF" | "ETN" | "WARRANT";
+export type DomesticMarket = "KOSPI" | "KOSDAQ" | "KONEX" | "ETF" | "ETN" | "WARRANT";
+export type OverseasMarket = "TSE" | "SSE" | "SZSE" | "HKEX" | "TWSE";
+export type Market = DomesticMarket | OverseasMarket;
+
+export type Currency = "KRW" | "JPY" | "CNY" | "HKD" | "TWD";
 
 export type Stock = {
   name: string;
@@ -37,6 +41,7 @@ export type Price = {
   close: number | null;
   changeRate: number | null;
   marketCap: number | null;
+  currency?: Currency;
 };
 
 // 한국수출입은행 환율 API — 매매기준율 기준. unit은 "100엔당" 같은 표시 단위(기본 1).

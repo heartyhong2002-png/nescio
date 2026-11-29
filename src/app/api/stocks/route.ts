@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { serverEnv } from "@/lib/server-env";
 import { listMarketStocks } from "@/lib/krx";
 import { getNewListingStocks } from "@/lib/ipo-listings";
+import { ASIA_FEATURED_STOCKS, searchOverseasStocks } from "@/lib/overseas-stocks";
 import { Market, Stock } from "@/lib/types";
 
 const MARKETS: Market[] = ["KOSPI", "KOSDAQ", "KONEX", "ETF", "ETN", "WARRANT"];
@@ -9,14 +10,18 @@ const MARKETS: Market[] = ["KOSPI", "KOSDAQ", "KONEX", "ETF", "ETN", "WARRANT"];
 export const maxDuration = 30;
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request?: Request) {
+  const query = request ? (new URL(request.url).searchParams.get("q") ?? "").trim() : "";
   const key = serverEnv("KRX_AUTH_KEY");
-  if (!key) return NextResponse.json({ error: "KRX_AUTH_KEY를 .env.local에 설정하세요." }, { status: 500 });
+  if (!key && !query) {
+    return NextResponse.json({ error: "KRX_AUTH_KEY를 .env.local에 설정하세요." }, { status: 500 });
+  }
 
   try {
-    const [krxResults, newListingStocks] = await Promise.all([
-      Promise.allSettled(MARKETS.map((market) => listMarketStocks(market, key))),
-      getNewListingStocks(),
+    const [krxResults, newListingStocks, overseasSearchResults] = await Promise.all([
+      key ? Promise.allSettled(MARKETS.map((market) => listMarketStocks(market, key))) : Promise.resolve([]),
+      key ? getNewListingStocks() : Promise.resolve([]),
+      query ? searchOverseasStocks(query).catch(() => [] as Stock[]) : Promise.resolve([] as Stock[]),
     ]);
 
     const stockMap = new Map<string, Stock>();
@@ -34,6 +39,20 @@ export async function GET() {
     for (const newStock of newListingStocks) {
       if (!stockMap.has(newStock.ticker)) {
         stockMap.set(newStock.ticker, newStock);
+      }
+    }
+
+    // 3. 아시아 주요 해외 대표주(일본·중국·홍콩·대만) 병합
+    for (const overseasStock of ASIA_FEATURED_STOCKS) {
+      if (!stockMap.has(overseasStock.ticker)) {
+        stockMap.set(overseasStock.ticker, overseasStock);
+      }
+    }
+
+    // 4. 선택적 검색어(?q=...)가 주어지면 Yahoo Finance 실시간 해외 검색 결과도 병합
+    for (const searched of overseasSearchResults) {
+      if (!stockMap.has(searched.ticker)) {
+        stockMap.set(searched.ticker, searched);
       }
     }
 

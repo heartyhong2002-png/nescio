@@ -1,3 +1,35 @@
+# Handoff notes (2026-11-30) — 해외 주식(일본·중국·홍콩·대만) 데이터·시세 파이프라인 구축
+
+## 최신 인계 — 아시아 4개국 해외 주식 데이터·시세 파이프라인 구축 (2026-11-30)
+
+### 1. 변경 파일 목록
+- **공용 타입·포맷·KRX 호환**: `src/lib/types.ts`, `src/lib/format.ts`, `src/lib/krx.ts`
+- **해외 주식 수집 엔진(신규)**: `src/lib/overseas-stocks.ts` (`yahoo-finance2` v4 기반, 별도 API 키 불필요)
+- **기존 API 라우트 해외 분기**: `src/app/api/stocks/route.ts`, `src/app/api/price-summary/route.ts`, `src/app/api/price-history/route.ts`, `src/app/api/valuation/route.ts`
+- **자동화 테스트(신규)**: `tests/overseas-stocks.test.mjs`
+
+### 2. 공용 계약 변경점 (100% 하위 호환)
+- `Market`: 기존 국내 6개(`DomesticMarket`) + 해외 5개(`OverseasMarket`: `"TSE" | "SSE" | "SZSE" | "HKEX" | "TWSE"`)로 확장.
+- `Currency`: `"KRW" | "JPY" | "CNY" | "HKD" | "TWD"` 추가, `Price`에 선택 필드 `currency?: Currency` 추가.
+- `formatPrice(value, currency?)` / `formatMarketCap(value, currency?)` / `formatCurrencyLabel(currency?)`: `currency` 미전달 또는 `"KRW"` 시 기존 출력 100% 유지, 해외 통화는 소수점 최대 2자리 및 현지 통화 단위(`엔`, `위안`, `HKD`, `TWD`) 표기.
+- `GET /api/stocks`: `ASIA_FEATURED_STOCKS`(일본·중국 상해/심천·홍콩·대만 대표주 35개) 병합 + 선택적 `?q=` 쿼리 시 Yahoo Finance 실시간 해외 주식 검색(`searchOverseasStocks`) 결과 병합.
+- `GET /api/price-summary`, `GET /api/price-history`, `GET /api/valuation`: `isOverseasTicker(ticker)`(`.T`, `.SS`, `.SZ`, `.HK`, `.TW`, `.TWO`) 판별 시 Yahoo Finance 엔진으로 분기하여 기존 국내 응답 스키마(`{ stock, price }`, `{ points }`, `{ valuation }`) 그대로 반환.
+
+### 3. 실측 검증 결과 (2026-11-30, `yahoo-finance2` v4)
+- **배당수익률 단위 확인**: Yahoo `quote.dividendYield`는 이미 `%` 단위(예: `2.96`)로 오고, `trailingAnnualDividendYield` 및 `summaryDetail.dividendYield`는 소수 ratio(예: `0.0296`)로 옴을 실측 확인 → `normalizeDividendYieldPercent`로 `%` 단위 통일.
+- **5개 대표 종목 실측**:
+  - `7203.T` (도요타): `3,384 JPY (+0.21%)`, PER `9.80`, PBR `1.06`, 배당 `2.96%`, 차트 1일 66건(`0905..1530`) / 1주 5건 / 1개월 23건 / 1년 241건
+  - `600519.SS` (귀주모태주): `1,472.36 CNY (+0.23%)`, PER `22.37`, PBR `6.79`, 배당 `3.53%`, 차트 1일 50건(`0930..1500`) / 1주 6건 / 1개월 25건 / 1년 241건
+  - `300750.SZ` (CATL): `215.89 CNY (+5.71%)`, PER `10.61`, PBR `2.57`, 배당 `0.65%`, 차트 1일 67건(`0930..1500`) / 1주 6건 / 1개월 25건 / 1년 241건
+  - `0700.HK` (텐센트): `352 HKD (+3.23%)`, PER `12.01`, PBR `2.23`, 배당 `1.51%`, 차트 1일 67건(`0930..1605`) / 1주 6건 / 1개월 25건 / 1년 245건
+  - `2330.TW` (TSMC): `2,180 TWD (+1.63%)`, PER `22.37`, PBR `8.08`, 배당 `1.10%`, 차트 1일 54건(`0900..1330`) / 1주 6건 / 1개월 24건 / 1년 241건
+
+### 4. 다음 세션(뉴스/AI 브리핑 및 UI 연동) 인계 사항
+- **UI 연동**: 종목 헤더(`src/app/stock/[ticker]/page.tsx`) 및 관심종목 카드에서 `formatPrice(price.close, price.currency)` + `formatCurrencyLabel(price.currency)`, `formatMarketCap(marketCap, price.currency)`를 전달하면 일본/중국/홍콩/대만 통화가 즉시 표기됩니다. 종목 검색 UI(`/watchlist/add`)에서는 `/api/stocks?q=...` 호출을 연결하면 큐레이션 35종 외 임의 해외 종목도 실시간 검색됩니다.
+- **뉴스/AI 브리핑 (`/api/analyze`)**: 현재 국내 전용 뉴스/시그널 파이프라인과 연결되어 있으므로, `isOverseasTicker(ticker)`일 때 Yahoo Finance 뉴스(`yahooFinance.search(ticker, { newsCount: 10 })`) 및 해외 시세 요약(`fetchOverseasPriceSummary`)을 사용하도록 분기하면 해외 종목 AI 브리핑이 완성됩니다.
+
+---
+
 # Handoff notes (2026-11-09) — AI 모델 세대교체 대응·재무지표 해설 폴백·10~11월 공모주 갱신
 
 ## 최신 인계 — 외부 LLM 엔드포인트 장애 복구 및 `main` 통합 (2026-11-09)

@@ -3,6 +3,12 @@ import { getPriceForTicker } from "@/lib/krx";
 import { fetchNaverStockPrice } from "@/lib/naver-stock";
 import { fetchCurrentPrice } from "@/lib/kis";
 import { fetchNewListings } from "@/lib/ipo-listings";
+import {
+  fetchOverseasPriceSummary,
+  findFeaturedOverseasStock,
+  isOverseasTicker,
+  normalizeOverseasTicker,
+} from "@/lib/overseas-stocks";
 
 export const maxDuration = 30;
 export const dynamic = "force-dynamic";
@@ -14,6 +20,18 @@ export async function GET(request: Request) {
   const ticker = searchParams.get("ticker") ?? "";
   const name = searchParams.get("name") ?? "";
   if (!ticker) return NextResponse.json({ error: "종목 코드가 필요합니다." }, { status: 400 });
+
+  if (isOverseasTicker(ticker)) {
+    try {
+      const normalizedTicker = normalizeOverseasTicker(ticker);
+      const price = await fetchOverseasPriceSummary(normalizedTicker);
+      const resolvedName = name || findFeaturedOverseasStock(normalizedTicker)?.name || normalizedTicker;
+      return NextResponse.json({ stock: { name: resolvedName, ticker: normalizedTicker }, price });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "해외 시세 정보를 불러오지 못했습니다.";
+      return NextResponse.json({ error: message }, { status: 502 });
+    }
+  }
 
   try {
     let price = await getPriceForTicker(ticker);

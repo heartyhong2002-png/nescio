@@ -1,10 +1,24 @@
 import { NextResponse } from "next/server";
 import { fetchValuation, isRetryableKisMessage } from "@/lib/kis";
+import { fetchOverseasValuation, isOverseasTicker } from "@/lib/overseas-stocks";
+
+export const maxDuration = 30;
+export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const ticker = searchParams.get("ticker") ?? "";
   if (!ticker) return NextResponse.json({ error: "종목 코드가 필요합니다." }, { status: 400 });
+
+  if (isOverseasTicker(ticker)) {
+    try {
+      const valuation = await fetchOverseasValuation(ticker);
+      return NextResponse.json({ valuation });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "해외 재무 지표를 불러오지 못했습니다.";
+      return NextResponse.json({ valuation: null, retryable: false, error: message }, { status: 500 });
+    }
+  }
 
   try {
     const valuation = await fetchValuation(ticker);

@@ -1,0 +1,488 @@
+import YahooFinance from "yahoo-finance2";
+import type { PricePoint } from "./krx";
+import type { Currency, Market, OverseasMarket, Price, Stock, Valuation } from "./types";
+
+const yahooFinance = new YahooFinance({ suppressNotices: ["yahooSurvey"] });
+
+const REQUEST_TIMEOUT_MS = 5_500;
+const QUOTE_CACHE_TTL_MS = 2 * 60_000;
+const HISTORY_CACHE_TTL_MS = 60_000;
+const VALUATION_CACHE_TTL_MS = 10 * 60_000;
+const SEARCH_CACHE_TTL_MS = 5 * 60_000;
+const STALE_TTL_MS = 10 * 60_000;
+
+type CacheEntry<T = unknown> = {
+  value?: T;
+  promise?: Promise<T>;
+  expiresAt: number;
+  staleUntil: number;
+  lastGood?: T;
+};
+
+const cacheStore = new Map<string, CacheEntry>();
+
+function withTimeout<T>(promise: Promise<T>, label: string): Promise<T> {
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timeoutId = setTimeout(() => reject(new Error(`${label} 조회 시간 초과`)), REQUEST_TIMEOUT_MS);
+  });
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timeoutId) clearTimeout(timeoutId);
+  });
+}
+
+async function cached<T>(key: string, ttlMs: number, produce: () => Promise<T>): Promise<T> {
+  const now = Date.now();
+  const hit = cacheStore.get(key) as CacheEntry<T> | undefined;
+  if (hit) {
+    if (hit.value !== undefined && now < hit.expiresAt) return hit.value;
+    if (hit.promise) return hit.promise;
+  }
+
+  const lastGood = hit?.lastGood ?? hit?.value;
+  const lastStaleUntil = hit?.staleUntil ?? 0;
+
+  const promise = produce()
+    .then((value) => {
+      const doneAt = Date.now();
+      cacheStore.set(key, {
+        value,
+        expiresAt: doneAt + ttlMs,
+        staleUntil: doneAt + Math.max(ttlMs, STALE_TTL_MS),
+        lastGood: value,
+      });
+      return value;
+    })
+    .catch((error: unknown) => {
+      if (lastGood !== undefined && Date.now() < lastStaleUntil) {
+        cacheStore.set(key, {
+          value: lastGood,
+          expiresAt: Date.now() + 30_000,
+          staleUntil: lastStaleUntil,
+          lastGood,
+        });
+        return lastGood;
+      }
+      cacheStore.delete(key);
+      throw error;
+    });
+
+  cacheStore.set(key, {
+    promise,
+    expiresAt: now + ttlMs,
+    staleUntil: lastStaleUntil,
+    lastGood,
+  });
+  return promise;
+}
+
+// ---------------------------------------------------------------------------
+// 티커 판별 / 시장·통화·타임존 추론 유틸
+// ---------------------------------------------------------------------------
+
+const OVERSEAS_SUFFIX_RULES: Array<{
+  suffix: string;
+  market: OverseasMarket;
+  currency: Exclude<Currency, "KRW">;
+  timeZone: string;
+}> = [
+  { suffix: ".TWO", market: "TWSE", currency: "TWD", timeZone: "Asia/Taipei" },
+  { suffix: ".TW", market: "TWSE", currency: "TWD", timeZone: "Asia/Taipei" },
+  { suffix: ".SS", market: "SSE", currency: "CNY", timeZone: "Asia/Shanghai" },
+  { suffix: ".SZ", market: "SZSE", currency: "CNY", timeZone: "Asia/Shanghai" },
+  { suffix: ".HK", market: "HKEX", currency: "HKD", timeZone: "Asia/Hong_Kong" },
+  { suffix: ".T", market: "TSE", currency: "JPY", timeZone: "Asia/Tokyo" },
+];
+
+export function normalizeOverseasTicker(ticker: string): string {
+  return ticker.trim().toUpperCase();
+}
+
+export function isOverseasTicker(ticker: string): boolean {
+  const normalized = normalizeOverseasTicker(ticker);
+  if (!normalized || !normalized.includes(".")) return false;
+  return OVERSEAS_SUFFIX_RULES.some((rule) => normalized.endsWith(rule.suffix));
+}
+
+export function inferMarketFromTicker(ticker: string): Market | null {
+  const normalized = normalizeOverseasTicker(ticker);
+  const matched = OVERSEAS_SUFFIX_RULES.find((rule) => normalized.endsWith(rule.suffix));
+  return matched ? matched.market : null;
+}
+
+export function inferCurrencyFromTicker(ticker: string): Currency {
+  const normalized = normalizeOverseasTicker(ticker);
+  const matched = OVERSEAS_SUFFIX_RULES.find((rule) => normalized.endsWith(rule.suffix));
+  return matched ? matched.currency : "KRW";
+}
+
+function inferTimezoneFromTicker(ticker: string): string {
+  const normalized = normalizeOverseasTicker(ticker);
+  const matched = OVERSEAS_SUFFIX_RULES.find((rule) => normalized.endsWith(rule.suffix));
+  return matched ? matched.timeZone : "Asia/Seoul";
+}
+
+function toSupportedCurrency(raw: string | undefined, fallbackTicker: string): Currency {
+  const upper = raw?.toUpperCase();
+  if (upper === "KRW" || upper === "JPY" || upper === "CNY" || upper === "HKD" || upper === "TWD") {
+    return upper;
+  }
+  return inferCurrencyFromTicker(fallbackTicker);
+}
+
+// ---------------------------------------------------------------------------
+// 큐레이션 대표 종목 (일본 · 중국 상해/심천 · 홍콩 · 대만 35개)
+// ---------------------------------------------------------------------------
+
+export const ASIA_FEATURED_STOCKS: Stock[] = [
+  // 일본 (TSE)
+  { ticker: "7203.T", name: "도요타자동차 (Toyota)", market: "TSE" },
+  { ticker: "6758.T", name: "소니그룹 (Sony)", market: "TSE" },
+  { ticker: "7974.T", name: "닌텐도 (Nintendo)", market: "TSE" },
+  { ticker: "8035.T", name: "도쿄일렉트론 (Tokyo Electron)", market: "TSE" },
+  { ticker: "9984.T", name: "소프트뱅크그룹 (SoftBank)", market: "TSE" },
+  { ticker: "6861.T", name: "키엔스 (Keyence)", market: "TSE" },
+  { ticker: "8306.T", name: "미쓰비시UFJ (MUFG)", market: "TSE" },
+  { ticker: "9983.T", name: "패스트리테일링 (유니클로)", market: "TSE" },
+  { ticker: "6857.T", name: "어드반테스트 (Advantest)", market: "TSE" },
+  { ticker: "6501.T", name: "히타치 (Hitachi)", market: "TSE" },
+
+  // 중국 상해 (SSE)
+  { ticker: "600519.SS", name: "귀주모태주 (마오타이)", market: "SSE" },
+  { ticker: "601398.SS", name: "중국공상은행 (ICBC)", market: "SSE" },
+  { ticker: "601318.SS", name: "중국평안보험 (Ping An)", market: "SSE" },
+  { ticker: "600036.SS", name: "초상은행 (China Merchants Bank)", market: "SSE" },
+  { ticker: "601899.SS", name: "자금광업 (Zijin Mining)", market: "SSE" },
+  { ticker: "600900.SS", name: "장강전력 (Yangtze Power)", market: "SSE" },
+
+  // 중국 심천 (SZSE)
+  { ticker: "300750.SZ", name: "CATL (닝더스다이)", market: "SZSE" },
+  { ticker: "002594.SZ", name: "BYD (비야디)", market: "SZSE" },
+  { ticker: "000333.SZ", name: "메이디그룹 (Midea)", market: "SZSE" },
+  { ticker: "000858.SZ", name: "오량액 (Wuliangye)", market: "SZSE" },
+  { ticker: "300760.SZ", name: "마인드레이 (Mindray)", market: "SZSE" },
+
+  // 홍콩 (HKEX)
+  { ticker: "0700.HK", name: "텐센트 (Tencent)", market: "HKEX" },
+  { ticker: "9988.HK", name: "알리바바 (Alibaba)", market: "HKEX" },
+  { ticker: "1810.HK", name: "샤오미 (Xiaomi)", market: "HKEX" },
+  { ticker: "1211.HK", name: "비야디 홍콩 (BYD HK)", market: "HKEX" },
+  { ticker: "3690.HK", name: "메이투안 (Meituan)", market: "HKEX" },
+  { ticker: "9618.HK", name: "징둥닷컴 (JD.com)", market: "HKEX" },
+  { ticker: "0981.HK", name: "SMIC (중신국제)", market: "HKEX" },
+  { ticker: "1299.HK", name: "AIA그룹 (AIA)", market: "HKEX" },
+
+  // 대만 (TWSE)
+  { ticker: "2330.TW", name: "TSMC (대만반도체)", market: "TWSE" },
+  { ticker: "2317.TW", name: "폭스콘 (홍하이정밀)", market: "TWSE" },
+  { ticker: "2454.TW", name: "미디어텍 (MediaTek)", market: "TWSE" },
+  { ticker: "2308.TW", name: "델타전자 (Delta Electronics)", market: "TWSE" },
+  { ticker: "2382.TW", name: "콴타컴퓨터 (Quanta)", market: "TWSE" },
+  { ticker: "2303.TW", name: "UMC (연화전자)", market: "TWSE" },
+];
+
+const FEATURED_BY_TICKER = new Map<string, Stock>(
+  ASIA_FEATURED_STOCKS.map((stock) => [stock.ticker.toUpperCase(), stock]),
+);
+
+export function findFeaturedOverseasStock(ticker: string): Stock | null {
+  return FEATURED_BY_TICKER.get(normalizeOverseasTicker(ticker)) ?? null;
+}
+
+// ---------------------------------------------------------------------------
+// 수치 정규화 및 포맷 헬퍼 (테스트에서도 직접 검증)
+// ---------------------------------------------------------------------------
+
+function finiteOrNull(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function positiveOrNull(value: unknown): number | null {
+  const num = finiteOrNull(value);
+  return num !== null && num > 0 ? num : null;
+}
+
+/**
+ * Yahoo Finance 배당수익률 정규화 (% 단위 반환).
+ * 실측 결과(7203.T, 600519.SS, 300750.SZ, 0700.HK, 2330.TW):
+ *  - quote.dividendYield는 이미 % 값으로 반환됨 (예: 2.96, 1.51, 0.65).
+ *  - quote.trailingAnnualDividendYield / summaryDetail.dividendYield는 소수(ratio)로 반환됨 (예: 0.0296 -> 2.96%).
+ */
+export function normalizeDividendYieldPercent(
+  quoteDividendYield: unknown,
+  ratioDividendYield?: unknown,
+): number | null {
+  const pct = positiveOrNull(quoteDividendYield);
+  if (pct !== null) {
+    return Math.round(pct * 100) / 100;
+  }
+  const ratio = positiveOrNull(ratioDividendYield);
+  if (ratio !== null) {
+    const converted = ratio <= 1 ? ratio * 100 : ratio;
+    return Math.round(converted * 100) / 100;
+  }
+  return null;
+}
+
+export function normalizeOverseasQuoteToPrice(
+  quote: Record<string, unknown> | null | undefined,
+  ticker: string,
+): Price {
+  const currency = toSupportedCurrency(
+    typeof quote?.currency === "string" ? quote.currency : undefined,
+    ticker,
+  );
+  const close = positiveOrNull(quote?.regularMarketPrice);
+  const reportedChange = finiteOrNull(quote?.regularMarketChangePercent);
+  const prevClose = positiveOrNull(quote?.regularMarketPreviousClose);
+  const changeRate =
+    reportedChange ??
+    (close !== null && prevClose !== null ? ((close - prevClose) / prevClose) * 100 : null);
+  const marketCap = positiveOrNull(quote?.marketCap);
+
+  return {
+    close,
+    changeRate,
+    marketCap,
+    currency,
+  };
+}
+
+function formatDateParts(date: Date, timeZone: string): { ymd: string; hm: string } {
+  const formatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+  const parts = formatter.formatToParts(date);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "00";
+  return {
+    ymd: `${get("year")}${get("month")}${get("day")}`,
+    hm: `${get("hour")}${get("minute")}`,
+  };
+}
+
+export function normalizeOverseasChartQuotes(
+  quotes: Array<{
+    date?: Date | string | number | null;
+    close?: number | null;
+    open?: number | null;
+    high?: number | null;
+    low?: number | null;
+    volume?: number | null;
+  }>,
+  range: string,
+  ticker: string,
+): PricePoint[] {
+  const timeZone = inferTimezoneFromTicker(ticker);
+  const validRows: Array<{
+    ymd: string;
+    hm: string;
+    close: number;
+    open: number;
+    high: number;
+    low: number;
+    volume: number;
+  }> = [];
+
+  for (const row of quotes) {
+    const close = positiveOrNull(row.close);
+    if (close === null || row.date == null) continue;
+    const dt = row.date instanceof Date ? row.date : new Date(row.date);
+    if (Number.isNaN(dt.getTime())) continue;
+    const { ymd, hm } = formatDateParts(dt, timeZone);
+    validRows.push({
+      ymd,
+      hm,
+      close,
+      open: positiveOrNull(row.open) ?? close,
+      high: positiveOrNull(row.high) ?? close,
+      low: positiveOrNull(row.low) ?? close,
+      volume: finiteOrNull(row.volume) && (row.volume as number) >= 0 ? (row.volume as number) : 0,
+    });
+  }
+
+  if (validRows.length === 0) return [];
+
+  if (range === "1일") {
+    // 가장 최근 거래일(현지 날짜 기준) 분봉만 추려서 "HHMM" 형식으로 반환 (kis.ts와 동일 계약)
+    const latestYmd = validRows[validRows.length - 1].ymd;
+    const byTime = new Map<string, PricePoint>();
+    for (const row of validRows) {
+      if (row.ymd !== latestYmd) continue;
+      byTime.set(row.hm, {
+        date: row.hm,
+        close: row.close,
+        open: row.open,
+        high: row.high,
+        low: row.low,
+        volume: row.volume,
+      });
+    }
+    return [...byTime.values()].sort((a, b) => a.date.localeCompare(b.date));
+  }
+
+  // 일봉: 거래일("YYYYMMDD") 기준으로 중복 제거 후 오름차순 정렬
+  const byDate = new Map<string, PricePoint>();
+  for (const row of validRows) {
+    byDate.set(row.ymd, {
+      date: row.ymd,
+      close: row.close,
+      open: row.open,
+      high: row.high,
+      low: row.low,
+      volume: row.volume,
+    });
+  }
+  return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+}
+
+// ---------------------------------------------------------------------------
+// 외부 조회 함수 (실시간 검색 / 시세 요약 / 차트 이력 / 밸류에이션)
+// ---------------------------------------------------------------------------
+
+/**
+ * Yahoo Finance 실시간 검색 + 큐레이션 대표주 매칭.
+ * 일본(.T), 중국(.SS/.SZ), 홍콩(.HK), 대만(.TW/.TWO) EQUITY 종목만 반환한다.
+ */
+export async function searchOverseasStocks(query: string): Promise<Stock[]> {
+  const trimmed = query.trim();
+  if (!trimmed) return [];
+
+  const lower = trimmed.toLowerCase();
+  const localMatches = ASIA_FEATURED_STOCKS.filter(
+    (s) => s.ticker.toLowerCase().includes(lower) || s.name.toLowerCase().includes(lower),
+  );
+
+  return cached(`overseas-search:${lower}`, SEARCH_CACHE_TTL_MS, async () => {
+    const merged = new Map<string, Stock>();
+    for (const item of localMatches) {
+      merged.set(item.ticker, item);
+    }
+
+    try {
+      const result = await withTimeout(
+        yahooFinance.search(trimmed, { quotesCount: 15, newsCount: 0 }),
+        `해외 종목 검색(${trimmed})`,
+      );
+      const quotes = Array.isArray(result?.quotes) ? result.quotes : [];
+      for (const raw of quotes) {
+        const q = raw as {
+          symbol?: string;
+          quoteType?: string;
+          shortname?: string;
+          longname?: string;
+        };
+        if (!q.symbol || q.quoteType !== "EQUITY") continue;
+        if (!isOverseasTicker(q.symbol)) continue;
+        const ticker = normalizeOverseasTicker(q.symbol);
+        if (merged.has(ticker)) continue;
+        const market = inferMarketFromTicker(ticker);
+        if (!market) continue;
+        const name = (q.shortname || q.longname || ticker).trim();
+        merged.set(ticker, { ticker, name, market });
+      }
+    } catch (error) {
+      console.warn(
+        `[overseas-stocks] 검색 실패(${trimmed}):`,
+        error instanceof Error ? error.message : error,
+      );
+    }
+
+    return [...merged.values()];
+  });
+}
+
+/** 해외 주식 현재가·등락률·시가총액·통화 조회 */
+export async function fetchOverseasPriceSummary(ticker: string): Promise<Price> {
+  const normalized = normalizeOverseasTicker(ticker);
+  return cached(`overseas-quote:${normalized}`, QUOTE_CACHE_TTL_MS, async () => {
+    const quote = (await withTimeout(yahooFinance.quote(normalized), `${normalized} 시세`)) as Record<string, unknown>;
+    return normalizeOverseasQuoteToPrice(quote, normalized);
+  });
+}
+
+const CHART_RANGE_CONFIG: Record<string, { days: number; interval: "5m" | "1d" }> = {
+  "1일": { days: 5, interval: "5m" },
+  "1주": { days: 10, interval: "1d" },
+  "1개월": { days: 35, interval: "1d" },
+  "1년": { days: 365, interval: "1d" },
+};
+
+/** 해외 주식 차트 가격 이력 조회 (PricePoint[] 형식) */
+export async function fetchOverseasPriceHistory(ticker: string, range: string): Promise<PricePoint[]> {
+  const config = CHART_RANGE_CONFIG[range];
+  if (!config) return [];
+
+  const normalized = normalizeOverseasTicker(ticker);
+  return cached(`overseas-history:${normalized}:${range}`, HISTORY_CACHE_TTL_MS, async () => {
+    const period2 = new Date();
+    const period1 = new Date(period2.getTime() - config.days * 24 * 60 * 60 * 1000);
+    const chart = await withTimeout(
+      yahooFinance.chart(normalized, { period1, period2, interval: config.interval }),
+      `${normalized} 차트(${range})`,
+    );
+    const quotes = Array.isArray(chart?.quotes) ? chart.quotes : [];
+    return normalizeOverseasChartQuotes(quotes, range, normalized);
+  });
+}
+
+/** 해외 주식 밸류에이션 지표 조회 (Valuation 인터페이스 100% 호환) */
+export async function fetchOverseasValuation(ticker: string): Promise<Valuation> {
+  const normalized = normalizeOverseasTicker(ticker);
+  return cached(`overseas-valuation:${normalized}`, VALUATION_CACHE_TTL_MS, async () => {
+    const quote = await withTimeout(yahooFinance.quote(normalized), `${normalized} 밸류에이션`);
+
+    let per = positiveOrNull(quote?.trailingPE) ?? positiveOrNull(quote?.forwardPE);
+    let pbr = positiveOrNull(quote?.priceToBook);
+    const eps = finiteOrNull(quote?.epsTrailingTwelveMonths);
+    const bps = positiveOrNull(quote?.bookValue);
+    let marketCap = positiveOrNull(quote?.marketCap);
+    let dividendYield = normalizeDividendYieldPercent(
+      quote?.dividendYield,
+      quote?.trailingAnnualDividendYield,
+    );
+
+    // quote에서 핵심 지표가 비어 있을 때만 quoteSummary로 보조 보완
+    if (per === null || pbr === null || dividendYield === null) {
+      try {
+        const summary = await withTimeout(
+          yahooFinance.quoteSummary(normalized, { modules: ["summaryDetail", "defaultKeyStatistics"] }),
+          `${normalized} 상세 밸류에이션`,
+        );
+        const detail = summary?.summaryDetail;
+        const stats = summary?.defaultKeyStatistics;
+        if (per === null) {
+          per = positiveOrNull(detail?.trailingPE) ?? positiveOrNull(detail?.forwardPE) ?? positiveOrNull(stats?.forwardPE);
+        }
+        if (pbr === null) {
+          pbr = positiveOrNull(stats?.priceToBook);
+        }
+        if (marketCap === null) {
+          marketCap = positiveOrNull(detail?.marketCap);
+        }
+        if (dividendYield === null) {
+          dividendYield = normalizeDividendYieldPercent(
+            null,
+            detail?.dividendYield ?? detail?.trailingAnnualDividendYield,
+          );
+        }
+      } catch {
+        // 보조 조회 실패는 무시하고 quote 결과만 반환
+      }
+    }
+
+    return {
+      per,
+      pbr,
+      eps,
+      bps,
+      marketCap,
+      dividendYield,
+    };
+  });
+}
