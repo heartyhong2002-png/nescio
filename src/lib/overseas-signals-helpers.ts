@@ -10,6 +10,10 @@ const OVERSEAS_PEER_GROUPS: Array<{ tickers: string[] }> = [
   { tickers: ["6758.T", "7974.T", "6501.T", "6861.T", "6954.T", "9984.T"] },
   { tickers: ["600519.SS", "000858.SZ", "601318.SS", "600036.SS"] },
   { tickers: ["2317.TW", "2382.TW", "2308.TW", "2303.TW", "3711.TW"] },
+  // 동남아 주요 금융(아세안 대형 은행)
+  { tickers: ["D05.SI", "O39.SI", "U11.SI", "BBCA.JK", "BBRI.JK", "1155.KL", "1295.KL", "VCB.VN"] },
+  // 동남아 통신·인프라·에너지
+  { tickers: ["Z74.SI", "TLKM.JK", "ADVANC.BK", "PTT.BK", "5347.KL"] },
 ];
 
 const FALLBACK_MARKET_PEERS: Record<string, string[]> = {
@@ -18,6 +22,11 @@ const FALLBACK_MARKET_PEERS: Record<string, string[]> = {
   SZSE: ["300750.SZ", "002594.SZ", "000858.SZ", "000333.SZ"],
   HKEX: ["0700.HK", "9988.HK", "3690.HK", "1211.HK", "0981.HK"],
   TWSE: ["2330.TW", "2317.TW", "2454.TW", "2382.TW", "2308.TW"],
+  SGX: ["D05.SI", "O39.SI", "U11.SI", "Z74.SI", "C6L.SI"],
+  HOSE: ["VIC.VN", "FPT.VN", "VCB.VN", "HPG.VN", "VNM.VN"],
+  IDX: ["BBCA.JK", "BBRI.JK", "BMRI.JK", "TLKM.JK"],
+  SET: ["PTT.BK", "CPALL.BK", "AOT.BK", "ADVANC.BK"],
+  BURSA: ["1155.KL", "1295.KL", "5347.KL"],
 };
 
 function inferMarketKey(ticker: string): string {
@@ -27,6 +36,11 @@ function inferMarketKey(ticker: string): string {
   if (u.endsWith(".SZ")) return "SZSE";
   if (u.endsWith(".HK")) return "HKEX";
   if (u.endsWith(".TW") || u.endsWith(".TWO")) return "TWSE";
+  if (u.endsWith(".SI")) return "SGX";
+  if (u.endsWith(".VN")) return "HOSE";
+  if (u.endsWith(".JK")) return "IDX";
+  if (u.endsWith(".BK")) return "SET";
+  if (u.endsWith(".KL")) return "BURSA";
   return "HKEX";
 }
 

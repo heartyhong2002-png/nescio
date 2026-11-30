@@ -302,4 +302,11 @@ test("selectOverseasPeerTickers, calcRsi14FromCloses, formatOverseasSignalsForPr
   assert.match(summaryText, /\[해외 6대 다차원 시그널 \(7203\.T\)\]/);
   assert.match(summaryText, /3,800엔/);
   assert.match(summaryText, /혼다 \+1\.2%/);
+
+  // 동남아 5개국 티커 동종 업종(Peer) 선택 검증
+  assert.ok(selectOverseasPeerTickers("D05.SI", 4).includes("O39.SI"));
+  assert.ok(selectOverseasPeerTickers("VIC.VN", 4).includes("FPT.VN"));
+  assert.ok(selectOverseasPeerTickers("BBCA.JK", 4).includes("BBRI.JK"));
+  assert.ok(selectOverseasPeerTickers("PTT.BK", 4).includes("ADVANC.BK"));
+  assert.ok(selectOverseasPeerTickers("1155.KL", 4).includes("D05.SI"));
 });

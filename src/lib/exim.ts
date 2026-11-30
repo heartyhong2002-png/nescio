@@ -1,7 +1,10 @@
 import { Agent, fetch as undiciFetch } from "undici";
+import YahooFinance from "yahoo-finance2";
 import { serverEnv } from "./server-env";
 import { ExchangeRate } from "./types";
 import { MAJOR_CURRENCY_CODES_CLIENT } from "./exchange-rate-constants";
+
+const yahooFinance = new YahooFinance({ suppressNotices: ["yahooSurvey"] });
 
 /**
  * 한국수출입은행 Open API — 환율정보 (매매기준율 등).
@@ -126,6 +129,48 @@ async function fetchRatesForDate(basDd: string, key: string): Promise<ExchangeRa
 let cache: { date: string; rates: ExchangeRate[]; expiresAt: number } | null = null;
 const CACHE_TTL_MS = 30 * 60_000; // 30분
 
+/**
+ * 한국수출입은행 Open API에서 누락되는 베트남 동(VND) 환율을 USD 기준 교차 환산(Yahoo VND=X)으로 보완한다.
+ * 실패 시 기존 환율 목록에 영향을 주지 않고 그대로 통과한다.
+ */
+async function appendMissingSeaCurrencies(rates: ExchangeRate[]): Promise<ExchangeRate[]> {
+  if (rates.some((r) => r.code === "VND")) return rates;
+  const usd = rates.find((r) => r.code === "USD" && r.rate > 0);
+  if (!usd) return rates;
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2_500);
+    const quote = await Promise.race([
+      yahooFinance.quote("VND=X"),
+      new Promise<never>((_, reject) => {
+        controller.signal.addEventListener("abort", () => reject(new Error("VND=X timeout")));
+      }),
+    ]).finally(() => clearTimeout(timer));
+
+    const usdVnd = typeof quote?.regularMarketPrice === "number" ? quote.regularMarketPrice : null;
+    if (usdVnd && Number.isFinite(usdVnd) && usdVnd > 0) {
+      const rate100 = Math.round((usd.rate / usdVnd) * 100 * 100) / 100;
+      if (rate100 > 0) {
+        return [
+          ...rates,
+          {
+            code: "VND",
+            name: "베트남 동",
+            unit: 100,
+            rate: rate100,
+            ttb: null,
+            tts: null,
+          },
+        ];
+      }
+    }
+  } catch {
+    // 보조 환율 실패 시 무시
+  }
+  return rates;
+}
+
 /** 최근 영업일(최대 8일 전까지)의 환율 스냅샷을 반환한다. */
 export async function fetchLatestExchangeRates(): Promise<{ date: string; rates: ExchangeRate[] }> {
   if (cache && Date.now() < cache.expiresAt) return { date: cache.date, rates: cache.rates };
@@ -135,8 +180,9 @@ export async function fetchLatestExchangeRates(): Promise<{ date: string; rates:
 
   for (let offset = 0; offset < 8; offset += 1) {
     const basDd = dateString(offset);
-    const rates = await fetchRatesForDate(basDd, key);
-    if (rates.length > 0) {
+    const rawRates = await fetchRatesForDate(basDd, key);
+    if (rawRates.length > 0) {
+      const rates = await appendMissingSeaCurrencies(rawRates);
       cache = { date: basDd, rates, expiresAt: Date.now() + CACHE_TTL_MS };
       return { date: basDd, rates };
     }
