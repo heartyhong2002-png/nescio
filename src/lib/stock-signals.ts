@@ -1,6 +1,7 @@
 import { scrapeAnalystReports } from "./consensus-scraper";
 import { fetchKisRiskSnapshot } from "./kis";
 import { fetchMacroIndicators } from "./macro-data";
+import type { Currency } from "./types";
 
 export type InvestorDailyTrend = {
   date: string; // YYYY-MM-DD
@@ -26,9 +27,22 @@ export type PeerStockItem = {
   changeRate: number | null;
 };
 
+export type OverseasFlowSnapshot = {
+  institutionsPercentHeld: number | null; // 기관 보유 비중 (%)
+  insidersPercentHeld: number | null; // 내부자(최대주주) 비중 (%)
+  institutionsCount: number | null; // 보유 기관 수
+  shortPercentOfFloat: number | null; // 유통주식 대비 공매도 비중 (%)
+  todayVolume: number | null; // 당일 거래량
+  avgVolume20d: number | null; // 20일 평균 거래량
+  volumeRatio20d: number | null; // 20일 평균 대비 거래량 배수
+};
+
 export type StockMultiSignals = {
   ticker: string;
   fetchedAt: string;
+  isOverseas?: boolean;
+  currency?: Currency;
+  overseasFlow?: OverseasFlowSnapshot | null;
   // 1. 투자자별 수급 동향
   investorFlow: {
     foreignerHoldRatio: string | null;

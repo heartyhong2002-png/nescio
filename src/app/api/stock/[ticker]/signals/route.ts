@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { fetchOverseasMultiSignals } from "@/lib/overseas-signals";
 import { isOverseasTicker } from "@/lib/overseas-stocks";
 import { fetchStockMultiSignals } from "@/lib/stock-signals";
 
@@ -12,10 +13,8 @@ export async function GET(
   try {
     const { ticker } = await context.params;
     if (ticker && isOverseasTicker(ticker)) {
-      return NextResponse.json(
-        { signals: null, isOverseasUnsupported: true },
-        { headers: { "Cache-Control": "no-store" } },
-      );
+      const signals = await fetchOverseasMultiSignals(ticker);
+      return NextResponse.json({ signals }, { headers: { "Cache-Control": "no-store" } });
     }
     if (!ticker || !/^[A-Za-z0-9]{6}$/.test(ticker)) {
       return NextResponse.json({ error: "유효하지 않은 종목코드입니다." }, { status: 400 });

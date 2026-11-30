@@ -32,6 +32,11 @@ import {
   mapTwseDividendRow,
   formatTwseDividendForPrompt,
 } from "../src/lib/twse-dividend.ts";
+import {
+  selectOverseasPeerTickers,
+  calcRsi14FromCloses,
+  formatOverseasSignalsForPrompt,
+} from "../src/lib/overseas-signals-helpers.ts";
 
 test("extractEastmoneyStockCode는 중국 A주(.SS/.SZ)만 6자리 코드를 추출한다", () => {
   assert.equal(extractEastmoneyStockCode("600519.SS"), "600519");
@@ -224,4 +229,77 @@ test("mapTwseDividendRow 및 formatTwseDividendForPrompt가 TSMC 배당 공시�
   const prompt = formatTwseDividendForPrompt(mapped.info);
   assert.match(prompt, /\[대만증권거래소\(TWSE\) 공식 배당 공시\]/);
   assert.match(prompt, /주당 현금배당 9 TWD/);
+});
+
+test("selectOverseasPeerTickers, calcRsi14FromCloses, formatOverseasSignalsForPrompt가 정확히 동작한다", () => {
+  const peers = selectOverseasPeerTickers("2330.TW", 4);
+  assert.equal(peers.length, 4);
+  assert.ok(!peers.includes("2330.TW"));
+  assert.ok(peers.includes("2454.TW"));
+
+  const rising = Array.from({ length: 20 }, (_, i) => 100 + i * 2);
+  const rsiHigh = calcRsi14FromCloses(rising);
+  assert.equal(rsiHigh, 100);
+
+  const summaryText = formatOverseasSignalsForPrompt({
+    ticker: "7203.T",
+    fetchedAt: "2026-11-30T00:00:00Z",
+    isOverseas: true,
+    currency: "JPY",
+    investorFlow: {
+      foreignerHoldRatio: "42.5%",
+      foreignerNet5d: 0,
+      institutionNet5d: 0,
+      individualNet5d: 0,
+      foreignerStreak: "500개 기관 보유",
+      institutionStreak: "내부자 10.2%",
+      daily: [],
+      summary: "기관 보유 비중 42.5% · 최근 거래량 20일 평균 대비 1.2배",
+    },
+    disclosures: { items: [], summary: "" },
+    consensus: {
+      avgTargetPrice: 3800,
+      upsidePercent: 12.5,
+      recommScore: 4.2,
+      reportCount: 18,
+      latestReports: [],
+      summary: "",
+    },
+    technicals: {
+      currentPrice: 3380,
+      high52w: 3900,
+      low52w: 2500,
+      position52wPercent: 62.9,
+      drawdownFromHighPercent: -13.3,
+      todayVolume: 20000000,
+      avgVolume20d: 16500000,
+      volumeRatio20d: 1.21,
+      ma5: 3350,
+      ma20: 3300,
+      ma20Disparity: 2.4,
+      rsi14: 58.2,
+      summary: "거래량 20일 평균 대비 1.21배, 52주 밴드 62.9% 위치, RSI(14) 58.2",
+    },
+    sectorAndMacro: {
+      peers: [{ ticker: "7267.T", name: "혼다", closePrice: 1500, changeRate: 1.2 }],
+      peerAvgChangeRate: 1.2,
+      relativeStatus: "동종 업종 전반 강세",
+      macroHighlights: [],
+      summary: "동종 업종 전반 강세 (업종 평균 +1.2%)",
+    },
+    riskAndShort: {
+      marketWarning: "TSE 시장 기준",
+      creditBalanceRate: null,
+      programNetBuyQty: null,
+      turnoverRate: null,
+      shortSellingAllowed: null,
+      status: "NORMAL",
+      statusLabel: "정상 범위",
+      checkpoints: [],
+      summary: "기술적 과열·리스크 징후 없음",
+    },
+  });
+  assert.match(summaryText, /\[해외 6대 다차원 시그널 \(7203\.T\)\]/);
+  assert.match(summaryText, /3,800엔/);
+  assert.match(summaryText, /혼다 \+1\.2%/);
 });

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { memo, useEffect, useState } from "react";
+import { formatPriceWithUnit } from "@/lib/format";
 import type { StockMultiSignals } from "@/lib/stock-signals";
 
 type SignalState = {
@@ -129,9 +130,14 @@ export const StockMultiSignalCard = memo(function StockMultiSignalCard({ ticker 
         }}
       >
         {[
-          { id: "flow" as const, label: "👥 외인·기관 수급 & 리스크" },
+          { id: "flow" as const, label: s?.isOverseas ? "🏛️ 기관·거래량 수급 & 리스크" : "👥 외인·기관 수급 & 리스크" },
           { id: "tech" as const, label: "📐 기술적 위치 & 동종업종·매크로" },
-          { id: "disclosure" as const, label: `📢 최근 공시(${s?.disclosures.items.length ?? 0}) & 목표가 괴리율` },
+          {
+            id: "disclosure" as const,
+            label: s?.isOverseas
+              ? `📢 현지 공시(${s?.disclosures.items.length ?? 0}) & 목표가 괴리율`
+              : `📢 최근 공시(${s?.disclosures.items.length ?? 0}) & 목표가 괴리율`,
+          },
         ].map((item) => (
           <button
             key={item.id}
@@ -168,95 +174,174 @@ export const StockMultiSignalCard = memo(function StockMultiSignalCard({ ticker 
         </div>
       ) : (
         <>
-          {/* 탭 1: 외국인·기관·개인 수급 & 신용/공매도/과열 리스크 */}
+          {/* 탭 1: 수급 & 과열 리스크 */}
           {tab === "flow" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))",
-                  gap: 10,
-                }}
-              >
+              {s.isOverseas && s.overseasFlow ? (
                 <div
                   style={{
-                    padding: "11px 13px",
-                    borderRadius: 12,
-                    background: "var(--surface-sunken)",
-                    border: "1px solid var(--line)",
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))",
+                    gap: 10,
                   }}
                 >
-                  <div className="muted" style={{ fontSize: 11.5 }}>
-                    외국인 (최근 5거래일)
-                  </div>
                   <div
                     style={{
-                      fontSize: 15,
-                      fontWeight: 700,
-                      marginTop: 4,
-                      color: shareColor(s.investorFlow.foreignerNet5d),
+                      padding: "11px 13px",
+                      borderRadius: 12,
+                      background: "var(--surface-sunken)",
+                      border: "1px solid var(--line)",
                     }}
                   >
-                    {formatSignedShares(s.investorFlow.foreignerNet5d)}
+                    <div className="muted" style={{ fontSize: 11.5 }}>
+                      글로벌 기관 보유 비중
+                    </div>
+                    <div style={{ fontSize: 15, fontWeight: 700, marginTop: 4 }}>
+                      {s.overseasFlow.institutionsPercentHeld !== null
+                        ? `${s.overseasFlow.institutionsPercentHeld}%`
+                        : "—"}
+                    </div>
+                    <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>
+                      {s.overseasFlow.institutionsCount !== null
+                        ? `${s.overseasFlow.institutionsCount.toLocaleString("ko-KR")}개 기관 참여`
+                        : "기관 수급 집계"}
+                    </div>
                   </div>
-                  <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>
-                    {s.investorFlow.foreignerStreak}
-                    {s.investorFlow.foreignerHoldRatio ? ` · 비중 ${s.investorFlow.foreignerHoldRatio}` : ""}
-                  </div>
-                </div>
 
-                <div
-                  style={{
-                    padding: "11px 13px",
-                    borderRadius: 12,
-                    background: "var(--surface-sunken)",
-                    border: "1px solid var(--line)",
-                  }}
-                >
-                  <div className="muted" style={{ fontSize: 11.5 }}>
-                    기관 (최근 5거래일)
-                  </div>
                   <div
                     style={{
-                      fontSize: 15,
-                      fontWeight: 700,
-                      marginTop: 4,
-                      color: shareColor(s.investorFlow.institutionNet5d),
+                      padding: "11px 13px",
+                      borderRadius: 12,
+                      background: "var(--surface-sunken)",
+                      border: "1px solid var(--line)",
                     }}
                   >
-                    {formatSignedShares(s.investorFlow.institutionNet5d)}
+                    <div className="muted" style={{ fontSize: 11.5 }}>
+                      내부자(최대주주) 비중
+                    </div>
+                    <div style={{ fontSize: 15, fontWeight: 700, marginTop: 4 }}>
+                      {s.overseasFlow.insidersPercentHeld !== null
+                        ? `${s.overseasFlow.insidersPercentHeld}%`
+                        : "—"}
+                    </div>
+                    <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>
+                      {s.overseasFlow.shortPercentOfFloat !== null
+                        ? `공매도 비중 ${s.overseasFlow.shortPercentOfFloat}%`
+                        : "지분 안정성 지표"}
+                    </div>
                   </div>
-                  <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>
-                    {s.investorFlow.institutionStreak}
-                  </div>
-                </div>
 
-                <div
-                  style={{
-                    padding: "11px 13px",
-                    borderRadius: 12,
-                    background: "var(--surface-sunken)",
-                    border: "1px solid var(--line)",
-                  }}
-                >
-                  <div className="muted" style={{ fontSize: 11.5 }}>
-                    개인 (최근 5거래일)
-                  </div>
                   <div
                     style={{
-                      fontSize: 15,
-                      fontWeight: 700,
-                      marginTop: 4,
-                      color: shareColor(s.investorFlow.individualNet5d),
+                      padding: "11px 13px",
+                      borderRadius: 12,
+                      background: "var(--surface-sunken)",
+                      border: "1px solid var(--line)",
                     }}
                   >
-                    {formatSignedShares(s.investorFlow.individualNet5d)}
-                  </div>
-                  <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>
-                    개인 수급 누적
+                    <div className="muted" style={{ fontSize: 11.5 }}>
+                      거래량 수급 강도 (20일 대비)
+                    </div>
+                    <div style={{ fontSize: 15, fontWeight: 700, marginTop: 4 }}>
+                      {s.overseasFlow.volumeRatio20d !== null
+                        ? `${s.overseasFlow.volumeRatio20d}배`
+                        : "—"}
+                    </div>
+                    <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>
+                      {s.overseasFlow.todayVolume !== null
+                        ? `당일 ${s.overseasFlow.todayVolume.toLocaleString("ko-KR")}주`
+                        : "거래량 집계 중"}
+                    </div>
                   </div>
                 </div>
-              </div>
+              ) : (
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))",
+                    gap: 10,
+                  }}
+                >
+                  <div
+                    style={{
+                      padding: "11px 13px",
+                      borderRadius: 12,
+                      background: "var(--surface-sunken)",
+                      border: "1px solid var(--line)",
+                    }}
+                  >
+                    <div className="muted" style={{ fontSize: 11.5 }}>
+                      외국인 (최근 5거래일)
+                    </div>
+                    <div
+                      style={{
+                        fontSize: 15,
+                        fontWeight: 700,
+                        marginTop: 4,
+                        color: shareColor(s.investorFlow.foreignerNet5d),
+                      }}
+                    >
+                      {formatSignedShares(s.investorFlow.foreignerNet5d)}
+                    </div>
+                    <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>
+                      {s.investorFlow.foreignerStreak}
+                      {s.investorFlow.foreignerHoldRatio ? ` · 비중 ${s.investorFlow.foreignerHoldRatio}` : ""}
+                    </div>
+                  </div>
+
+                  <div
+                    style={{
+                      padding: "11px 13px",
+                      borderRadius: 12,
+                      background: "var(--surface-sunken)",
+                      border: "1px solid var(--line)",
+                    }}
+                  >
+                    <div className="muted" style={{ fontSize: 11.5 }}>
+                      기관 (최근 5거래일)
+                    </div>
+                    <div
+                      style={{
+                        fontSize: 15,
+                        fontWeight: 700,
+                        marginTop: 4,
+                        color: shareColor(s.investorFlow.institutionNet5d),
+                      }}
+                    >
+                      {formatSignedShares(s.investorFlow.institutionNet5d)}
+                    </div>
+                    <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>
+                      {s.investorFlow.institutionStreak}
+                    </div>
+                  </div>
+
+                  <div
+                    style={{
+                      padding: "11px 13px",
+                      borderRadius: 12,
+                      background: "var(--surface-sunken)",
+                      border: "1px solid var(--line)",
+                    }}
+                  >
+                    <div className="muted" style={{ fontSize: 11.5 }}>
+                      개인 (최근 5거래일)
+                    </div>
+                    <div
+                      style={{
+                        fontSize: 15,
+                        fontWeight: 700,
+                        marginTop: 4,
+                        color: shareColor(s.investorFlow.individualNet5d),
+                      }}
+                    >
+                      {formatSignedShares(s.investorFlow.individualNet5d)}
+                    </div>
+                    <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>
+                      개인 수급 누적
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {/* 일별 수급 미니 테이블 */}
               {s.investorFlow.daily.length > 0 && (
@@ -301,7 +386,9 @@ export const StockMultiSignalCard = memo(function StockMultiSignalCard({ ticker 
                 }}
               >
                 <div style={{ fontWeight: 700, marginBottom: 6 }}>
-                  🛡️ 신용 · 프로그램 · 과열 리스크 체크 ({s.riskAndShort.marketWarning})
+                  {s.isOverseas
+                    ? `🛡️ 기술적 과열 · 변동성 · 공매도 리스크 체크 (${s.riskAndShort.marketWarning})`
+                    : `🛡️ 신용 · 프로그램 · 과열 리스크 체크 (${s.riskAndShort.marketWarning})`}
                 </div>
                 {s.riskAndShort.checkpoints.length > 0 ? (
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
@@ -525,7 +612,11 @@ export const StockMultiSignalCard = memo(function StockMultiSignalCard({ ticker 
                 <span>📊 증권사 평균 목표주가 컨센서스</span>
                 <strong>
                   {s.consensus.avgTargetPrice
-                    ? `${s.consensus.avgTargetPrice.toLocaleString("ko-KR")}원 (${
+                    ? `${
+                        s.isOverseas && s.currency
+                          ? formatPriceWithUnit(s.consensus.avgTargetPrice, s.currency)
+                          : `${s.consensus.avgTargetPrice.toLocaleString("ko-KR")}원`
+                      } (${
                         s.consensus.upsidePercent !== null
                           ? `현재가 대비 ${s.consensus.upsidePercent > 0 ? `+${s.consensus.upsidePercent}%` : `${s.consensus.upsidePercent}%`}`
                           : "괴리율 집계 중"

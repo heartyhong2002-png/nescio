@@ -3,6 +3,7 @@ import { requireAuth } from "@/lib/require-auth";
 import { serverEnv, resolveGroqModel, resolveGeminiModel } from "@/lib/server-env";
 import { getPriceForTicker } from "@/lib/krx";
 import { fetchMajorRatesSummary, fetchInternationalRatesSummary } from "@/lib/exim";
+import { verifyAndEnrichBriefing } from "@/lib/briefing-verifier";
 import { formatCurrencyLabel, formatMarketCap, formatPrice } from "@/lib/format";
 import { getNewsMultiSource } from "@/lib/news-sources";
 import {
@@ -14,11 +15,7 @@ import {
 } from "@/lib/overseas-stocks";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { fetchStockMultiSignals, formatSignalsForPrompt, StockMultiSignals } from "@/lib/stock-signals";
-import { fetchCnAnnouncements, formatCnAnnouncementsForPrompt } from "@/lib/cn-disclosures";
-import { fetchEastmoneyReports, formatEastmoneyReportsForPrompt } from "@/lib/eastmoney-reports";
-import { fetchTdnetDisclosures, formatTdnetDisclosuresForPrompt } from "@/lib/tdnet-disclosures";
-import { fetchTwseDividend, formatTwseDividendForPrompt } from "@/lib/twse-dividend";
-import { fetchTwseMonthlyRevenue, formatTwseMonthlyRevenueForPrompt } from "@/lib/twse-monthly-revenue";
+import { fetchOverseasMultiSignals, formatOverseasSignalsForPrompt } from "@/lib/overseas-signals";
 import { createClient as createServerSupabaseClient } from "@/lib/supabase/server";
 import { Briefing, Cause, NewsItem, Price } from "@/lib/types";
 
@@ -482,7 +479,7 @@ ${newsText}
 
 아래 형식으로 한국어 종합 분석을 작성해라.
 1. 최근 주가 흐름 (현지 통화 ${unitLabel} 기준 가격과 등락률 정확히 표기)
-2. 핵심 뉴스 및 실적·업황 이슈 요약 (외국어[ja/zh-CN/zh-TW/en] 기사 원문을 한국어로 정확히 해석하되 확인된 사실만 추출)
+2. 핵심 뉴스 및 실적·업황 이슈 요약 (외국어[ja/zh-CN/zh-TW/vi/id/th/en] 기사 원문을 한국어로 정확히 해석하되 확인된 사실만 추출)
 3. 주가 변동 원인: 뉴스·실적·업종 흐름·거시/환율 요인을 연결한 원인 분석.
    ${meta.fxHint}
 4. 긍정 요인과 부정 요인
@@ -622,8 +619,8 @@ async function rewritePlain(
   const prompt = buildRewritePrompt(name, ticker, rawAnalysis, news);
 
   const content = await withFallbackChain("2단계 쩐형 재작성", [
-    { name: "Groq", hasKey: !!serverEnv("GROQ_API_KEY"), call: () => callGroq(system, prompt, 0.9, { json: true, maxTokens: 1500 }) },
-    { name: "Gemini", hasKey: !!serverEnv("GEMINI_API_KEY"), call: () => callGemini(system, prompt, { temperature: 0.9, json: true }) },
+    { name: "Groq", hasKey: !!serverEnv("GROQ_API_KEY"), call: () => callGroq(system, prompt, 0.6, { json: true, maxTokens: 1500 }) },
+    { name: "Gemini", hasKey: !!serverEnv("GEMINI_API_KEY"), call: () => callGemini(system, prompt, { temperature: 0.6, json: true }) },
   ]);
 
   let raw: unknown;
@@ -823,24 +820,9 @@ async function generateAnalysis(userId: string, name: string, ticker: string, to
       : withTimeout(fetchStockMultiSignals(normalizedTicker), OPTIONAL_INPUT_TIMEOUT_MS, "6대 멀티시그널 수집", null),
     overseas
       ? withTimeout(
-          (async () => {
-            const [cnReports, cnAnns, twRev, twDiv, jpDisclosures] = await Promise.all([
-              fetchEastmoneyReports(normalizedTicker, 4, { translate: false }).catch(() => []),
-              fetchCnAnnouncements(normalizedTicker, 4, { translate: false }).catch(() => []),
-              fetchTwseMonthlyRevenue(normalizedTicker).catch(() => null),
-              fetchTwseDividend(normalizedTicker).catch(() => null),
-              fetchTdnetDisclosures(normalizedTicker, 4, { translate: false }).catch(() => []),
-            ]);
-            const chunks: string[] = [];
-            if (cnReports.length > 0) chunks.push(formatEastmoneyReportsForPrompt(cnReports));
-            if (cnAnns.length > 0) chunks.push(formatCnAnnouncementsForPrompt(cnAnns));
-            if (twRev) chunks.push(formatTwseMonthlyRevenueForPrompt(twRev));
-            if (twDiv) chunks.push(formatTwseDividendForPrompt(twDiv));
-            if (jpDisclosures.length > 0) chunks.push(formatTdnetDisclosuresForPrompt(jpDisclosures));
-            return chunks.join("\n\n");
-          })(),
+          fetchOverseasMultiSignals(normalizedTicker).then(formatOverseasSignalsForPrompt),
           OPTIONAL_INPUT_TIMEOUT_MS,
-          "해외 1차 공시·리포트 수집",
+          "해외 6대 시그널 수집",
           "",
         )
       : Promise.resolve(""),
@@ -857,18 +839,39 @@ async function generateAnalysis(userId: string, name: string, ticker: string, to
   }
 
   let briefing: Briefing;
+  let fallbackUsed = false;
   try {
     briefing = await rewritePlain(name, ticker, raw, briefingNews, tone);
   } catch (error) {
     console.warn("[analyze] 2단계 LLM 전체 실패, 사실 기반 브리핑으로 대체:", errMsg(error));
     briefing = buildRuleBasedBriefing(name, price, briefingNews, multiSignals);
+    fallbackUsed = true;
   }
+
+  const hasPrimaryDisclosures = overseas
+    ? Boolean(overseasPrimarySummary.trim())
+    : Boolean(multiSignals && multiSignals.disclosures.items.length > 0);
+  const generatedAt = new Date().toISOString();
+  const { briefing: verifiedBriefing, ungroundedPercentages } = verifyAndEnrichBriefing(briefing, {
+    rawAnalysis: raw,
+    price,
+    news: briefingNews,
+    overseas,
+    hasPrimaryDisclosures,
+    hasMultiSignals: Boolean(multiSignals),
+    fallbackUsed,
+    verifiedAt: generatedAt,
+  });
+  if (ungroundedPercentages.length > 0) {
+    console.warn(`[analyze] 2단계 출력 미근거 % 수치 감지(${normalizedTicker}):`, ungroundedPercentages.join(", "));
+  }
+
   return {
     stock: { name, ticker },
     price,
     news,
-    briefing,
-    generatedAt: new Date().toISOString(),
+    briefing: verifiedBriefing,
+    generatedAt,
   };
 }
 

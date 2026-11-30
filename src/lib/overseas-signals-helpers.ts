@@ -1,0 +1,115 @@
+import type { StockMultiSignals } from "./stock-signals";
+import type { Currency } from "./types";
+
+// 주요 아시아 섹터별 동종 업종(Peer) 매핑
+const OVERSEAS_PEER_GROUPS: Array<{ tickers: string[] }> = [
+  { tickers: ["2330.TW", "2454.TW", "8035.T", "6857.T", "0981.HK", "6146.T"] },
+  { tickers: ["7203.T", "7267.T", "1211.HK", "002594.SZ", "300750.SZ", "2015.HK"] },
+  { tickers: ["0700.HK", "9988.HK", "3690.HK", "9618.HK", "1810.HK", "9888.HK"] },
+  { tickers: ["8058.T", "8031.T", "8001.T", "8002.T", "8053.T"] },
+  { tickers: ["6758.T", "7974.T", "6501.T", "6861.T", "6954.T", "9984.T"] },
+  { tickers: ["600519.SS", "000858.SZ", "601318.SS", "600036.SS"] },
+  { tickers: ["2317.TW", "2382.TW", "2308.TW", "2303.TW", "3711.TW"] },
+];
+
+const FALLBACK_MARKET_PEERS: Record<string, string[]> = {
+  TSE: ["7203.T", "6758.T", "8035.T", "8058.T", "9984.T"],
+  SSE: ["600519.SS", "601318.SS", "600036.SS", "601899.SS"],
+  SZSE: ["300750.SZ", "002594.SZ", "000858.SZ", "000333.SZ"],
+  HKEX: ["0700.HK", "9988.HK", "3690.HK", "1211.HK", "0981.HK"],
+  TWSE: ["2330.TW", "2317.TW", "2454.TW", "2382.TW", "2308.TW"],
+};
+
+function inferMarketKey(ticker: string): string {
+  const u = ticker.trim().toUpperCase();
+  if (u.endsWith(".T")) return "TSE";
+  if (u.endsWith(".SS")) return "SSE";
+  if (u.endsWith(".SZ")) return "SZSE";
+  if (u.endsWith(".HK")) return "HKEX";
+  if (u.endsWith(".TW") || u.endsWith(".TWO")) return "TWSE";
+  return "HKEX";
+}
+
+export function selectOverseasPeerTickers(ticker: string, limit = 4): string[] {
+  const normalized = ticker.trim().toUpperCase();
+  for (const group of OVERSEAS_PEER_GROUPS) {
+    if (group.tickers.includes(normalized)) {
+      return group.tickers.filter((t) => t !== normalized).slice(0, limit);
+    }
+  }
+  const market = inferMarketKey(normalized);
+  const candidates = FALLBACK_MARKET_PEERS[market] ?? FALLBACK_MARKET_PEERS.HKEX;
+  return candidates.filter((t) => t !== normalized).slice(0, limit);
+}
+
+export function calcRsi14FromCloses(closes: number[]): number | null {
+  if (closes.length < 15) return null;
+  let gainSum = 0;
+  let lossSum = 0;
+  for (let i = 1; i <= 14; i += 1) {
+    const diff = closes[i] - closes[i - 1];
+    if (diff > 0) gainSum += diff;
+    else lossSum += Math.abs(diff);
+  }
+  let avgGain = gainSum / 14;
+  let avgLoss = lossSum / 14;
+
+  for (let i = 15; i < closes.length; i += 1) {
+    const diff = closes[i] - closes[i - 1];
+    const gain = diff > 0 ? diff : 0;
+    const loss = diff < 0 ? Math.abs(diff) : 0;
+    avgGain = (avgGain * 13 + gain) / 14;
+    avgLoss = (avgLoss * 13 + loss) / 14;
+  }
+
+  if (avgLoss === 0) return 100;
+  const rs = avgGain / avgLoss;
+  return Math.round((100 - 100 / (1 + rs)) * 10) / 10;
+}
+
+function formatCurrencyValue(value: number, currency?: Currency): string {
+  const formatted = value.toLocaleString("ko-KR", { maximumFractionDigits: 2 });
+  if (currency === "JPY") return `${formatted}엔`;
+  if (currency === "CNY") return `${formatted}위안`;
+  if (currency === "HKD") return `${formatted} HKD`;
+  if (currency === "TWD") return `${formatted} TWD`;
+  if (currency === "SGD") return `${formatted} SGD`;
+  return `${formatted}원`;
+}
+
+/**
+ * 해외 종목 AI 1차 프롬프트용 6대 시그널 요약 텍스트를 생성한다.
+ */
+export function formatOverseasSignalsForPrompt(s: StockMultiSignals): string {
+  const lines: string[] = [
+    `[해외 6대 다차원 시그널 (${s.ticker})]`,
+    `1. 기관·거래량 수급: ${s.investorFlow.summary}`,
+    `2. 현지 1차 공시: ${
+      s.disclosures.items.length > 0
+        ? s.disclosures.items
+            .slice(0, 3)
+            .map((d) => `[${d.date}][${d.category}] ${d.title}`)
+            .join(" / ")
+        : "최근 주요 공시 없음"
+    }`,
+    `3. 글로벌 컨센서스: ${
+      s.consensus.avgTargetPrice !== null
+        ? `평균 목표가 ${formatCurrencyValue(s.consensus.avgTargetPrice, s.currency)} (${
+            s.consensus.upsidePercent !== null
+              ? `현재가 대비 ${s.consensus.upsidePercent > 0 ? "+" : ""}${s.consensus.upsidePercent}%`
+              : ""
+          }, 평점 ${s.consensus.recommScore ?? "—"}/5.0)`
+        : "목표가 미집계"
+    }`,
+    `4. 기술적 위치: ${s.technicals.summary}`,
+    `5. 동종 업종(Peer): ${s.sectorAndMacro.summary}${
+      s.sectorAndMacro.peers.length > 0
+        ? ` (${s.sectorAndMacro.peers
+            .map((p) => `${p.name} ${p.changeRate !== null ? `${p.changeRate > 0 ? "+" : ""}${p.changeRate}%` : "—"}`)
+            .join(", ")})`
+        : ""
+    }`,
+    `6. 리스크 체크: [${s.riskAndShort.statusLabel}] ${s.riskAndShort.summary}`,
+  ];
+  return lines.join("\n");
+}

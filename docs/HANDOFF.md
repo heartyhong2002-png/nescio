@@ -1,8 +1,29 @@
+# Handoff notes (2026-11-30) — 서비스 품질 고도화 1·2·3단계 (뉴스 정제 · 근거 신뢰성 검증 · 해외 관심종목 요약 & 피드백)
+
+## 최신 인계 — 서비스 품질 고도화 1·2·3단계 완료 (2026-11-30)
+
+### 1. 뉴스 데이터 정제 고도화 (`src/lib/news-preprocessor.ts`, `src/lib/news-sources.ts`)
+- **유사 기사 클러스터링**: 제목 2-gram Jaccard 유사도(`>= 0.55`)로 동일 사건의 반복 보도를 최고 점수 대표 기사 1건으로 병합해 LLM 입력 슬롯의 정보 다양성을 확보했습니다.
+- **저품질 노이즈 감점**: `[특징주]`, `[마감시황]`, `[장중시황]`, `[표]`, `[인사]`, `[부고]`, `"외 N종목"`, `"관련주"` 패턴을 `-2` 감점해 실적·수주·공시 기사가 우선 노출되도록 조정했습니다.
+- **해외 무관 기사 필터링**: `overseas: true`일 때 직접 언급 기사가 3건 이상이면 경쟁사 중심 등 무관 기사를 자동 제외합니다.
+
+### 2. 정보 신뢰성·근거 투명화·사후 검증 (`src/lib/briefing-verifier.ts`, `src/app/api/analyze/route.ts`, `src/lib/types.ts`, `CauseCard.tsx`, `CauseDetailView.tsx`, `stock/[ticker]/page.tsx`)
+- **2단계 재작성 Temperature 하향**: `0.9` → `0.6`으로 조정해 쩐형 톤은 유지하되 수치·인과 과장 리스크를 낮췄습니다.
+- **사후 검증기(`verifyAndEnrichBriefing`)**: `newsIndices` 범위/중복 정제, 실제 근거 기반 `evidenceType`(`공시·1차자료 확인` / `복수 보도 확인` / `단독 보도 기반` / `수급·지표 분석` / `근거 제한적`) 자동 판정, 원문에 없는 `%` 수치 탐지 로그, 데이터 출처·기준시각(`provenance`) 부착.
+- **UI 반영**: 원인 카드/상세 헤더에 근거 배지 표시, 종목 상세 화면에 데이터 출처·분석 뉴스 건수·기준 시각 스트립 추가.
+
+### 3. 해외 관심종목 홈 요약 통합 & 1클릭 피드백 (`src/app/api/watchlist-summary/route.ts`, `src/app/page.tsx`, `src/app/api/feedback/briefing/route.ts`, `src/components/BriefingFeedbackBar.tsx`, `docs/migrations/v002_briefing_feedback.sql`)
+- **관심종목 요약 해외 통합**: `/api/watchlist-summary`가 해외 티커(`.T`/`.SS`/`.SZ`/`.HK`/`.TW`/`.TWO`)를 `fetchOverseasPriceSummary`로 병렬 조회해 현지 통화(`currency`)와 시세를 반환하고, 홈 대시보드(`TODAY'S MOVE` 및 관심종목 행)에서 `엔`/`위안`/`HKD`/`TWD` 통화 단위를 정확히 표기합니다.
+- **1클릭 브리핑 피드백**: 종목 상세 AI 코멘트 하단에 `👍 정확해요 / 👎 사실과 달라요(사유 선택)` 피드백 바 및 `/api/feedback/briefing` API를 추가했습니다. (`briefing_feedback` 테이블 마이그레이션 `docs/migrations/v002_briefing_feedback.sql` 미적용 시에도 서버 구조화 로그로 안전 폴백)
+
+---
+
 # Handoff notes (2026-11-30) — 아시아 현지 증권사 리포트(Eastmoney) · TWSE 공식 월별 매출 · 글로벌 EPS 수정 동향 통합
 
 ## 최신 인계 — 아시아 현지 1차 데이터(중국 증권사 리포트 · 대만 TWSE 월별 매출 · 글로벌 실적 수정) 연동 (2026-11-30)
 
 ### 1. 변경 파일 목록
+- **해외 6대 다차원 시그널 엔진(신규)**: `src/lib/overseas-signals.ts`, `src/app/api/stock/[ticker]/signals/route.ts`, `src/components/StockMultiSignalCard.tsx` (일본·중국·홍콩·대만 전 종목 대상 기관/내부자/거래량 수급 · 현지 1차 공시 · 글로벌 컨센서스 · 52주/이평/RSI 기술적 지표 · 동종업종 Peer 실시간 비교 · 과열/변동성/공매도 리스크 제공)
 - **일본 도쿄증권거래소 적시공시(TDnet) 수집(신규)**: `src/lib/tdnet-disclosures.ts` (`webapi.yanoshin.jp/webapi/tdnet/list/{code}.json`, 30분 캐시, 5초 타임아웃, 공시 유형 자동 분류, 공식 `release.tdnet.info` PDF URL 추출, 한국어 제목 번역 + 원제 보존)
 - **중국 현지 증권사 리포트 수집(신규)**: `src/lib/eastmoney-reports.ts` (`reportapi.eastmoney.com`, 30분 캐시, 5초 타임아웃, 한국어 제목 번역 + 원문 폴백)
 - **중국 상장사 공식 공시 수집(신규)**: `src/lib/cn-disclosures.ts` (`np-anotice-stock.eastmoney.com`, 30분 캐시, 5초 타임아웃, 공시 카테고리 분류, 한국어 제목 번역 + 원제 보존)
@@ -27,7 +48,7 @@
 
 ### 3. 실측 및 품질 게이트 검증 결과 (2026-11-30)
 - **실측 확인**: `7203.T`(도요타, TDnet 결산단신·IR 자료·자사주 공시 등 3건), `600519.SS`(귀주모태주, 중우증권 매수 리포트 등 3건 + 이사회/분배 공시 3건), `300750.SZ`(CATL, 태평양증권 매수 리포트 등 3건 + 기업 공시 3건), `2330.TW`(TSMC, 2026-10 매출 `5,868.9억 TWD` MoM `+14.7%` YoY `+59.7%`, 2026년 제3분기 현금배당 `9 TWD`), `earningsTrend`(7203.T·0700.HK·2330.TW·600519.SS 전 시장 정상).
-- `npm test`: **48/48 통과** (신규 `tests/asia-local-primary.test.mjs` 8건 포함)
+- `npm test`: **49/49 통과** (신규 `tests/asia-local-primary.test.mjs` 9건 포함)
 - `npx tsc --noEmit`, `npm run lint`, `npm run build`: 오류 0건 통과
 
 ---
