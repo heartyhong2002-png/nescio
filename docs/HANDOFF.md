@@ -1,3 +1,57 @@
+# Handoff notes (2026-11-30) — 범아시아 10개국 통합 QA · E2E 스모크 검증 및 뉴스 번역 분리
+
+## 최신 인계 — 범아시아 10개국 품질·배포 최종 점검 완료 (2026-11-30)
+
+### 1. 통합 점검 및 추가 반영 사항
+- **홈 동남아 시장 UI 확인**: `src/app/page.tsx`에 국내(2) + 동북아(4) + 동남아(5: 싱가포르 STI · 베트남 VN30 · 인도네시아 IDX · 태국 SET · 말레이시아 KLCI) 총 11개 지수 카드가 이미 통합되어 있음을 확인했습니다.
+- **해외 뉴스 번역 파이프라인 분리 (`src/app/api/analyze/route.ts`, `src/lib/news-sources.ts`, `src/lib/news-translator.ts`, `src/lib/briefing-verifier.ts`)**:
+  - `getNewsMultiSource(..., { translate: false })`로 수집 단계에서 번역 대기를 분리하고, `translateOverseasNewsTitles(rawNews, { maxItems: 20 })`를 8초 타임아웃 예산으로 별도 실행해 수집 타임아웃을 방지했습니다.
+  - 1·2단계 프롬프트 및 사후 검증기(`verifyAndEnrichBriefing`)가 `translatedTitle`을 함께 참조하도록 보강했습니다.
+- **문서 최신화**: `README.md`에 범아시아 10개국(한국 + 동북아 4 + 동남아 5) 시장 지수·개별 종목·다국어 뉴스 지원 현황을 반영했습니다.
+
+### 2. 범아시아 10개국 프로덕션 E2E 스모크 테스트 (`npm run start` on `:3199`)
+- `GET /api/market-indices?phase=indices`: HTTP `200`, 11개 지수 전체 정상 수신
+- 10개국 대표 종목 (`005930`, `7203.T`, `300750.SZ`, `0700.HK`, `2330.TW`, `D05.SI`, `VIC.VN`, `BBCA.JK`, `PTT.BK`, `1155.KL`) 대상 `price-summary` / `price-history` / `valuation` / `consensus` / `signals` 전 엔드포인트 **HTTP 200 응답 (500/502 에러 0건)** 확인.
+- 4대 품질 게이트(`npm test` 53건, `npx tsc --noEmit`, `npm run lint`, `npm run build`) 에러·경고 0건 통과.
+
+### 3. 남은 운영 확인 항목
+- `docs/migrations/v002_briefing_feedback.sql`: Supabase 운영 DB에 아직 `briefing_feedback` 테이블이 미적용 상태입니다(현재 `/api/feedback/briefing`은 구조화 로그 폴백으로 500 없이 정상 동작). DB 영구 저장을 위해 Supabase SQL Editor에서 1회 실행이 필요합니다.
+
+---
+
+# Handoff notes (2026-11-30) — 동북아·동남아 다국어 뉴스 전용 번역 파이프라인 분리 및 동남아 언어·통화 방어 고도화
+
+## 최신 인계 — 수집·번역·분석 3단계 분리 및 동남아 5개국 번역·브리핑 품질 고도화 (2026-11-30)
+
+### 1. 변경 파일 목록 (타 세션 담당 `overseas-indices.ts`, `exim.ts`, `stock-signals.ts`, `src/app/page.tsx` 미접촉 확인)
+- **전용 배치 번역 파이프라인 및 동남아 언어·통화 방어**: `src/lib/news-translator.ts`
+- **뉴스 수집/번역 단계 분리**: `src/lib/news-sources.ts`
+- **다국어 증시 키워드 보강**: `src/lib/news-preprocessor.ts`
+- **3단계 파이프라인(`/api/analyze`) & 동남아 5개국 시장/통화 메타**: `src/app/api/analyze/route.ts`, `src/lib/briefing-verifier.ts`
+- **해외 컨센서스 통화 지침 보강**: `src/lib/consensus-analyzer.ts`
+- **단위 테스트 보강**: `tests/overseas-news-local.test.mjs`, `tests/news-preprocessor.test.mjs`, `tests/overseas-briefing.test.mjs`
+
+### 2. 핵심 구현 내용
+- **수집 → 청크 병렬 번역 → 분석 3단계 분리**:
+  - `getNewsMultiSource(name, ticker, { translate: false })`로 순수 수집만 6초 타임아웃 내에서 완료하고, 직후 `translateOverseasNewsTitles(..., { maxItems: 20 })`를 독립 단계(8초 예산, 8건 단위 `Promise.allSettled` 청크 병렬 번역, `max_tokens: 2000`)로 실행해 대량 번역 시 JSON 잘림이나 수집 타임아웃으로 원문이 노출되던 문제를 해결했습니다.
+  - 1단계·2단계 분석 프롬프트(`buildRawAnalysisPrompt`, `buildRewritePrompt`) 및 `verifyAndEnrichBriefing`이 번역된 한국어 제목(`translatedTitle`)을 우선 참조합니다.
+- **동남아 언어·통화 오역 방어 (`news-translator.ts`, `news-preprocessor.ts`, `analyze/route.ts`)**:
+  - `needsKoreanTranslation`에 **태국어(`\u0E00-\u0E7F`)** 및 **베트남어 성조 문자(`\u00C0-\u024F\u1E00-\u1EFF`)** 정규식을 추가해 `language` 필드 누락 시에도 자동 감지합니다.
+  - `isSaneKoreanTranslation`에 일본 엔화(`億円`)뿐 아니라 **베트남 동(`VND`/`tỷ đồng`), 인도네시아 루피아(`IDR`/`Rp`), 태국 바트(`THB`/`บาท`/`ลบ.`), 싱가포르달러(`SGD`/`S$`), 말레이시아 링깃(`MYR`/`RM`)**의 한국 `'원'` 오역 차단 규칙을 추가했습니다.
+  - `OVERSEAS_MARKET_META`에 `SGX`, `HOSE`, `IDX`, `SET`, `BURSA` 5개 동남아 거래소와 `VND`/`IDR` 대형 수치 통화 혼동 방지 지침을 추가했습니다.
+
+### 3. 실측 및 품질 게이트 검증 결과 (2026-11-30)
+- **동남아 3개 대표주 실측 (`VIC.VN`, `D05.SI`, `PTT.BK`)**:
+  - `VIC.VN` (빈그룹): 뉴스 `16 → 8`건 랭킹, `8/8`건 `1,006ms` 번역 (`12.000 tỷ đồng` → `12조 동 규모` 오역 없음), `quoteSummary` 정상.
+  - `D05.SI` (DBS 그룹): 뉴스 `16 → 8`건 랭킹, `8/8`건 `1,678ms` 번역 (`S$59`/`S$77.60` 보존), `quoteSummary` 17명(`78.27 SGD`) 정상.
+  - `PTT.BK` (PTT): 뉴스 `16 → 8`건 랭킹, `6/8`건 `1,106ms` 통과 (`PTT` 태국어 기사 100% 관련성 확보), `quoteSummary` 18명(`43.26 THB`) 정상.
+- `npm test`: **53/53 통과** (동남아 태국어·베트남어 판별 및 5개국 통화 오역 차단 테스트 추가)
+- `npm run lint`: **0 errors** 통과
+- `npx tsc --noEmit`: **0 errors** 통과
+- `npm run build`: Next.js 16.3.7 프로덕션 빌드 성공
+
+---
+
 # Handoff notes (2026-11-30) — 서비스 품질 고도화 1·2·3단계 (뉴스 정제 · 근거 신뢰성 검증 · 해외 관심종목 요약 & 피드백)
 
 ## 최신 인계 — 서비스 품질 고도화 1·2·3단계 완료 (2026-11-30)
@@ -15,6 +69,30 @@
 ### 3. 해외 관심종목 홈 요약 통합 & 1클릭 피드백 (`src/app/api/watchlist-summary/route.ts`, `src/app/page.tsx`, `src/app/api/feedback/briefing/route.ts`, `src/components/BriefingFeedbackBar.tsx`, `docs/migrations/v002_briefing_feedback.sql`)
 - **관심종목 요약 해외 통합**: `/api/watchlist-summary`가 해외 티커(`.T`/`.SS`/`.SZ`/`.HK`/`.TW`/`.TWO`)를 `fetchOverseasPriceSummary`로 병렬 조회해 현지 통화(`currency`)와 시세를 반환하고, 홈 대시보드(`TODAY'S MOVE` 및 관심종목 행)에서 `엔`/`위안`/`HKD`/`TWD` 통화 단위를 정확히 표기합니다.
 - **1클릭 브리핑 피드백**: 종목 상세 AI 코멘트 하단에 `👍 정확해요 / 👎 사실과 달라요(사유 선택)` 피드백 바 및 `/api/feedback/briefing` API를 추가했습니다. (`briefing_feedback` 테이블 마이그레이션 `docs/migrations/v002_briefing_feedback.sql` 미적용 시에도 서버 구조화 로그로 안전 폴백)
+
+---
+
+# Handoff notes (2026-11-30) — 범아시아(동북아·동남아) 지수 · 환율 · 6대 시그널 호환성 완성
+
+## 최신 인계 — 동남아 5개국 지수 · 환율(`VND(100)` 보완) · 6대 시그널 Peer 매핑 완성 (2026-11-30)
+
+### 1. 변경 파일 목록 (비담당 파일 미접촉 확인: `news-translator.ts`, `news-preprocessor.ts`, `/api/analyze`, `src/app/page.tsx`)
+- **동남아 동종업종(Peer) & 6대 시그널 보강**: `src/lib/overseas-signals-helpers.ts`
+- **동남아 누락 환율(`VND`) 교차 환산 보완**: `src/lib/exim.ts`
+- **단위 테스트 확장**: `tests/asia-local-primary.test.mjs`
+
+### 2. `MarketIndex` 타입 및 아시아 지수 현황 (품질·배포 세션 홈 UI 연동 참고)
+- `src/lib/types.ts`의 `MarketIndex["name"]`에는 기존 동북아(`"코스피" | "코스닥" | "니케이225" | "상해종합" | "심천종합" | "대만가권" | "항셍지수"`)에 더해 동남아 5종(`"스트레이츠타임스" | "베트남VN30" | "자카르타종합" | "SET지수" | "KLCI"`)이 정의되어 있습니다.
+- `src/lib/overseas-indices.ts` (`fetchAsiaIndices`)에서 동북아 4종(`^N225`, `000001.SS`, `399001.SZ`, `^TWII`) + 동남아 5종(`^STI`, `E1VFVN30.VN`, `^JKSE`, `^SET.BK`, `^KLSE`)을 4.5초 타임아웃·부분 실패 격리 구조로 병렬 조회합니다.
+- **실측 결과 (2026-11-30)**:
+  - `^STI` (`5007.98`, `+0.26%`), `^JKSE` (`5379.555`, `+0.77%`), `^SET.BK` (`1471.02`, `+2.13%`), `^KLSE` (`1600.9`, `+0.73%`), `E1VFVN30.VN` (`31670`, `+0.38%`) 모두 정상 응답 확인 (`^VNINDEX`는 Yahoo 미지원으로 `E1VFVN30.VN` 사용).
+
+### 3. 동남아 5개국 환율(`EXIM_AUTH_KEY` 실측) 및 6대 시그널 호환성
+- **한국수출입은행 `EXIM_AUTH_KEY` 실측**: 23개 통화 중 `SGD`(`1,038.93원`), `IDR(100)`(`7.33원`), `THB`(`39.54원`), `MYR`(`325.31원`)은 정상 제공되며, `VND`만 미제공으로 확인되었습니다.
+  - `src/lib/exim.ts`에 `appendMissingSeaCurrencies`를 추가하여 `VND` 누락 시 `USD` 매매기준율과 Yahoo `VND=X`(실측 `25,825`)를 2.5초 제한으로 교차 환산해 `VND(100)`을 자동 보완합니다(실패 시 무중단 무시).
+- **동남아 5개 대표 종목(`D05.SI`, `VIC.VN`, `BBCA.JK`, `PTT.BK`, `1155.KL`) 6대 시그널 실측**:
+  - 5종목 모두 Yahoo `chart`(82~86일봉) + `quoteSummary`(`targetMeanPrice`, `institutionsPercentHeld`, `insidersPercentHeld`) 정상 응답 확인.
+  - `src/lib/overseas-signals-helpers.ts`에 동남아 5개 시장(`SGX`, `HOSE`, `IDX`, `SET`, `BURSA`) 및 아세안 금융·통신/에너지 Peer 그룹을 추가해 `HKEX`로 fallback되던 문제를 해소했습니다.
 
 ---
 
