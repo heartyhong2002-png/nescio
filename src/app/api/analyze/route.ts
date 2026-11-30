@@ -14,6 +14,8 @@ import {
 } from "@/lib/overseas-stocks";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { fetchStockMultiSignals, formatSignalsForPrompt, StockMultiSignals } from "@/lib/stock-signals";
+import { fetchEastmoneyReports, formatEastmoneyReportsForPrompt } from "@/lib/eastmoney-reports";
+import { fetchTwseMonthlyRevenue, formatTwseMonthlyRevenueForPrompt } from "@/lib/twse-monthly-revenue";
 import { createClient as createServerSupabaseClient } from "@/lib/supabase/server";
 import { Briefing, Cause, NewsItem, Price } from "@/lib/types";
 
@@ -42,6 +44,7 @@ const ANALYSIS_CACHE = new Map<string, CachedAnalysis>();
 const ANALYSIS_CACHE_TTL_MS = 10 * 60 * 1000; // 10분
 const ANALYSIS_STALE_TTL_MS = 24 * 60 * 60 * 1000; // 24시간까지는 먼저 보여주고 백그라운드 갱신
 const BACKGROUND_REFRESHES = new Map<string, Promise<void>>();
+const IN_FLIGHT_ANALYSES = new Map<string, Promise<AnalysisResponseData>>();
 
 // 새 브리핑을 만들 때 같은 종목의 과거 분석(stock_analyses)을 몇 건까지 참고할지.
 // 너무 많으면 이력 요약 프롬프트가 길어지고 비용도 늘어나니 최근 것 위주로 적당히만 본다.
@@ -123,9 +126,10 @@ const errMsg = (error: unknown) => (error instanceof Error ? error.message : Str
 
 // Vercel 함수의 최대 실행 시간보다 훨씬 앞에서 외부 호출을 끊어야, 플랫폼이 504로
 // 강제 종료하기 전에 앱이 정상적인 오류 응답이나 다음 제공자 폴백을 돌려줄 수 있다.
-const LLM_REQUEST_TIMEOUT_MS = 8_000;
-const OPTIONAL_INPUT_TIMEOUT_MS = 6_000;
-const PERSISTENT_CACHE_TIMEOUT_MS = 3_000;
+const LLM_REQUEST_TIMEOUT_MS = 7_500;
+const PRIMARY_NVIDIA_TIMEOUT_MS = 5_500;
+const OPTIONAL_INPUT_TIMEOUT_MS = 4_000;
+const PERSISTENT_CACHE_TIMEOUT_MS = 2_000;
 
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string, fallback: T): Promise<T> {
   return new Promise((resolve) => {
@@ -165,13 +169,15 @@ async function callOpenAiCompatible(opts: {
   temperature: number;
   json?: boolean;
   maxTokens?: number;
+  timeoutMs?: number;
   // Groq GPT-OSS처럼 reasoning_effort를 지원하는 모델에서 추론량을 낮춘다.
   reasoningEffort?: "low" | "medium" | "high";
   chatTemplateKwargs?: Record<string, unknown>;
 }): Promise<string> {
+  const timeoutMs = opts.timeoutMs ?? LLM_REQUEST_TIMEOUT_MS;
   const doFetch = async () => {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), LLM_REQUEST_TIMEOUT_MS);
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const response = await fetch(opts.url, {
         method: "POST",
@@ -201,7 +207,7 @@ async function callOpenAiCompatible(opts: {
       }
       return content;
     } catch (error) {
-      if (controller.signal.aborted) throw new Error(`${opts.label} 응답 대기 시간이 ${LLM_REQUEST_TIMEOUT_MS / 1000}초를 초과했습니다.`);
+      if (controller.signal.aborted) throw new Error(`${opts.label} 응답 대기 시간이 ${timeoutMs / 1000}초를 초과했습니다.`);
       throw error;
     } finally {
       clearTimeout(timeout);
@@ -221,7 +227,7 @@ function callNvidia(
   system: string,
   prompt: string,
   temperature: number,
-  opts?: { json?: boolean; maxTokens?: number; modelOverride?: string },
+  opts?: { json?: boolean; maxTokens?: number; modelOverride?: string; timeoutMs?: number },
 ): Promise<string> {
   const apiKey = serverEnv("NVIDIA_API_KEY");
   if (!apiKey) throw new Error("NVIDIA_API_KEY를 .env에 설정하세요.");
@@ -237,6 +243,7 @@ function callNvidia(
     temperature,
     json: opts?.json,
     maxTokens: opts?.maxTokens,
+    timeoutMs: opts?.timeoutMs,
     chatTemplateKwargs: { enable_thinking: false },
   });
 }
@@ -535,9 +542,9 @@ async function analyzeRaw(
     signalsSummary,
   );
   return withFallbackChain("1단계 원본 분석", [
-    { name: "NVIDIA", hasKey: !!serverEnv("NVIDIA_API_KEY"), call: () => callNvidia(system, prompt, 0.2, { maxTokens: 2200 }) },
-    { name: "NVIDIA-Lightning", hasKey: !!serverEnv("NVIDIA_API_KEY"), call: () => callNvidia(system, prompt, 0.2, { maxTokens: 2200, modelOverride: "nvidia/nemotron-3.5-lightning-30b-a3b" }) },
-    { name: "Groq", hasKey: !!serverEnv("GROQ_API_KEY"), call: () => callGroq(system, prompt, 0.2, { maxTokens: 2200 }) },
+    { name: "NVIDIA", hasKey: !!serverEnv("NVIDIA_API_KEY"), call: () => callNvidia(system, prompt, 0.2, { maxTokens: 1500, timeoutMs: PRIMARY_NVIDIA_TIMEOUT_MS }) },
+    { name: "NVIDIA-Lightning", hasKey: !!serverEnv("NVIDIA_API_KEY"), call: () => callNvidia(system, prompt, 0.2, { maxTokens: 1500, modelOverride: "nvidia/nemotron-3.5-lightning-30b-a3b" }) },
+    { name: "Groq", hasKey: !!serverEnv("GROQ_API_KEY"), call: () => callGroq(system, prompt, 0.2, { maxTokens: 1500 }) },
     { name: "Gemini", hasKey: !!serverEnv("GEMINI_API_KEY"), call: () => callGemini(system, prompt, { temperature: 0.2 }) },
   ]);
 }
@@ -612,7 +619,7 @@ async function rewritePlain(
   const prompt = buildRewritePrompt(name, ticker, rawAnalysis, news);
 
   const content = await withFallbackChain("2단계 쩐형 재작성", [
-    { name: "Groq", hasKey: !!serverEnv("GROQ_API_KEY"), call: () => callGroq(system, prompt, 0.9, { json: true, maxTokens: 2200 }) },
+    { name: "Groq", hasKey: !!serverEnv("GROQ_API_KEY"), call: () => callGroq(system, prompt, 0.9, { json: true, maxTokens: 1500 }) },
     { name: "Gemini", hasKey: !!serverEnv("GEMINI_API_KEY"), call: () => callGemini(system, prompt, { temperature: 0.9, json: true }) },
   ]);
 
@@ -797,7 +804,7 @@ async function generateAnalysis(userId: string, name: string, ticker: string, to
     ? { close: null, changeRate: null, marketCap: null, currency: inferCurrencyFromTicker(normalizedTicker) }
     : { close: null, changeRate: null, marketCap: null };
 
-  const [news, price, fxSummary, intlRateSummary, historySummary, multiSignals] = await Promise.all([
+  const [news, price, fxSummary, intlRateSummary, historySummary, multiSignals, overseasPrimarySummary] = await Promise.all([
     withTimeout(getNewsMultiSource(name, normalizedTicker), OPTIONAL_INPUT_TIMEOUT_MS, "뉴스 수집", [] as NewsItem[]),
     withTimeout<Price>(
       overseas ? fetchOverseasPriceSummary(normalizedTicker) : getPriceForTicker(normalizedTicker),
@@ -811,9 +818,26 @@ async function generateAnalysis(userId: string, name: string, ticker: string, to
     overseas
       ? Promise.resolve(null)
       : withTimeout(fetchStockMultiSignals(normalizedTicker), OPTIONAL_INPUT_TIMEOUT_MS, "6대 멀티시그널 수집", null),
+    overseas
+      ? withTimeout(
+          (async () => {
+            const [cnReports, twRev] = await Promise.all([
+              fetchEastmoneyReports(normalizedTicker, 4, { translate: false }).catch(() => []),
+              fetchTwseMonthlyRevenue(normalizedTicker).catch(() => null),
+            ]);
+            const chunks: string[] = [];
+            if (cnReports.length > 0) chunks.push(formatEastmoneyReportsForPrompt(cnReports));
+            if (twRev) chunks.push(formatTwseMonthlyRevenueForPrompt(twRev));
+            return chunks.join("\n\n");
+          })(),
+          OPTIONAL_INPUT_TIMEOUT_MS,
+          "해외 1차 공시·리포트 수집",
+          "",
+        )
+      : Promise.resolve(""),
   ]);
 
-  const signalsSummary = multiSignals ? formatSignalsForPrompt(multiSignals) : "";
+  const signalsSummary = multiSignals ? formatSignalsForPrompt(multiSignals) : overseasPrimarySummary;
   const briefingNews = news.slice(0, MAX_ANALYSIS_NEWS);
   let raw: string;
   try {
@@ -918,7 +942,21 @@ export async function POST(request: Request) {
       );
     }
 
-    const responseData = await generateAnalysis(auth.user.id, name, tickerKey, tone);
+    if (!forceRefresh) {
+      const inFlight = IN_FLIGHT_ANALYSES.get(cacheKey);
+      if (inFlight) {
+        const sharedData = await inFlight;
+        return cachedResponse(sharedData, "in-flight");
+      }
+    }
+
+    const generation = generateAnalysis(auth.user.id, name, tickerKey, tone);
+    if (!forceRefresh) {
+      IN_FLIGHT_ANALYSES.set(cacheKey, generation);
+    }
+    const responseData = await generation.finally(() => {
+      if (!forceRefresh) IN_FLIGHT_ANALYSES.delete(cacheKey);
+    });
     ANALYSIS_CACHE.set(cacheKey, {
       data: responseData,
       expiresAt: Date.now() + ANALYSIS_CACHE_TTL_MS,

@@ -3,7 +3,15 @@ import YahooFinance from "yahoo-finance2";
 import { scrapeAnalystReports } from "@/lib/consensus-scraper";
 import { analyzeConsensus, analyzeOverseasConsensus } from "@/lib/consensus-analyzer";
 import { fetchCurrentPrice } from "@/lib/kis";
-import { OverseasConsensusSummary, RecommendationTrendCounts, StockConsensus } from "@/lib/consensus-types";
+import {
+  AnalystReport,
+  OverseasConsensusSummary,
+  OverseasEarningsRevision,
+  RecommendationTrendCounts,
+  StockConsensus,
+} from "@/lib/consensus-types";
+import { fetchEastmoneyReports } from "@/lib/eastmoney-reports";
+import { fetchTwseMonthlyRevenue } from "@/lib/twse-monthly-revenue";
 import { inferCurrencyFromTicker, isOverseasTicker, normalizeOverseasTicker } from "@/lib/overseas-stocks";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 
@@ -18,25 +26,73 @@ function nonNegInt(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.round(value) : 0;
 }
 
-async function fetchOverseasConsensus(ticker: string): Promise<StockConsensus> {
-  const normalized = normalizeOverseasTicker(ticker);
-  // 거래소 거래 통화 기준(예: 0700.HK는 재무보고 통화가 CNY이지만 주가·목표가는 HKD)
-  const currency = inferCurrencyFromTicker(normalized);
+function extractEarningsRevision(summaryRes: Record<string, unknown> | null | undefined): OverseasEarningsRevision | null {
+  const earningsTrend = summaryRes?.earningsTrend as { trend?: Array<Record<string, unknown>> } | undefined;
+  const currentQ = earningsTrend?.trend?.find((item) => item?.period === "0q") ?? earningsTrend?.trend?.[0];
+  if (!currentQ) return null;
 
+  const revisions = currentQ.epsRevisions as Record<string, unknown> | undefined;
+  const upLast30days = nonNegInt(revisions?.upLast30days);
+  const downLast30days = nonNegInt(revisions?.downLast30days);
+  const growthRaw = currentQ.growth;
+  const earningsGrowthPercent =
+    typeof growthRaw === "number" && Number.isFinite(growthRaw) ? Math.round(growthRaw * 1000) / 10 : null;
+
+  if (upLast30days === 0 && downLast30days === 0 && earningsGrowthPercent === null) {
+    return null;
+  }
+
+  return {
+    period: typeof currentQ.period === "string" ? currentQ.period : "0q",
+    earningsGrowthPercent,
+    upLast30days,
+    downLast30days,
+  };
+}
+
+async function fetchYahooOverseasSummary(normalized: string): Promise<Record<string, unknown> | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error(`Yahoo quoteSummary 시간 초과(${normalized})`)), OVERSEAS_CONSENSUS_TIMEOUT_MS);
   });
 
-  const summaryRes = await Promise.race([
-    yahooFinance.quoteSummary(normalized, { modules: ["financialData", "recommendationTrend"] }),
-    timeout,
-  ]).finally(() => {
+  try {
+    const res = await Promise.race([
+      yahooFinance.quoteSummary(normalized, { modules: ["financialData", "recommendationTrend", "earningsTrend"] }),
+      timeout,
+    ]);
+    return (res ?? null) as Record<string, unknown> | null;
+  } catch (err) {
+    // 일부 종목에서 earningsTrend 모듈이 거부되는 경우 기본 모듈만으로 1회 재시도
+    try {
+      const fallbackRes = await yahooFinance.quoteSummary(normalized, {
+        modules: ["financialData", "recommendationTrend"],
+      });
+      return (fallbackRes ?? null) as Record<string, unknown> | null;
+    } catch {
+      console.warn(`[Consensus API] Yahoo quoteSummary 실패(${normalized}):`, err);
+      return null;
+    }
+  } finally {
     if (timer) clearTimeout(timer);
-  });
+  }
+}
 
-  const fd = summaryRes?.financialData;
-  const latestTrend = summaryRes?.recommendationTrend?.trend?.[0];
+async function fetchOverseasConsensus(ticker: string): Promise<StockConsensus> {
+  const normalized = normalizeOverseasTicker(ticker);
+  // 거래소 거래 통화 기준(예: 0700.HK는 재무보고 통화가 CNY이지만 주가·목표가는 HKD)
+  const currency = inferCurrencyFromTicker(normalized);
+
+  // Yahoo 글로벌 컨센서스 + 중국 현지 증권사 리포트(Eastmoney) + 대만 공식 월별 매출(TWSE) 병렬 수집
+  const [summaryRes, localReports, twseMonthlyRevenue] = await Promise.all([
+    fetchYahooOverseasSummary(normalized),
+    fetchEastmoneyReports(normalized, 5).catch((): AnalystReport[] => []),
+    fetchTwseMonthlyRevenue(normalized).catch(() => null),
+  ]);
+
+  const fd = summaryRes?.financialData as Record<string, unknown> | undefined;
+  const recTrend = summaryRes?.recommendationTrend as { trend?: Array<Record<string, unknown>> } | undefined;
+  const latestTrend = recTrend?.trend?.[0];
   const trend: RecommendationTrendCounts | null = latestTrend
     ? {
         strongBuy: nonNegInt(latestTrend.strongBuy),
@@ -47,6 +103,7 @@ async function fetchOverseasConsensus(ticker: string): Promise<StockConsensus> {
       }
     : null;
   const trendTotal = trend ? trend.strongBuy + trend.buy + trend.hold + trend.sell + trend.strongSell : 0;
+  const earningsRevision = extractEarningsRevision(summaryRes);
 
   const overseasSummary: OverseasConsensusSummary = {
     currency,
@@ -57,21 +114,24 @@ async function fetchOverseasConsensus(ticker: string): Promise<StockConsensus> {
     analystCount: finitePositive(fd?.numberOfAnalystOpinions) ?? (trendTotal > 0 ? trendTotal : null),
     recommendationKey: typeof fd?.recommendationKey === "string" && fd.recommendationKey !== "none" ? fd.recommendationKey : null,
     recommendationTrend: trendTotal > 0 ? trend : null,
+    earningsRevision,
   };
 
   const hasData =
     overseasSummary.averageTargetPrice !== null ||
     overseasSummary.analystCount !== null ||
-    overseasSummary.recommendationTrend !== null;
+    overseasSummary.recommendationTrend !== null ||
+    earningsRevision !== null;
 
   const aiAnalysis = hasData ? await analyzeOverseasConsensus(normalized, overseasSummary) : null;
 
   return {
     ticker: normalized,
-    reports: [],
+    reports: localReports,
     aiAnalysis,
     isOverseas: true,
     overseasSummary: hasData ? overseasSummary : null,
+    twseMonthlyRevenue,
   };
 }
 
@@ -99,7 +159,7 @@ export async function GET(request: Request, context: { params: Promise<{ ticker:
     // 해외 상장 종목(.T/.SS/.SZ/.HK/.TW/.TWO)은 Yahoo Finance quoteSummary 기반 글로벌 컨센서스를 제공한다.
     if (isOverseasTicker(ticker)) {
       const normalized = normalizeOverseasTicker(ticker);
-      const cacheKey = `consensus:overseas:${normalized}:v1`;
+      const cacheKey = `consensus:overseas:${normalized}:v2`;
       const now = Date.now();
       const cached = cache.get(cacheKey);
       if (cached && cached.expiry > now) {

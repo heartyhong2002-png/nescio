@@ -1,3 +1,34 @@
+# Handoff notes (2026-11-30) — 아시아 현지 증권사 리포트(Eastmoney) · TWSE 공식 월별 매출 · 글로벌 EPS 수정 동향 통합
+
+## 최신 인계 — 아시아 현지 1차 데이터(중국 증권사 리포트 · 대만 TWSE 월별 매출 · 글로벌 실적 수정) 연동 (2026-11-30)
+
+### 1. 변경 파일 목록
+- **중국 현지 증권사 리포트 수집(신규)**: `src/lib/eastmoney-reports.ts` (`reportapi.eastmoney.com`, 30분 캐시, 5초 타임아웃, 한국어 제목 번역 + 원문 폴백)
+- **대만 TWSE 공식 월별 매출 공시 수집(신규)**: `src/lib/twse-monthly-revenue.ts` (`openapi.twse.com.tw/v1/opendata/t187ap05_L`, 6시간 캐시, 5초 타임아웃, ROC 연월·일자 서기 변환)
+- **컨센서스 스키마·API·UI 확장**: `src/lib/consensus-types.ts`, `src/app/api/stock/[ticker]/consensus/route.ts`, `src/components/StockConsensusCard.tsx`
+- **해외 AI 브리핑 1차 근거 주입**: `src/app/api/analyze/route.ts`
+- **단위 테스트(신규)**: `tests/asia-local-primary.test.mjs`
+
+### 2. 주요 구현 내용 (100% 하위 호환 & 무중단 폴백)
+- **중국 현지 증권사 리포트 (`src/lib/eastmoney-reports.ts`)**:
+  - `.SS`/`.SZ` 종목에 대해 Eastmoney 공개 리서치 API에서 최근 180일 현지 증권사 리포트(증권사명, 투자의견, 목표가, 당해/익년 예상 EPS·PER, 애널리스트명, 원문 링크)를 수집해 `AnalystReport[]`로 매핑합니다.
+  - 중국어 투자의견(`买入`/`增持`/`强烈推荐`/`中性`/`减持`)을 한국어 표준 레이블로 정규화하고, `news-translator.ts`를 통해 리포트 제목을 한국어로 번역합니다(실패 시 원문 유지).
+- **대만 TWSE 공식 월별 매출 (`src/lib/twse-monthly-revenue.ts`)**:
+  - `.TW` 종목에 대해 TWSE OpenAPI 전체 상장사 월별 매출 테이블(~1,091종목)을 6시간 인메모리 캐시하여 O(1)로 조회합니다.
+  - 중화민국 연도(`11510` → `2026-10`, `1151117` → `2026-11-17`)를 서기로 변환하고, 당월 매출(`억 TWD`/`만 TWD`), 전월 대비(MoM %), 전년 동월 대비(YoY %), 당해 누적 YoY %, 기업 공식 비고(`備註`)를 구조화합니다.
+- **글로벌 애널리스트 실적 추정치 수정 동향 (`earningsTrend`)**:
+  - 실측 결과 Yahoo `upgradeDowngradeHistory`는 일본·홍콩·대만 아시아 종목에서 미제공(`No fundamentals data found`)으로 확인되어, 전 아시아 4개국에서 동작하는 `earningsTrend` 모듈을 안전하게 병합해 최근 30일 애널리스트 EPS 상향/하향 건수와 분기 이익 성장률 전망을 `overseasSummary.earningsRevision`으로 노출합니다(`earningsTrend` 실패 시 기본 모듈만으로 자동 재시도).
+- **종목 상세 UI (`StockConsensusCard.tsx`) & AI 브리핑 (`/api/analyze`)**:
+  - 해외 컨센서스 카드에서 최근 30일 실적 추정치 변화 배너, TWSE 공식 월별 매출 4칸 카드(대만 종목), 중국 현지 증권사 리포트 리스트(중국 A주)를 표시합니다.
+  - `/api/analyze` 해외 종목 분석 시 Eastmoney 리포트 요약과 TWSE 공식 월별 매출 요약을 병렬 수집해 1단계 프롬프트 근거로 주입합니다.
+
+### 3. 실측 및 품질 게이트 검증 결과 (2026-11-30)
+- **실측 확인**: `600519.SS`(귀주모태주, 중우증권 매수 리포트 등 3건), `300750.SZ`(CATL, 태평양증권 매수 리포트 등 3건), `2330.TW`(TSMC, 2026-10 매출 `5,868.9억 TWD`, MoM `+14.7%`, YoY `+59.7%`, 누적 YoY `+43.3%`), `earningsTrend`(7203.T·0700.HK·2330.TW·600519.SS 전 시장 정상).
+- `npm test`: **45/45 통과** (신규 `tests/asia-local-primary.test.mjs` 5건 포함)
+- `npx tsc --noEmit`, `npm run lint`, `npm run build`: 오류 0건 통과
+
+---
+
 # Handoff notes (2026-11-30) — 해외 주식 다국어 뉴스 · AI 브리핑 · Yahoo quoteSummary 해외 컨센서스 완성
 
 ## 최신 인계 — 아시아 4개국 현지어 뉴스 RSS · 해외 컨센서스(Yahoo quoteSummary) · 상세 UI 연동 (2026-11-30)

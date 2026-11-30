@@ -3,6 +3,7 @@
 import { memo, useEffect, useState } from "react";
 import type { StockConsensus } from "@/lib/consensus-types";
 import { formatPriceWithUnit, isOverseasStockTicker } from "@/lib/format";
+import { formatTwdRevenueKorean } from "@/lib/twse-monthly-revenue";
 
 type ConsensusState = { ticker: string; data: StockConsensus | null; error: boolean };
 
@@ -42,11 +43,14 @@ export const StockConsensusCard = memo(function StockConsensusCard({ ticker }: {
   const current = state.ticker === ticker ? state : null;
   const overseas = current?.data?.isOverseas ?? isOverseasStockTicker(ticker);
   const overseasSummary = current?.data?.overseasSummary ?? null;
+  const twseRevenue = current?.data?.twseMonthlyRevenue ?? null;
+  const earningsRevision = overseasSummary?.earningsRevision ?? null;
   const reports = current?.data?.reports ?? [];
   const analysis = current?.data?.aiAnalysis;
   const targets = reports.map((report) => report.targetPrice).filter((value): value is number => value !== null && value > 0);
   const averageTarget = targets.length ? Math.round(targets.reduce((sum, value) => sum + value, 0) / targets.length) : null;
   const latestDate = reports.map((report) => report.writeDate).sort().at(-1);
+  const hasOverseasContent = Boolean(overseasSummary || reports.length > 0 || twseRevenue);
 
   // 해외 종목 매수/중립/매도 비율 계산
   const trend = overseasSummary?.recommendationTrend ?? null;
@@ -85,40 +89,42 @@ export const StockConsensusCard = memo(function StockConsensusCard({ ticker }: {
       ) : current.error ? (
         <div className="stock-consensus-state" role="status">컨센서스 정보를 불러오지 못했어요. 잠시 후 다시 확인해 주세요.</div>
       ) : overseas ? (
-        !overseasSummary ? (
+        !hasOverseasContent ? (
           <div className="stock-consensus-state" role="status">아직 집계된 글로벌 애널리스트 컨센서스 데이터가 없어요.</div>
         ) : (
           <>
-            <div className="stock-consensus-summary">
-              <div>
-                <span>평균 목표가</span>
-                <strong>{formatPriceWithUnit(overseasSummary.averageTargetPrice, overseasSummary.currency)}</strong>
-                <small>
-                  {analysis && overseasSummary.averageTargetPrice !== null && overseasSummary.currentPrice !== null
-                    ? `현재가 대비 ${analysis.upsidePercent >= 0 ? `+${analysis.upsidePercent}%` : `${analysis.upsidePercent}%`}`
-                    : "현지 통화 기준"}
-                </small>
+            {overseasSummary && (
+              <div className="stock-consensus-summary">
+                <div>
+                  <span>평균 목표가</span>
+                  <strong>{formatPriceWithUnit(overseasSummary.averageTargetPrice, overseasSummary.currency)}</strong>
+                  <small>
+                    {analysis && overseasSummary.averageTargetPrice !== null && overseasSummary.currentPrice !== null
+                      ? `현재가 대비 ${analysis.upsidePercent >= 0 ? `+${analysis.upsidePercent}%` : `${analysis.upsidePercent}%`}`
+                      : "현지 통화 기준"}
+                  </small>
+                </div>
+                <div>
+                  <span>목표가 범위</span>
+                  <strong>
+                    {overseasSummary.lowTargetPrice !== null && overseasSummary.highTargetPrice !== null
+                      ? `${formatPriceWithUnit(overseasSummary.lowTargetPrice, overseasSummary.currency)}–${formatPriceWithUnit(overseasSummary.highTargetPrice, overseasSummary.currency)}`
+                      : "—"}
+                  </strong>
+                  <small>최저–최고 목표가</small>
+                </div>
+                <div>
+                  <span>참여 애널리스트</span>
+                  <strong>{overseasSummary.analystCount !== null ? `${overseasSummary.analystCount}명` : "—"}</strong>
+                  <small>{recommendationLabel(overseasSummary.recommendationKey)}</small>
+                </div>
+                <div>
+                  <span>컨센서스 평점</span>
+                  <strong>{analysis ? `${analysis.consensusScore.toFixed(1)} / 5.0` : "—"}</strong>
+                  <small>글로벌 의견 종합</small>
+                </div>
               </div>
-              <div>
-                <span>목표가 범위</span>
-                <strong>
-                  {overseasSummary.lowTargetPrice !== null && overseasSummary.highTargetPrice !== null
-                    ? `${formatPriceWithUnit(overseasSummary.lowTargetPrice, overseasSummary.currency)}–${formatPriceWithUnit(overseasSummary.highTargetPrice, overseasSummary.currency)}`
-                    : "—"}
-                </strong>
-                <small>최저–최고 목표가</small>
-              </div>
-              <div>
-                <span>참여 애널리스트</span>
-                <strong>{overseasSummary.analystCount !== null ? `${overseasSummary.analystCount}명` : "—"}</strong>
-                <small>{recommendationLabel(overseasSummary.recommendationKey)}</small>
-              </div>
-              <div>
-                <span>컨센서스 평점</span>
-                <strong>{analysis ? `${analysis.consensusScore.toFixed(1)} / 5.0` : "—"}</strong>
-                <small>글로벌 의견 종합</small>
-              </div>
-            </div>
+            )}
 
             {trendTotal > 0 && (
               <div className="stock-consensus-dist" aria-label="애널리스트 투자의견 분포">
@@ -139,6 +145,105 @@ export const StockConsensusCard = memo(function StockConsensusCard({ ticker }: {
               </div>
             )}
 
+            {earningsRevision && (
+              <div className="stock-consensus-dist" aria-label="최근 30일 실적 추정치 변화">
+                <div className="stock-consensus-dist-head">
+                  <strong>최근 30일 애널리스트 실적 추정치 변화</strong>
+                  <span>
+                    상향 {earningsRevision.upLast30days}건 · 하향 {earningsRevision.downLast30days}건
+                    {earningsRevision.earningsGrowthPercent !== null
+                      ? ` · 분기 이익 성장 전망 ${earningsRevision.earningsGrowthPercent >= 0 ? `+${earningsRevision.earningsGrowthPercent}%` : `${earningsRevision.earningsGrowthPercent}%`}`
+                      : ""}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {twseRevenue && (
+              <div className="stock-consensus-dist" aria-label="대만증권거래소 공식 월별 매출 공시">
+                <div className="stock-consensus-dist-head">
+                  <strong>TWSE 공식 월별 매출 ({twseRevenue.yearMonth})</strong>
+                  <span>대만증권거래소 1차 공시</span>
+                </div>
+                <div className="stock-consensus-summary" style={{ marginTop: "8px", marginBottom: 0 }}>
+                  <div>
+                    <span>당월 매출</span>
+                    <strong>{formatTwdRevenueKorean(twseRevenue.revenueThousandTwd)}</strong>
+                    <small>{twseRevenue.reportDate ? `${twseRevenue.reportDate} 공시` : "공식 집계"}</small>
+                  </div>
+                  <div>
+                    <span>전월 대비 (MoM)</span>
+                    <strong>
+                      {twseRevenue.momPercent !== null
+                        ? `${twseRevenue.momPercent >= 0 ? `+${twseRevenue.momPercent.toFixed(1)}%` : `${twseRevenue.momPercent.toFixed(1)}%`}`
+                        : "—"}
+                    </strong>
+                    <small>직전 월 대비</small>
+                  </div>
+                  <div>
+                    <span>전년 동월 (YoY)</span>
+                    <strong>
+                      {twseRevenue.yoyPercent !== null
+                        ? `${twseRevenue.yoyPercent >= 0 ? `+${twseRevenue.yoyPercent.toFixed(1)}%` : `${twseRevenue.yoyPercent.toFixed(1)}%`}`
+                        : "—"}
+                    </strong>
+                    <small>전년 같은 달 대비</small>
+                  </div>
+                  <div>
+                    <span>연간 누적 YoY</span>
+                    <strong>
+                      {twseRevenue.cumulativeYoyPercent !== null
+                        ? `${twseRevenue.cumulativeYoyPercent >= 0 ? `+${twseRevenue.cumulativeYoyPercent.toFixed(1)}%` : `${twseRevenue.cumulativeYoyPercent.toFixed(1)}%`}`
+                        : "—"}
+                    </strong>
+                    <small>당해 누적 매출 성장률</small>
+                  </div>
+                </div>
+                {twseRevenue.note && (
+                  <p style={{ marginTop: "8px", fontSize: "0.82rem", opacity: 0.85 }}>
+                    공시 비고: {twseRevenue.note}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {reports.length > 0 && (
+              <div className="stock-consensus-reports" aria-label="현지 증권사 리포트 목록">
+                {reports.map((report) => {
+                  const href = report.attachUrl || undefined;
+                  return (
+                    <a
+                      key={report.nid}
+                      className="stock-consensus-report"
+                      href={href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`${report.brokerName} 리포트 ${report.title} 원문 새 창에서 보기`}
+                    >
+                      <div className="stock-consensus-firm">
+                        <strong>{report.brokerName}</strong>
+                        <span>{report.writeDate}</span>
+                      </div>
+                      <div className="stock-consensus-copy">
+                        <strong>{report.title}</strong>
+                        {report.content && <p>{report.content}</p>}
+                        <small>{report.opinion || "의견 미표기"}</small>
+                      </div>
+                      <div className="stock-consensus-target">
+                        <span>목표가</span>
+                        <strong>
+                          {report.targetPrice
+                            ? formatPriceWithUnit(report.targetPrice, overseasSummary?.currency ?? "CNY")
+                            : "미제시"}
+                        </strong>
+                      </div>
+                      <span className="stock-consensus-open" aria-hidden="true">↗</span>
+                    </a>
+                  );
+                })}
+              </div>
+            )}
+
             {analysis?.summary && (
               <div className="stock-consensus-context">
                 <span aria-hidden="true">✳</span>
@@ -156,7 +261,10 @@ export const StockConsensusCard = memo(function StockConsensusCard({ ticker }: {
               </div>
             )}
             <p className="stock-consensus-disclaimer">
-              글로벌 애널리스트 목표가와 의견 분포는 Yahoo Finance 공개 집계 데이터이며 Nescio의 의견이나 매매 권유가 아닙니다.
+              글로벌 애널리스트 목표가와 의견 분포는 Yahoo Finance 공개 집계 데이터
+              {reports.length > 0 ? " 및 중국 현지 증권사(Eastmoney) 공개 리포트" : ""}
+              {twseRevenue ? " · 대만증권거래소(TWSE) 공식 월별 매출 공시" : ""}
+              이며 Nescio의 의견이나 매매 권유가 아닙니다.
             </p>
           </>
         )

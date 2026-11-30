@@ -28,6 +28,27 @@ export interface RecommendationTrendCounts {
   strongSell: number;
 }
 
+export interface OverseasEarningsRevision {
+  period: string; // 예: "0q" (현재 분기)
+  earningsGrowthPercent: number | null; // 분기 예상 이익 성장률 (%)
+  upLast30days: number; // 최근 30일 EPS 상향 조정 건수
+  downLast30days: number; // 최근 30일 EPS 하향 조정 건수
+}
+
+export interface TwseMonthlyRevenue {
+  yearMonth: string; // "2026-10" (ROC 11510 -> 서기 변환)
+  reportDate: string | null; // "2026-11-17"
+  companyCode: string; // "2330"
+  companyName: string; // "台積電"
+  industry: string | null; // "半導體業"
+  revenueThousandTwd: number; // 당월 매출 (천 TWD)
+  momPercent: number | null; // 전월 대비 증감률 (%)
+  yoyPercent: number | null; // 전년 동월 대비 증감률 (%)
+  cumulativeRevenueThousandTwd: number | null; // 당해 누적 매출 (천 TWD)
+  cumulativeYoyPercent: number | null; // 누적 전년 대비 증감률 (%)
+  note: string | null; // 기업 공식 비고 (備註)
+}
+
 export interface OverseasConsensusSummary {
   currency: Currency;
   currentPrice: number | null;
@@ -37,6 +58,7 @@ export interface OverseasConsensusSummary {
   analystCount: number | null;
   recommendationKey: string | null;
   recommendationTrend: RecommendationTrendCounts | null;
+  earningsRevision?: OverseasEarningsRevision | null;
 }
 
 export interface StockConsensus {
@@ -45,6 +67,7 @@ export interface StockConsensus {
   aiAnalysis: ConsensusAiReport | null; // 스몰캡 등 리포트 부족 시 null 처리
   isOverseas?: boolean; // 해외 상장 종목(Yahoo quoteSummary 기반 글로벌 컨센서스) 여부
   overseasSummary?: OverseasConsensusSummary | null; // 해외 종목 정량 컨센서스 요약
+  twseMonthlyRevenue?: TwseMonthlyRevenue | null; // 대만 TWSE 공식 월별 매출 공시
   isOverseasUnsupported?: boolean; // 하위 호환용(데이터 미제공 시)
 }
 
