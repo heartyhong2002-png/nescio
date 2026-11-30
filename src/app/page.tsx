@@ -22,6 +22,15 @@ function referenceFromChangeRate(price: number, changeRate: number) {
 type MarketUiIndex = MarketIndex & { country: string; shortLabel: string; flag?: string };
 
 const ASIA_ORDER = ["니케이225", "상해종합", "심천종합", "대만가권"] as const;
+const SEA_ORDER = ["스트레이츠타임스", "베트남VN30", "자카르타종합", "SET지수", "KLCI"] as const;
+
+const SEA_META: Record<(typeof SEA_ORDER)[number], { country: string; shortLabel: string; flag: string }> = {
+  스트레이츠타임스: { country: "싱가포르", shortLabel: "STI", flag: "🇸🇬" },
+  베트남VN30: { country: "베트남", shortLabel: "VN30 ETF", flag: "🇻🇳" },
+  자카르타종합: { country: "인도네시아", shortLabel: "IDX", flag: "🇮🇩" },
+  SET지수: { country: "태국", shortLabel: "SET", flag: "🇹🇭" },
+  KLCI: { country: "말레이시아", shortLabel: "KLCI", flag: "🇲🇾" },
+};
 
 function marketSourceLabel(source: MarketIndex["source"] | undefined) {
   if (source === "Yahoo") return "Yahoo Finance";
@@ -94,7 +103,12 @@ function MarketIndexCard({ index }: { index: MarketUiIndex }) {
 }
 
 function MarketSection({ title, description, items, loading, emptyMessage, skeletonCount }: { title: string; description: string; items: MarketUiIndex[]; loading: boolean; emptyMessage: string; skeletonCount: number }) {
-  const id = title === "국내 시장" ? "dashboard-domestic-market" : "dashboard-asia-market";
+  const id =
+    title === "국내 시장"
+      ? "dashboard-domestic-market"
+      : title === "동남아시아 시장"
+        ? "dashboard-sea-market"
+        : "dashboard-asia-market";
   return <section className="dashboard-market-group" aria-labelledby={id} aria-busy={loading}>
     <div className="dashboard-market-group-head"><div><h2 id={id}>{title}</h2><p>{description}</p></div>{loading && <span role="status">불러오는 중</span>}</div>
     {loading ? <MarketSkeletonCards count={skeletonCount} /> : items.length > 0 ? <div className="dashboard-index-strip">{items.map((item) => <MarketIndexCard index={item} key={item.name} />)}</div> : <div className="dashboard-index-empty" role="status">{emptyMessage}</div>}
@@ -104,7 +118,11 @@ function MarketSection({ title, description, items, loading, emptyMessage, skele
 function MarketIndexOverview({ indices }: { indices: MarketIndex[] | null }) {
   if (indices === null) {
     return (
-      <section className="dashboard-index-area" aria-label="시장 지수 로딩 중"><MarketSection title="국내 시장" description="코스피 · 코스닥" items={[]} loading skeletonCount={2} emptyMessage="국내 시장 정보가 없어요." /><MarketSection title="아시아 시장" description="일본 · 중국 · 대만" items={[]} loading skeletonCount={4} emptyMessage="아시아 시장 정보가 없어요." /></section>
+      <section className="dashboard-index-area" aria-label="시장 지수 로딩 중">
+        <MarketSection title="국내 시장" description="코스피 · 코스닥" items={[]} loading skeletonCount={2} emptyMessage="국내 시장 정보가 없어요." />
+        <MarketSection title="아시아 시장" description="일본 · 중국 · 대만" items={[]} loading skeletonCount={4} emptyMessage="아시아 시장 정보가 없어요." />
+        <MarketSection title="동남아시아 시장" description="싱가포르 · 베트남 · 인도네시아 · 태국 · 말레이시아" items={[]} loading skeletonCount={5} emptyMessage="동남아시아 시장 정보가 없어요." />
+      </section>
     );
   }
   const domestic = indices.filter((index) => index.name === "코스피" || index.name === "코스닥").map((index) => ({ ...index, country: "대한민국", shortLabel: index.name === "코스피" ? "KOSPI" : "KOSDAQ", flag: "🇰🇷" }));
@@ -115,7 +133,20 @@ function MarketIndexOverview({ indices }: { indices: MarketIndex[] | null }) {
     shortLabel: item.name === "니케이225" ? "NIKKEI 225" : item.name === "상해종합" ? "SSE" : item.name === "심천종합" ? "SZSE" : "TAIEX",
     flag: item.name === "니케이225" ? "🇯🇵" : item.name === "대만가권" ? "🇹🇼" : "🇨🇳",
   }));
-  return <section className="dashboard-index-area" aria-label="시장 지수"><MarketSection title="국내 시장" description="코스피 · 코스닥" items={domestic} loading={false} skeletonCount={2} emptyMessage="국내 시장 지수를 불러오지 못했어요." /><MarketSection title="아시아 시장" description="일본 · 중국 · 대만" items={asia} loading={false} skeletonCount={4} emptyMessage="아시아 지수 데이터를 아직 받지 못했습니다. 잠시 후 다시 확인해 주세요." /></section>;
+  const seaByName = new Map(indices.filter((index) => SEA_ORDER.includes(index.name as (typeof SEA_ORDER)[number])).map((index) => [index.name, index]));
+  const sea = SEA_ORDER.map((name) => seaByName.get(name))
+    .filter((item): item is MarketIndex => Boolean(item))
+    .map((item) => ({
+      ...item,
+      ...SEA_META[item.name as (typeof SEA_ORDER)[number]],
+    }));
+  return (
+    <section className="dashboard-index-area" aria-label="시장 지수">
+      <MarketSection title="국내 시장" description="코스피 · 코스닥" items={domestic} loading={false} skeletonCount={2} emptyMessage="국내 시장 지수를 불러오지 못했어요." />
+      <MarketSection title="아시아 시장" description="일본 · 중국 · 대만" items={asia} loading={false} skeletonCount={4} emptyMessage="아시아 지수 데이터를 아직 받지 못했습니다. 잠시 후 다시 확인해 주세요." />
+      <MarketSection title="동남아시아 시장" description="싱가포르 · 베트남 · 인도네시아 · 태국 · 말레이시아" items={sea} loading={false} skeletonCount={5} emptyMessage="동남아시아 지수 데이터를 아직 받지 못했습니다. 잠시 후 다시 확인해 주세요." />
+    </section>
+  );
 }
 
 function MarketAiComment({ comment, loading }: { comment: string | null; loading: boolean }) {

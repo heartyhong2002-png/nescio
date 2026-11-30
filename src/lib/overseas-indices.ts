@@ -5,11 +5,30 @@ const yahooFinance = new YahooFinance();
 
 // Yahoo Finance는 각 거래소의 대표지수를 같은 형식으로 제공한다. 중국은 상해·심천을 함께
 // 보여줘 본토 시장의 양 축을 구분하고, 대만은 가권(TAIEX)을 사용한다.
-const ASIA_INDEXES: Array<{ name: Extract<MarketIndex["name"], "니케이225" | "상해종합" | "심천종합" | "대만가권">; ticker: string }> = [
+const ASIA_INDEXES: Array<{
+  name: Extract<
+    MarketIndex["name"],
+    | "니케이225"
+    | "상해종합"
+    | "심천종합"
+    | "대만가권"
+    | "스트레이츠타임스"
+    | "베트남VN30"
+    | "자카르타종합"
+    | "SET지수"
+    | "KLCI"
+  >;
+  ticker: string;
+}> = [
   { name: "니케이225", ticker: "^N225" },
   { name: "상해종합", ticker: "000001.SS" },
   { name: "심천종합", ticker: "399001.SZ" },
   { name: "대만가권", ticker: "^TWII" },
+  { name: "스트레이츠타임스", ticker: "^STI" },
+  { name: "베트남VN30", ticker: "E1VFVN30.VN" },
+  { name: "자카르타종합", ticker: "^JKSE" },
+  { name: "SET지수", ticker: "^SET.BK" },
+  { name: "KLCI", ticker: "^KLSE" },
 ];
 
 const REQUEST_TIMEOUT_MS = 4_500;

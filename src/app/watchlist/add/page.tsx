@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import AppShell from "@/components/AppShell";
-import { COUNTRY_FILTERS, getMarketBadgeLabel, getStockCountry, type CountryCode } from "@/lib/format";
+import { COUNTRY_FILTERS, getMarketBadgeLabel, getStockCountry, isOverseasStockTicker, type CountryCode } from "@/lib/format";
 import { recommendStocksForSectors, SECTORS, SECTOR_STOCKS } from "@/lib/sectors";
 import { useAuth, useOnboardingProfile, useRecentSearches, useWatchlist } from "@/lib/storage";
 import { Stock } from "@/lib/types";
@@ -19,8 +19,9 @@ function WatchlistAddContent() {
   const { watchlist, toggle, addMany, has, loading: watchlistLoading } = useWatchlist();
   const { recentSearches, push, remove } = useRecentSearches();
 
-  const [tab, setTab] = useState<"recommend" | "sector">("recommend");
+  const [tab, setTab] = useState<"recommend" | "sector" | "asia">("recommend");
   const [watchlistCountry, setWatchlistCountry] = useState<CountryCode>("ALL");
+  const [browseCountry, setBrowseCountry] = useState<"SEA" | Exclude<CountryCode, "ALL" | "KR">>("SEA");
   const [query, setQuery] = useState("");
   const [newListings, setNewListings] = useState<Stock[]>([]);
   const [allStocks, setAllStocks] = useState<Stock[]>(() => {
@@ -163,6 +164,15 @@ function WatchlistAddContent() {
         : watchlist.filter((item) => getStockCountry(item.market, item.ticker) === activeWatchlistCountry),
     [watchlist, activeWatchlistCountry],
   );
+
+  const overseasBrowseStocks = useMemo(() => {
+    const seaCodes = new Set<CountryCode>(["SG", "VN", "ID", "TH", "MY"]);
+    return allStocks.filter((stock) => {
+      if (!isOverseasStockTicker(stock.ticker)) return false;
+      const code = getStockCountry(stock.market, stock.ticker);
+      return browseCountry === "SEA" ? seaCodes.has(code) : code === browseCountry;
+    });
+  }, [allStocks, browseCountry]);
 
   const searching = query.trim().length > 0;
 
@@ -388,6 +398,9 @@ function WatchlistAddContent() {
             <button className={`tab ${tab === "sector" ? "active" : ""}`} onClick={() => setTab("sector")}>
               섹터 · 테마
             </button>
+            <button className={`tab ${tab === "asia" ? "active" : ""}`} onClick={() => setTab("asia")}>
+              동남아 · 아시아
+            </button>
           </div>
 
           {tab === "recommend" ? (
@@ -413,6 +426,53 @@ function WatchlistAddContent() {
                 </div>
               )}
               {stocksError && <div className="error-box" style={{ marginTop: 12 }}>{stocksError}</div>}
+            </>
+          ) : tab === "asia" ? (
+            <>
+              <p className="muted" style={{ fontSize: 13, marginBottom: 12 }}>
+                싱가포르·베트남·인도네시아·태국·말레이시아 및 아시아 대표 종목을 국가별로 담아보세요.
+              </p>
+              <div className="country-filter-row" role="tablist" aria-label="해외 국가별 종목 보기" style={{ marginBottom: 14 }}>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={browseCountry === "SEA"}
+                  className={`country-filter-pill${browseCountry === "SEA" ? " active" : ""}`}
+                  onClick={() => setBrowseCountry("SEA")}
+                >
+                  <span>🌏 동남아 전체</span>
+                </button>
+                {COUNTRY_FILTERS.filter((f): f is { code: Exclude<CountryCode, "ALL" | "KR">; label: string } => f.code !== "ALL" && f.code !== "KR").map((f) => (
+                  <button
+                    key={f.code}
+                    type="button"
+                    role="tab"
+                    aria-selected={browseCountry === f.code}
+                    className={`country-filter-pill${browseCountry === f.code ? " active" : ""}`}
+                    onClick={() => setBrowseCountry(f.code)}
+                  >
+                    <span>{f.label}</span>
+                  </button>
+                ))}
+              </div>
+              {overseasBrowseStocks.length === 0 ? (
+                <div className="placeholder-box" style={{ padding: 20 }}>
+                  해외 종목 목록을 불러오는 중이에요…
+                </div>
+              ) : (
+                <div className="list-panel">
+                  {overseasBrowseStocks.map((stock) => (
+                    <StockRow
+                      key={stock.ticker}
+                      stock={stock}
+                      added={has(stock.ticker)}
+                      disabled={watchlistLoading}
+                      allowNavigate={!fromOnboarding}
+                      onToggle={() => toggle(stock)}
+                    />
+                  ))}
+                </div>
+              )}
             </>
           ) : (
             <>
