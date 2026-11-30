@@ -5,7 +5,9 @@
 ### 1. 변경 파일 목록
 - **일본 도쿄증권거래소 적시공시(TDnet) 수집(신규)**: `src/lib/tdnet-disclosures.ts` (`webapi.yanoshin.jp/webapi/tdnet/list/{code}.json`, 30분 캐시, 5초 타임아웃, 공시 유형 자동 분류, 공식 `release.tdnet.info` PDF URL 추출, 한국어 제목 번역 + 원제 보존)
 - **중국 현지 증권사 리포트 수집(신규)**: `src/lib/eastmoney-reports.ts` (`reportapi.eastmoney.com`, 30분 캐시, 5초 타임아웃, 한국어 제목 번역 + 원문 폴백)
+- **중국 상장사 공식 공시 수집(신규)**: `src/lib/cn-disclosures.ts` (`np-anotice-stock.eastmoney.com`, 30분 캐시, 5초 타임아웃, 공시 카테고리 분류, 한국어 제목 번역 + 원제 보존)
 - **대만 TWSE 공식 월별 매출 공시 수집(신규)**: `src/lib/twse-monthly-revenue.ts` (`openapi.twse.com.tw/v1/opendata/t187ap05_L`, 6시간 캐시, 5초 타임아웃, ROC 연월·일자 서기 변환)
+- **대만 TWSE 공식 배당 공시 수집(신규)**: `src/lib/twse-dividend.ts` (`openapi.twse.com.tw/v1/opendata/t187ap45_L`, 6시간 캐시, 5초 타임아웃, 최신 배당 결의 추출)
 - **컨센서스 스키마·API·UI 확장**: `src/lib/consensus-types.ts`, `src/app/api/stock/[ticker]/consensus/route.ts`, `src/components/StockConsensusCard.tsx`
 - **해외 AI 브리핑 1차 근거 주입**: `src/app/api/analyze/route.ts`
 - **단위 테스트(신규)**: `tests/asia-local-primary.test.mjs`
@@ -24,8 +26,8 @@
   - `/api/analyze` 해외 종목 분석 시 Eastmoney 리포트 요약과 TWSE 공식 월별 매출 요약을 병렬 수집해 1단계 프롬프트 근거로 주입합니다.
 
 ### 3. 실측 및 품질 게이트 검증 결과 (2026-11-30)
-- **실측 확인**: `7203.T`(도요타, TDnet 결산단신·IR 자료·자사주 공시 등 3건), `600519.SS`(귀주모태주, 중우증권 매수 리포트 등 3건), `300750.SZ`(CATL, 태평양증권 매수 리포트 등 3건), `2330.TW`(TSMC, 2026-10 매출 `5,868.9억 TWD`, MoM `+14.7%`, YoY `+59.7%`, 누적 YoY `+43.3%`), `earningsTrend`(7203.T·0700.HK·2330.TW·600519.SS 전 시장 정상).
-- `npm test`: **46/46 통과** (신규 `tests/asia-local-primary.test.mjs` 6건 포함)
+- **실측 확인**: `7203.T`(도요타, TDnet 결산단신·IR 자료·자사주 공시 등 3건), `600519.SS`(귀주모태주, 중우증권 매수 리포트 등 3건 + 이사회/분배 공시 3건), `300750.SZ`(CATL, 태평양증권 매수 리포트 등 3건 + 기업 공시 3건), `2330.TW`(TSMC, 2026-10 매출 `5,868.9억 TWD` MoM `+14.7%` YoY `+59.7%`, 2026년 제3분기 현금배당 `9 TWD`), `earningsTrend`(7203.T·0700.HK·2330.TW·600519.SS 전 시장 정상).
+- `npm test`: **48/48 통과** (신규 `tests/asia-local-primary.test.mjs` 8건 포함)
 - `npx tsc --noEmit`, `npm run lint`, `npm run build`: 오류 0건 통과
 
 ---

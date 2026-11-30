@@ -44,14 +44,23 @@ export const StockConsensusCard = memo(function StockConsensusCard({ ticker }: {
   const overseas = current?.data?.isOverseas ?? isOverseasStockTicker(ticker);
   const overseasSummary = current?.data?.overseasSummary ?? null;
   const twseRevenue = current?.data?.twseMonthlyRevenue ?? null;
+  const twseDividend = current?.data?.twseDividend ?? null;
   const tdnetDisclosures = current?.data?.tdnetDisclosures ?? [];
+  const cnAnnouncements = current?.data?.cnAnnouncements ?? [];
   const earningsRevision = overseasSummary?.earningsRevision ?? null;
   const reports = current?.data?.reports ?? [];
   const analysis = current?.data?.aiAnalysis;
   const targets = reports.map((report) => report.targetPrice).filter((value): value is number => value !== null && value > 0);
   const averageTarget = targets.length ? Math.round(targets.reduce((sum, value) => sum + value, 0) / targets.length) : null;
   const latestDate = reports.map((report) => report.writeDate).sort().at(-1);
-  const hasOverseasContent = Boolean(overseasSummary || reports.length > 0 || twseRevenue || tdnetDisclosures.length > 0);
+  const hasOverseasContent = Boolean(
+    overseasSummary ||
+      reports.length > 0 ||
+      twseRevenue ||
+      twseDividend ||
+      tdnetDisclosures.length > 0 ||
+      cnAnnouncements.length > 0,
+  );
 
   // 해외 종목 매수/중립/매도 비율 계산
   const trend = overseasSummary?.recommendationTrend ?? null;
@@ -208,6 +217,24 @@ export const StockConsensusCard = memo(function StockConsensusCard({ ticker }: {
               </div>
             )}
 
+            {twseDividend && (
+              <div className="stock-consensus-dist" aria-label="대만증권거래소 공식 배당 공시">
+                <div className="stock-consensus-dist-head">
+                  <strong>TWSE 공식 배당 ({twseDividend.fiscalYear}년 {twseDividend.periodLabel})</strong>
+                  <span>
+                    {twseDividend.decisionStatus}
+                    {twseDividend.boardDate ? ` · ${twseDividend.boardDate}` : ""}
+                  </span>
+                </div>
+                <div className="stock-consensus-dist-legend">
+                  <span>주당 현금배당 {twseDividend.cashDividendPerShare} TWD</span>
+                  {twseDividend.stockDividendPerShare > 0 && (
+                    <span>주당 주식배당 {twseDividend.stockDividendPerShare}</span>
+                  )}
+                </div>
+              </div>
+            )}
+
             {reports.length > 0 && (
               <div className="stock-consensus-reports" aria-label="현지 증권사 리포트 목록">
                 {reports.map((report) => {
@@ -242,6 +269,36 @@ export const StockConsensusCard = memo(function StockConsensusCard({ ticker }: {
                     </a>
                   );
                 })}
+              </div>
+            )}
+
+            {cnAnnouncements.length > 0 && (
+              <div className="stock-consensus-reports" aria-label="중국 상장사 공식 공시 목록">
+                {cnAnnouncements.map((item) => (
+                  <a
+                    key={item.id}
+                    className="stock-consensus-report"
+                    href={item.detailUrl ?? undefined}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`중국 기업 공시 ${item.title} 원문 새 창에서 보기`}
+                  >
+                    <div className="stock-consensus-firm">
+                      <strong>{item.category}</strong>
+                      <span>{item.noticeDate}</span>
+                    </div>
+                    <div className="stock-consensus-copy">
+                      <strong>{item.title}</strong>
+                      {item.originalTitle !== item.title && <p>{item.originalTitle}</p>}
+                      <small>중국 상장사 공식 공시</small>
+                    </div>
+                    <div className="stock-consensus-target">
+                      <span>원문</span>
+                      <strong>공시</strong>
+                    </div>
+                    <span className="stock-consensus-open" aria-hidden="true">↗</span>
+                  </a>
+                ))}
               </div>
             )}
 
@@ -293,8 +350,8 @@ export const StockConsensusCard = memo(function StockConsensusCard({ ticker }: {
             )}
             <p className="stock-consensus-disclaimer">
               글로벌 애널리스트 목표가와 의견 분포는 Yahoo Finance 공개 집계 데이터
-              {reports.length > 0 ? " 및 중국 현지 증권사(Eastmoney) 공개 리포트" : ""}
-              {twseRevenue ? " · 대만증권거래소(TWSE) 공식 월별 매출 공시" : ""}
+              {reports.length > 0 || cnAnnouncements.length > 0 ? " 및 중국 현지 증권사·기업 공식 공시(Eastmoney)" : ""}
+              {twseRevenue || twseDividend ? " · 대만증권거래소(TWSE) 공식 공시" : ""}
               {tdnetDisclosures.length > 0 ? " · 도쿄증권거래소(TDnet) 공식 적시공시" : ""}
               이며 Nescio의 의견이나 매매 권유가 아닙니다.
             </p>

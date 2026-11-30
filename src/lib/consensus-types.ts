@@ -60,6 +60,24 @@ export interface TdnetDisclosure {
   markets: string | null; // 예: "東名"
 }
 
+export interface CnAnnouncement {
+  id: string;
+  noticeDate: string; // YYYY-MM-DD
+  category: string; // 예: "실적공시", "배당·분배", "이사회 결의", "자사주·지분변동", "기업공시"
+  title: string; // 한국어 번역 제목 (실패 시 중국어 원제)
+  originalTitle: string; // 중국어 원제
+  detailUrl: string | null; // 공시 원문 페이지 링크
+}
+
+export interface TwseDividendInfo {
+  fiscalYear: number; // 서기 연도 (예: 2026)
+  periodLabel: string; // 예: "제3분기", "연간"
+  decisionStatus: string; // 예: "이사회 결의", "주주총회 확정"
+  boardDate: string | null; // YYYY-MM-DD
+  cashDividendPerShare: number; // 주당 현금배당 합계 (TWD)
+  stockDividendPerShare: number; // 주당 주식배당 합계 (원/주)
+}
+
 export interface OverseasConsensusSummary {
   currency: Currency;
   currentPrice: number | null;
@@ -79,7 +97,9 @@ export interface StockConsensus {
   isOverseas?: boolean; // 해외 상장 종목(Yahoo quoteSummary 기반 글로벌 컨센서스) 여부
   overseasSummary?: OverseasConsensusSummary | null; // 해외 종목 정량 컨센서스 요약
   twseMonthlyRevenue?: TwseMonthlyRevenue | null; // 대만 TWSE 공식 월별 매출 공시
+  twseDividend?: TwseDividendInfo | null; // 대만 TWSE 공식 배당 공시
   tdnetDisclosures?: TdnetDisclosure[]; // 일본 도쿄증권거래소(TDnet) 적시공시
+  cnAnnouncements?: CnAnnouncement[]; // 중국 상해·심천 거래소 기업 공식 공시
   isOverseasUnsupported?: boolean; // 하위 호환용(데이터 미제공 시)
 }
 

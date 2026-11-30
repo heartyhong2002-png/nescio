@@ -22,6 +22,16 @@ import {
   mapTdnetRawItem,
   formatTdnetDisclosuresForPrompt,
 } from "../src/lib/tdnet-disclosures.ts";
+import {
+  extractCnAnnouncementCode,
+  classifyCnAnnouncementCategory,
+  mapCnAnnouncementRow,
+  formatCnAnnouncementsForPrompt,
+} from "../src/lib/cn-disclosures.ts";
+import {
+  mapTwseDividendRow,
+  formatTwseDividendForPrompt,
+} from "../src/lib/twse-dividend.ts";
 
 test("extractEastmoneyStockCode는 중국 A주(.SS/.SZ)만 6자리 코드를 추출한다", () => {
   assert.equal(extractEastmoneyStockCode("600519.SS"), "600519");
@@ -159,4 +169,59 @@ test("extractTdnetStockCode, cleanTdnetDocumentUrl, classifyTdnetDisclosureCateg
   const prompt = formatTdnetDisclosuresForPrompt([mapped]);
   assert.match(prompt, /\[도쿄증권거래소\(TDnet\) 공식 적시공시\]/);
   assert.match(prompt, /\[2026-11-05\]\[실적\(결산\)\]/);
+});
+
+test("extractCnAnnouncementCode, classifyCnAnnouncementCategory, mapCnAnnouncementRow가 정확히 동작한다", () => {
+  assert.equal(extractCnAnnouncementCode("600519.SS"), "600519");
+  assert.equal(extractCnAnnouncementCode("300750.sz"), "300750");
+  assert.equal(extractCnAnnouncementCode("0700.HK"), null);
+
+  assert.equal(classifyCnAnnouncementCategory("分配预案", "2026年度利润分配方案"), "배당·분배");
+  assert.equal(classifyCnAnnouncementCategory("董事会决议公告", "第五届董事会决议"), "이사회 결의");
+  assert.equal(classifyCnAnnouncementCategory("", "2026年第三季度报告"), "실적공시");
+
+  const mapped = mapCnAnnouncementRow(
+    {
+      art_code: "AN202611271832113732",
+      title_ch: "贵州茅台第五届董事会2026年度第八次会议决议公告",
+      notice_date: "2026-11-28 00:00:00",
+      columns: [{ column_name: "分配预案" }],
+    },
+    "600519",
+  );
+  assert.ok(mapped);
+  assert.equal(mapped.id, "AN202611271832113732");
+  assert.equal(mapped.noticeDate, "2026-11-28");
+  assert.equal(mapped.category, "배당·분배");
+  assert.equal(mapped.detailUrl, "https://data.eastmoney.com/notices/detail/600519/AN202611271832113732.html");
+
+  const prompt = formatCnAnnouncementsForPrompt([mapped]);
+  assert.match(prompt, /\[중국 상장사 공식 공시\]/);
+  assert.match(prompt, /\[2026-11-28\]\[배당·분배\]/);
+});
+
+test("mapTwseDividendRow 및 formatTwseDividendForPrompt가 TSMC 배당 공시를 정확히 파싱한다", () => {
+  const mapped = mapTwseDividendRow({
+    公司代號: "2330",
+    股利年度: "115",
+    "股利所屬年(季)度": "第3季",
+    "決議（擬議）進度": "董事會決議",
+    "董事會（擬議）股利分派日": "1151110",
+    "股東配發-盈餘分配之現金股利(元/股)": "9.00000000",
+    "股東配發-法定盈餘公積發放之現金(元/股)": "0.0",
+    "股東配發-資本公積發放之現金(元/股)": "0.0",
+    "股東配發-盈餘轉增資配股(元/股)": "0.0",
+  });
+  assert.ok(mapped);
+  assert.equal(mapped.code, "2330");
+  assert.equal(mapped.info.fiscalYear, 2026);
+  assert.equal(mapped.info.periodLabel, "제3분기");
+  assert.equal(mapped.info.decisionStatus, "이사회 결의");
+  assert.equal(mapped.info.boardDate, "2026-11-10");
+  assert.equal(mapped.info.cashDividendPerShare, 9);
+  assert.equal(mapped.info.stockDividendPerShare, 0);
+
+  const prompt = formatTwseDividendForPrompt(mapped.info);
+  assert.match(prompt, /\[대만증권거래소\(TWSE\) 공식 배당 공시\]/);
+  assert.match(prompt, /주당 현금배당 9 TWD/);
 });

@@ -14,8 +14,10 @@ import {
 } from "@/lib/overseas-stocks";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { fetchStockMultiSignals, formatSignalsForPrompt, StockMultiSignals } from "@/lib/stock-signals";
+import { fetchCnAnnouncements, formatCnAnnouncementsForPrompt } from "@/lib/cn-disclosures";
 import { fetchEastmoneyReports, formatEastmoneyReportsForPrompt } from "@/lib/eastmoney-reports";
 import { fetchTdnetDisclosures, formatTdnetDisclosuresForPrompt } from "@/lib/tdnet-disclosures";
+import { fetchTwseDividend, formatTwseDividendForPrompt } from "@/lib/twse-dividend";
 import { fetchTwseMonthlyRevenue, formatTwseMonthlyRevenueForPrompt } from "@/lib/twse-monthly-revenue";
 import { createClient as createServerSupabaseClient } from "@/lib/supabase/server";
 import { Briefing, Cause, NewsItem, Price } from "@/lib/types";
@@ -822,14 +824,18 @@ async function generateAnalysis(userId: string, name: string, ticker: string, to
     overseas
       ? withTimeout(
           (async () => {
-            const [cnReports, twRev, jpDisclosures] = await Promise.all([
+            const [cnReports, cnAnns, twRev, twDiv, jpDisclosures] = await Promise.all([
               fetchEastmoneyReports(normalizedTicker, 4, { translate: false }).catch(() => []),
+              fetchCnAnnouncements(normalizedTicker, 4, { translate: false }).catch(() => []),
               fetchTwseMonthlyRevenue(normalizedTicker).catch(() => null),
+              fetchTwseDividend(normalizedTicker).catch(() => null),
               fetchTdnetDisclosures(normalizedTicker, 4, { translate: false }).catch(() => []),
             ]);
             const chunks: string[] = [];
             if (cnReports.length > 0) chunks.push(formatEastmoneyReportsForPrompt(cnReports));
+            if (cnAnns.length > 0) chunks.push(formatCnAnnouncementsForPrompt(cnAnns));
             if (twRev) chunks.push(formatTwseMonthlyRevenueForPrompt(twRev));
+            if (twDiv) chunks.push(formatTwseDividendForPrompt(twDiv));
             if (jpDisclosures.length > 0) chunks.push(formatTdnetDisclosuresForPrompt(jpDisclosures));
             return chunks.join("\n\n");
           })(),
