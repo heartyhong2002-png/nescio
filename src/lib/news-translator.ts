@@ -16,11 +16,12 @@ async function loadEnvHelpers() {
  */
 
 const OLLAMA_TIMEOUT_MS = 10_000;
-const TRANSLATE_TIMEOUT_MS = 5_500;
+const TRANSLATE_TIMEOUT_MS = 7_500;
 const DEFAULT_OLLAMA_TRANSLATE_MODEL = "qwen2.5:7b";
 const CACHE_TTL_MS = 6 * 60 * 60_000;
 const MAX_CACHE_ENTRIES = 500;
 const DEFAULT_MAX_TRANSLATE = 20;
+const TRANSLATE_CHUNK_SIZE = 8;
 
 type CacheEntry = { value: string; expiresAt: number };
 const translationCache = new Map<string, CacheEntry>();
@@ -79,9 +80,10 @@ export function parseTranslationBatch(raw: string, expectedCount: number): strin
 }
 
 const SYSTEM_PROMPT =
-  "너는 아시아(일본·중국·대만·홍콩) 및 글로벌 증시 뉴스 전문 번역가다. " +
+  "너는 아시아(일본·중국·대만·홍콩·동남아) 및 글로벌 증시 뉴스 전문 번역가다. " +
   "입력으로 주어지는 외국어 뉴스 제목 배열을 자연스러운 한국어 증시 헤드라인으로 번역하라. " +
   "현지 증시 용어(예: 重訊→공시, 外資提款→외국인 순매도, 下方修正→실적 하향, 破發→공모가 하회, 目標價→목표주가)는 한국 투자자가 바로 이해할 수 있게 의역하라. " +
+  "통화 단위(億円→억 엔, 兆円→조 엔, 元/人民币→위안, TWD/新台幣→대만달러, HKD→홍콩달러)를 '원'으로 임의 변환하지 말고 현지 통화 그대로 표기하라. " +
   '반드시 {"translations": ["번역1", "번역2", ...]} JSON 형식으로만 응답하고, 배열 길이는 입력과 정확히 일치시켜라.';
 
 async function callOllamaTranslate(titles: string[]): Promise<string> {
@@ -138,7 +140,7 @@ async function callGroqTranslate(titles: string[]): Promise<string> {
       body: JSON.stringify({
         model: resolveGroqModel(),
         temperature: 0.1,
-        max_tokens: 1400,
+        max_tokens: 2000,
         reasoning_effort: "low",
         response_format: { type: "json_object" },
         messages: [
@@ -181,7 +183,7 @@ async function callGeminiTranslate(titles: string[]): Promise<string> {
           generationConfig: {
             temperature: 0.1,
             thinkingConfig: { thinkingLevel: "low" },
-            maxOutputTokens: 1400,
+            maxOutputTokens: 2000,
             responseMimeType: "application/json",
           },
         }),
@@ -199,6 +201,54 @@ async function callGeminiTranslate(titles: string[]): Promise<string> {
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function translateChunkWithProviders(
+  chunkTitles: string[],
+  customTranslator?: (titles: string[]) => Promise<string[] | null>,
+): Promise<string[] | null> {
+  if (customTranslator) {
+    try {
+      return await customTranslator(chunkTitles);
+    } catch {
+      return null;
+    }
+  }
+
+  const { serverEnv } = await loadEnvHelpers();
+  const ollamaProvider = {
+    hasKey: !!serverEnv("OLLAMA_BASE_URL"),
+    call: () => callOllamaTranslate(chunkTitles),
+  };
+  const cloudProviders = [
+    { hasKey: !!serverEnv("GROQ_API_KEY"), call: () => callGroqTranslate(chunkTitles) },
+    { hasKey: !!serverEnv("GEMINI_API_KEY"), call: () => callGeminiTranslate(chunkTitles) },
+  ];
+  // 기본값은 번역 품질·속도가 검증된 Groq -> Gemini -> Ollama(로컬 비상 폴백) 순으로 호출한다.
+  // 로컬 Ollama를 최우선으로 쓰고 싶으면 OLLAMA_TRANSLATE_PRIORITY=primary를 설정하면 된다.
+  const preferOllama = serverEnv("OLLAMA_TRANSLATE_PRIORITY")?.toLowerCase() === "primary";
+  const providers = preferOllama ? [ollamaProvider, ...cloudProviders] : [...cloudProviders, ollamaProvider];
+
+  for (const provider of providers) {
+    if (!provider.hasKey) continue;
+    try {
+      const raw = await provider.call();
+      const parsed = parseTranslationBatch(raw, chunkTitles.length);
+      if (parsed) {
+        const validCount = parsed.filter((ko, idx) => isSaneKoreanTranslation(ko, chunkTitles[idx])).length;
+        if (validCount >= 1) {
+          return parsed;
+        }
+        console.warn("[news-translator] 번역 품질 검증 탈락(유효 번역 0건), 다음 제공자로 폴백");
+      }
+    } catch (error) {
+      console.warn(
+        "[news-translator] 배치 번역 실패, 폴백 시도:",
+        error instanceof Error ? error.message : error,
+      );
+    }
+  }
+  return null;
 }
 
 export async function translateOverseasNewsTitles(
@@ -227,60 +277,29 @@ export async function translateOverseasNewsTitles(
   }
 
   if (pendingTitles.length > 0) {
-    let translated: string[] | null = null;
-    if (options?.translator) {
-      try {
-        translated = await options.translator(pendingTitles);
-      } catch {
-        translated = null;
-      }
-    } else {
-      const { serverEnv } = await loadEnvHelpers();
-      const ollamaProvider = {
-        hasKey: !!serverEnv("OLLAMA_BASE_URL"),
-        call: () => callOllamaTranslate(pendingTitles),
-      };
-      const cloudProviders = [
-        { hasKey: !!serverEnv("GROQ_API_KEY"), call: () => callGroqTranslate(pendingTitles) },
-        { hasKey: !!serverEnv("GEMINI_API_KEY"), call: () => callGeminiTranslate(pendingTitles) },
-      ];
-      // 기본값은 번역 품질·속도가 검증된 Groq -> Gemini -> Ollama(로컬 비상 폴백) 순으로 호출한다.
-      // 로컬 Ollama를 최우선으로 쓰고 싶으면 OLLAMA_TRANSLATE_PRIORITY=primary를 설정하면 된다.
-      const preferOllama = serverEnv("OLLAMA_TRANSLATE_PRIORITY")?.toLowerCase() === "primary";
-      const providers = preferOllama ? [ollamaProvider, ...cloudProviders] : [...cloudProviders, ollamaProvider];
-      for (const provider of providers) {
-        if (!provider.hasKey) continue;
-        try {
-          const raw = await provider.call();
-          const parsed = parseTranslationBatch(raw, pendingTitles.length);
-          // 배치 결과 중 절반 이상이 정상 한국어 번역(깨진 기호·엔→원 오역 없음)일 때만 채택
-          if (parsed) {
-            const validCount = parsed.filter((ko, idx) => isSaneKoreanTranslation(ko, pendingTitles[idx])).length;
-            if (validCount >= Math.ceil(pendingTitles.length / 2)) {
-              translated = parsed;
-              break;
-            }
-            console.warn("[news-translator] 번역 품질 검증 탈락(깨진 토큰/통화 오역), 다음 제공자로 폴백");
-          }
-        } catch (error) {
-          console.warn(
-            "[news-translator] 배치 번역 실패, 폴백 시도:",
-            error instanceof Error ? error.message : error,
-          );
-        }
-      }
+    const chunks: string[][] = [];
+    for (let i = 0; i < pendingTitles.length; i += TRANSLATE_CHUNK_SIZE) {
+      chunks.push(pendingTitles.slice(i, i + TRANSLATE_CHUNK_SIZE));
     }
 
-    if (translated && translated.length === pendingTitles.length) {
-      const expiresAt = Date.now() + CACHE_TTL_MS;
-      pendingTitles.forEach((orig, idx) => {
-        const ko = translated![idx];
+    const chunkResults = await Promise.allSettled(
+      chunks.map((chunk) => translateChunkWithProviders(chunk, options?.translator)),
+    );
+
+    const expiresAt = Date.now() + CACHE_TTL_MS;
+    chunkResults.forEach((result, chunkIdx) => {
+      if (result.status !== "fulfilled" || !result.value) return;
+      const chunk = chunks[chunkIdx];
+      const translatedChunk = result.value;
+      if (translatedChunk.length !== chunk.length) return;
+      chunk.forEach((orig, idx) => {
+        const ko = translatedChunk[idx];
         if (ko && (options?.translator ? ko !== orig : isSaneKoreanTranslation(ko, orig))) {
           translationCache.set(orig, { value: ko, expiresAt });
         }
       });
-      pruneCacheIfNeeded();
-    }
+    });
+    pruneCacheIfNeeded();
   }
 
   return items.map((item) => {

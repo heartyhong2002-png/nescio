@@ -109,7 +109,7 @@ export function verifyAndEnrichBriefing(
   const sourceCorpusParts = [
     opts.rawAnalysis,
     opts.price.changeRate !== null ? `${Math.abs(opts.price.changeRate).toFixed(2)}% ${Math.abs(opts.price.changeRate).toFixed(1)}%` : "",
-    ...opts.news.map((item) => `${item.title} ${item.description}`),
+    ...opts.news.map((item) => `${item.translatedTitle ?? ""} ${item.title} ${item.description}`),
   ];
   const sourcePercentSet = new Set(extractPercentageTokens(sourceCorpusParts.join(" ")));
 

@@ -295,7 +295,11 @@ async function getNewsFromYahooFinance(query: string): Promise<NewsItem[]> {
  * - 국내 종목: 네이버·다음·구글뉴스(국내)·한경 RSS·아경 RSS (+ GLOBAL_NAME_MAP 시 구글뉴스 해외)
  * - 해외 종목(.T/.SS/.SZ/.HK/.TW/.TWO): 네이버(한글명)·다음(한글명)·구글뉴스(국내)·구글뉴스(현지어 ja/zh-TW/zh-CN/zh-HK)·구글뉴스(영문)·Yahoo Finance 뉴스 병렬 집계
  */
-export async function getNewsMultiSource(name: string, ticker?: string): Promise<NewsItem[]> {
+export async function getNewsMultiSource(
+  name: string,
+  ticker?: string,
+  options?: { translate?: boolean },
+): Promise<NewsItem[]> {
   const overseas = !!ticker && isOverseasTicker(ticker);
   const normalizedTicker = ticker ? normalizeOverseasTicker(ticker) : undefined;
   const koQuery = overseas ? extractKoreanSearchName(name) : name;
@@ -367,5 +371,8 @@ export async function getNewsMultiSource(name: string, ticker?: string): Promise
     maxItems: MAX_MERGED_NEWS,
   });
   // 해외/현지어 뉴스 제목이 포함되어 있으면 1회 배치 호출로 한국어 번역 제목을 덧붙인다(실패 시 원문 유지).
+  if (options?.translate === false) {
+    return preprocessed;
+  }
   return translateOverseasNewsTitles(preprocessed);
 }

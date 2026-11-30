@@ -6,6 +6,7 @@ import { fetchMajorRatesSummary, fetchInternationalRatesSummary } from "@/lib/ex
 import { verifyAndEnrichBriefing } from "@/lib/briefing-verifier";
 import { formatCurrencyLabel, formatMarketCap, formatPrice } from "@/lib/format";
 import { getNewsMultiSource } from "@/lib/news-sources";
+import { translateOverseasNewsTitles } from "@/lib/news-translator";
 import {
   fetchOverseasPriceSummary,
   inferCurrencyFromTicker,
@@ -439,7 +440,8 @@ function buildRawAnalysisPrompt(
     ? news
         .map((item, index) => {
           const langTag = item.language && item.language !== "ko" ? `[${item.language}] ` : "";
-          return `${index}. ${langTag}${item.title} (${item.pubDate})\n${item.description.slice(0, 180)}`;
+          const headline = item.translatedTitle ? `${item.translatedTitle} (원제: ${item.title})` : item.title;
+          return `${index}. ${langTag}${headline} (${item.pubDate})\n${item.description.slice(0, 180)}`;
         })
         .join("\n")
     : "관련 뉴스 없음";
@@ -605,7 +607,7 @@ function buildRewritePrompt(name: string, ticker: string, rawAnalysis: string, n
 ${rawAnalysis}
 
 [뉴스 목록 (인덱스: 제목 (게재일))]
-${news.length ? news.map((item, index) => `${index}. ${item.title} (${item.pubDate})`).join("\n") : "없음"}`;
+${news.length ? news.map((item, index) => `${index}. ${item.translatedTitle || item.title} (${item.pubDate})`).join("\n") : "없음"}`;
 }
 
 async function rewritePlain(
@@ -804,8 +806,14 @@ async function generateAnalysis(userId: string, name: string, ticker: string, to
     ? { close: null, changeRate: null, marketCap: null, currency: inferCurrencyFromTicker(normalizedTicker) }
     : { close: null, changeRate: null, marketCap: null };
 
-  const [news, price, fxSummary, intlRateSummary, historySummary, multiSignals, overseasPrimarySummary] = await Promise.all([
-    withTimeout(getNewsMultiSource(name, normalizedTicker), OPTIONAL_INPUT_TIMEOUT_MS, "뉴스 수집", [] as NewsItem[]),
+  // 1단계 파이프라인: 원시 데이터(뉴스·시세·환율·금리·이력·시그널) 병렬 수집 (번역 대기 분리로 수집 타임아웃 방지)
+  const [rawNews, price, fxSummary, intlRateSummary, historySummary, multiSignals, overseasPrimarySummary] = await Promise.all([
+    withTimeout(
+      getNewsMultiSource(name, normalizedTicker, { translate: false }),
+      OPTIONAL_INPUT_TIMEOUT_MS,
+      "뉴스 수집",
+      [] as NewsItem[],
+    ),
     withTimeout<Price>(
       overseas ? fetchOverseasPriceSummary(normalizedTicker) : getPriceForTicker(normalizedTicker),
       OPTIONAL_INPUT_TIMEOUT_MS,
@@ -827,6 +835,16 @@ async function generateAnalysis(userId: string, name: string, ticker: string, to
         )
       : Promise.resolve(""),
   ]);
+
+  // 2단계 파이프라인: 해외/현지어 뉴스 제목 전용 배치 번역 (수집과 분리해 8초 예산으로 청크 병렬 번역)
+  const news = rawNews.length
+    ? await withTimeout(
+        translateOverseasNewsTitles(rawNews, { maxItems: 20 }),
+        8_000,
+        "해외 뉴스 번역",
+        rawNews,
+      )
+    : rawNews;
 
   const signalsSummary = multiSignals ? formatSignalsForPrompt(multiSignals) : overseasPrimarySummary;
   const briefingNews = news.slice(0, MAX_ANALYSIS_NEWS);
