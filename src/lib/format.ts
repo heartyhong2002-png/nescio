@@ -16,6 +16,16 @@ export function isOverseasStockTicker(ticker: string): boolean {
   return OVERSEAS_TICKER_SUFFIXES.some((suffix) => upper.endsWith(suffix));
 }
 
+export function inferMarketFromTicker(ticker: string): Market | null {
+  const upper = ticker.trim().toUpperCase();
+  if (upper.endsWith(".T")) return "TSE";
+  if (upper.endsWith(".SS")) return "SSE";
+  if (upper.endsWith(".SZ")) return "SZSE";
+  if (upper.endsWith(".HK")) return "HKEX";
+  if (upper.endsWith(".TW") || upper.endsWith(".TWO")) return "TWSE";
+  return null;
+}
+
 export function getMarketBadgeLabel(market?: Market, ticker?: string): string {
   if (market === "TSE" || ticker?.toUpperCase().endsWith(".T")) return "🇯🇵 도쿄";
   if (market === "SSE" || ticker?.toUpperCase().endsWith(".SS")) return "🇨🇳 상해";

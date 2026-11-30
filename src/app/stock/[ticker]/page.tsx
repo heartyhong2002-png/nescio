@@ -19,6 +19,7 @@ import {
   formatPercent,
   formatPriceWithUnit,
   getMarketBadgeLabel,
+  inferMarketFromTicker,
   isOverseasStockTicker,
 } from "@/lib/format";
 import type { Price, Stock, Valuation, ValuationInterpretation } from "@/lib/types";
@@ -51,6 +52,12 @@ function StockBriefingContent() {
   }, []);
 
   const displayName = summary?.stock.name ?? analysis?.stock.name ?? name ?? ticker;
+  const effectiveStock: Stock = summary?.stock ?? {
+    name: displayName,
+    ticker,
+    market: inferMarketFromTicker(ticker) ?? "KOSPI",
+  };
+  const effectivePrice: Price | null = summary?.price ?? analysis?.price ?? null;
   const causes = analysis?.briefing.causes ?? [];
   const selectedCause = causes.find((cause) => cause.id === selectedCauseId) ?? causes[0] ?? null;
   const inWatchlist = has(ticker);
@@ -75,22 +82,21 @@ function StockBriefingContent() {
         </button>
       </div>
 
-      {summaryLoading && (
-        <div className="stock-loading-layout">
-          <div className="skeleton" style={{ height: 100, borderRadius: 16 }} />
-          <div className="skeleton" style={{ height: 430, borderRadius: 16 }} />
-          <div className="skeleton" style={{ height: 180, borderRadius: 16 }} />
-        </div>
+      {summaryError && !effectivePrice && (
+        <div className="error-box" style={{ marginBottom: 16 }}>{summaryError}</div>
       )}
 
-      {summaryError && (
-        <div className="error-box">{summaryError}</div>
-      )}
-
-      {summary && !summaryLoading && (
+      {(!summaryError || effectivePrice) && (
         <div className="stock-layout">
           <div className="stock-main-column">
-            <StockHeader stock={summary.stock} price={summary.price} oneLiner={analysis?.briefing.oneLiner} range={range} onRangeChange={handleRangeChange} />
+            <StockHeader
+              stock={effectiveStock}
+              price={effectivePrice}
+              priceLoading={summaryLoading && !effectivePrice}
+              oneLiner={analysis?.briefing.oneLiner}
+              range={range}
+              onRangeChange={handleRangeChange}
+            />
 
             <div className="stock-section-heading">
               <span>오늘의 변동 요인</span>
@@ -126,7 +132,7 @@ function StockBriefingContent() {
               </div>
             )}
 
-            <MetricsRow stock={summary.stock} price={summary.price} />
+            <MetricsRow stock={effectiveStock} price={effectivePrice} />
 
             {briefingLoading && (
               <div className="note-box" style={{ marginTop: 8 }}>
@@ -192,17 +198,19 @@ function StockBriefingContent() {
 const StockHeader = memo(function StockHeader({
   stock,
   price,
+  priceLoading = false,
   oneLiner,
   range,
   onRangeChange,
 }: {
   stock: Stock;
-  price: Price;
+  price: Price | null;
+  priceLoading?: boolean;
   oneLiner?: string;
   range: number;
   onRangeChange: (range: string) => void;
 }) {
-  const direction = changeDirection(price.changeRate);
+  const direction = changeDirection(price?.changeRate ?? null);
   return (
     <>
       <section className="stock-price-hero">
@@ -213,12 +221,20 @@ const StockHeader = memo(function StockHeader({
             <span>{getMarketBadgeLabel(stock.market, stock.ticker)}</span>
           </div>
           <div className="stock-price-row">
-            <strong>{formatPriceWithUnit(price.close, price.currency)}</strong>
-            <span className={`price-${direction}`}>
-              {changeArrow(price.changeRate)}
-              {price.changeRate !== null ? ` ${Math.abs(price.changeRate).toFixed(2)}%` : " 데이터 없음"}
-              {changeEmoji(price.changeRate)}
-            </span>
+            {price ? (
+              <>
+                <strong>{formatPriceWithUnit(price.close, price.currency)}</strong>
+                <span className={`price-${direction}`}>
+                  {changeArrow(price.changeRate)}
+                  {price.changeRate !== null ? ` ${Math.abs(price.changeRate).toFixed(2)}%` : " 데이터 없음"}
+                  {changeEmoji(price.changeRate)}
+                </span>
+              </>
+            ) : priceLoading ? (
+              <div className="skeleton" style={{ width: 180, height: 34, borderRadius: 10 }} />
+            ) : (
+              <strong>—</strong>
+            )}
           </div>
         </div>
         <div className="stock-hero-note">실시간 시세와 차트를 먼저 확인한 뒤, 아래에서 움직인 이유를 살펴보세요.</div>
@@ -287,11 +303,11 @@ function useValuation(ticker: string) {
 }
 
 // 지표 숫자가 들어오면 초보자용 한 줄 해설을 한 번 받아온다. 실패해도 조용히 숨긴다.
-function useValuationInterpretation(stock: Stock, price: Price, valuation: Valuation | null) {
+function useValuationInterpretation(stock: Stock, price: Price | null, valuation: Valuation | null) {
   const [interpretation, setInterpretation] = useState<ValuationInterpretation | null>(null);
   const [settled, setSettled] = useState(false);
 
-  const marketCap = valuation?.marketCap ?? price.marketCap;
+  const marketCap = valuation?.marketCap ?? price?.marketCap ?? null;
   const ready =
     valuation !== null &&
     (valuation.per !== null || valuation.pbr !== null || valuation.dividendYield !== null || marketCap !== null);
@@ -310,7 +326,7 @@ function useValuationInterpretation(stock: Stock, price: Price, valuation: Valua
           dividend: valuation?.dividendYield ?? null,
           marketCap,
         },
-        currentPrice: { close: price.close, changeRate: price.changeRate },
+        currentPrice: { close: price?.close ?? null, changeRate: price?.changeRate ?? null },
       }),
     })
       .then(async (response) => {
@@ -333,7 +349,7 @@ function useValuationInterpretation(stock: Stock, price: Price, valuation: Valua
   return { interpretation, loading: ready && !settled };
 }
 
-const MetricsRow = memo(function MetricsRow({ stock, price }: { stock: Stock; price: Price }) {
+const MetricsRow = memo(function MetricsRow({ stock, price }: { stock: Stock; price: Price | null }) {
   const valuation = useValuation(stock.ticker);
   const { interpretation, loading } = useValuationInterpretation(stock, price, valuation);
 
@@ -341,7 +357,7 @@ const MetricsRow = memo(function MetricsRow({ stock, price }: { stock: Stock; pr
     { key: "per" as const, label: "PER", value: formatMultiple(valuation?.per ?? null) },
     { key: "pbr" as const, label: "PBR", value: formatMultiple(valuation?.pbr ?? null) },
     { key: "dividend" as const, label: "배당수익률", value: formatPercent(valuation?.dividendYield ?? null) },
-    { key: "marketCap" as const, label: "시가총액", value: formatMarketCap(valuation?.marketCap ?? price.marketCap, price.currency) },
+    { key: "marketCap" as const, label: "시가총액", value: formatMarketCap(valuation?.marketCap ?? price?.marketCap ?? null, price?.currency) },
   ];
 
   return (

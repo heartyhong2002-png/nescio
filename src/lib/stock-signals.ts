@@ -109,6 +109,7 @@ type CacheEntry = {
 };
 
 const SIGNAL_CACHE = new Map<string, CacheEntry>();
+const SIGNAL_IN_FLIGHT = new Map<string, Promise<StockMultiSignals>>();
 const CACHE_TTL_MS = 3 * 60 * 1000; // 3분 캐시
 
 const NAVER_HEADERS = {
@@ -190,6 +191,24 @@ export async function fetchStockMultiSignals(
   if (cached && cached.expiresAt > Date.now()) {
     return cached.data;
   }
+
+  const inFlight = SIGNAL_IN_FLIGHT.get(ticker);
+  if (inFlight) {
+    return inFlight;
+  }
+
+  const task = collectStockMultiSignals(ticker, currentPriceHint, currentChangeRateHint).finally(() => {
+    SIGNAL_IN_FLIGHT.delete(ticker);
+  });
+  SIGNAL_IN_FLIGHT.set(ticker, task);
+  return task;
+}
+
+async function collectStockMultiSignals(
+  ticker: string,
+  currentPriceHint?: number | null,
+  currentChangeRateHint?: number | null,
+): Promise<StockMultiSignals> {
 
   // 모든 독립 데이터 소스를 병렬로 수집 (하나라도 실패해도 나머지는 100% 정상 동작)
   const [integrationRes, priceListRes, disclosureRes, analystReports, kisRisk, macroList] = await Promise.all([

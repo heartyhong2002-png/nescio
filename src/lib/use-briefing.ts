@@ -97,7 +97,7 @@ function scheduleFreshPoll(ticker: string, name: string, previousGeneratedAt: st
     } catch {
       // 이전 브리핑은 이미 화면에 있으므로 백그라운드 확인 실패는 조용히 무시한다.
     }
-  }, 8_000 + attempt * 4_000);
+  }, 4_000 + attempt * 4_000);
 }
 
 async function revalidateCachedBriefing(ticker: string, name: string) {
