@@ -1,8 +1,18 @@
 export type DomesticMarket = "KOSPI" | "KOSDAQ" | "KONEX" | "ETF" | "ETN" | "WARRANT";
-export type OverseasMarket = "TSE" | "SSE" | "SZSE" | "HKEX" | "TWSE";
+export type OverseasMarket =
+  | "TSE"
+  | "SSE"
+  | "SZSE"
+  | "HKEX"
+  | "TWSE"
+  | "SGX"
+  | "HOSE"
+  | "IDX"
+  | "SET"
+  | "BURSA";
 export type Market = DomesticMarket | OverseasMarket;
 
-export type Currency = "KRW" | "JPY" | "CNY" | "HKD" | "TWD";
+export type Currency = "KRW" | "JPY" | "CNY" | "HKD" | "TWD" | "SGD" | "VND" | "IDR" | "THB" | "MYR";
 
 export type Stock = {
   name: string;
@@ -192,10 +202,27 @@ export type IpoMonthlyAnalysis = {
 
 export type CauseImpact = "high" | "medium" | "low";
 
+export type EvidenceType =
+  | "disclosure"
+  | "multi_news"
+  | "single_news"
+  | "flow_technical"
+  | "uncertain";
+
+export type AnalysisProvenance = {
+  priceSource: "KRX·KIS" | "Yahoo Finance";
+  newsCount: number;
+  hasPrimaryDisclosures: boolean;
+  hasMultiSignals: boolean;
+  fallbackUsed?: boolean;
+  verifiedAt: string;
+};
+
 export type Cause = {
   id: string;
   title: string;
   impact: CauseImpact;
+  evidenceType?: EvidenceType;
   summary: string;
   conclusion: string;
   timeline: { title: string; desc: string }[];
@@ -211,6 +238,7 @@ export type Briefing = {
   oneLiner: string;
   causes: Cause[];
   aiComment: string;
+  provenance?: AnalysisProvenance;
 };
 
 export type Valuation = {

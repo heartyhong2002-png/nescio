@@ -6,12 +6,12 @@ import { useEffect, useState } from "react";
 import AppShell from "@/components/AppShell";
 import DashboardIntradayChart from "@/components/DashboardIntradayChart";
 import { LiveSparkline } from "@/components/LiveSparkline";
-import { changeArrow, changeEmoji, changeDirection, formatPrice } from "@/lib/format";
+import { changeArrow, changeEmoji, changeDirection, formatCurrencyLabel, formatPrice, formatPriceWithUnit } from "@/lib/format";
 import { useOnboarded, useWatchlist } from "@/lib/storage";
-import { MarketIndex, Stock } from "@/lib/types";
+import { Currency, MarketIndex, Stock } from "@/lib/types";
 import { useLiveWatchlistPrices } from "@/lib/use-live-prices";
 
-type SummaryItem = Stock & { close: number | null; changeRate: number | null; newsCount: number | null };
+type SummaryItem = Stock & { close: number | null; changeRate: number | null; newsCount: number | null; currency?: Currency };
 
 // LiveSparkline은 (현재가, 기준값) 쌍을 받는데 우리가 들고 있는 건 (현재가, 등락률%)이라
 // 기준값을 역산해서 넘긴다 — 등락률은 항상 전일 종가 대비라는 이 앱의 기존 규약과 맞춘다.
@@ -224,7 +224,14 @@ export default function HomePage() {
                   </div>
                   <div className="dashboard-mover-price">
                     <span>현재가</span>
-                    <strong>{formatPrice(livePrices[mover.ticker]?.price ?? mover.close)}<small>원</small></strong>
+                    <strong>
+                      {formatPrice(livePrices[mover.ticker]?.price ?? mover.close, mover.currency)}
+                      <small>
+                        {mover.currency && mover.currency !== "KRW" && mover.currency !== "JPY" && mover.currency !== "CNY"
+                          ? ` ${formatCurrencyLabel(mover.currency)}`
+                          : formatCurrencyLabel(mover.currency)}
+                      </small>
+                    </strong>
                     <em className={`price-${changeDirection(livePrices[mover.ticker]?.changeRate ?? mover.changeRate)}`}>
                       {changeArrow(livePrices[mover.ticker]?.changeRate ?? mover.changeRate)}{" "}
                       {Math.abs(livePrices[mover.ticker]?.changeRate ?? mover.changeRate ?? 0).toFixed(2)}%
@@ -280,7 +287,9 @@ export default function HomePage() {
                             />
                           )}
                           <div style={{ textAlign: "right" }}>
-                            <div style={{ fontSize: 14, fontWeight: 600 }}>{formatPrice(stock.close)}</div>
+                            <div style={{ fontSize: 14, fontWeight: 600 }}>
+                              {formatPriceWithUnit(stock.close, stock.currency)}
+                            </div>
                             <div className={`price-${direction}`} style={{ fontSize: 12, marginTop: 3 }}>
                               {changeArrow(stock.changeRate)}{" "}
                               {stock.changeRate !== null ? `${Math.abs(stock.changeRate).toFixed(2)}%` : "—"}

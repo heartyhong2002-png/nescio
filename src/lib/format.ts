@@ -6,9 +6,26 @@ const CURRENCY_LABELS: Record<Currency, string> = {
   CNY: "위안",
   HKD: "HKD",
   TWD: "TWD",
+  SGD: "SGD",
+  VND: "VND",
+  IDR: "IDR",
+  THB: "THB",
+  MYR: "MYR",
 };
 
-const OVERSEAS_TICKER_SUFFIXES = [".TWO", ".TW", ".SS", ".SZ", ".HK", ".T"] as const;
+const OVERSEAS_TICKER_SUFFIXES = [
+  ".TWO",
+  ".TW",
+  ".SS",
+  ".SZ",
+  ".HK",
+  ".T",
+  ".SI",
+  ".VN",
+  ".JK",
+  ".BK",
+  ".KL",
+] as const;
 
 export function isOverseasStockTicker(ticker: string): boolean {
   const upper = ticker.trim().toUpperCase();
@@ -23,10 +40,15 @@ export function inferMarketFromTicker(ticker: string): Market | null {
   if (upper.endsWith(".SZ")) return "SZSE";
   if (upper.endsWith(".HK")) return "HKEX";
   if (upper.endsWith(".TW") || upper.endsWith(".TWO")) return "TWSE";
+  if (upper.endsWith(".SI")) return "SGX";
+  if (upper.endsWith(".VN")) return "HOSE";
+  if (upper.endsWith(".JK")) return "IDX";
+  if (upper.endsWith(".BK")) return "SET";
+  if (upper.endsWith(".KL")) return "BURSA";
   return null;
 }
 
-export type CountryCode = "ALL" | "KR" | "JP" | "CN" | "HK" | "TW";
+export type CountryCode = "ALL" | "KR" | "JP" | "CN" | "HK" | "TW" | "SG" | "VN" | "ID" | "TH" | "MY";
 
 export const COUNTRY_FILTERS: ReadonlyArray<{ code: CountryCode; label: string }> = [
   { code: "ALL", label: "전체" },
@@ -35,6 +57,11 @@ export const COUNTRY_FILTERS: ReadonlyArray<{ code: CountryCode; label: string }
   { code: "CN", label: "🇨🇳 중국" },
   { code: "HK", label: "🇭🇰 홍콩" },
   { code: "TW", label: "🇹🇼 대만" },
+  { code: "SG", label: "🇸🇬 싱가포르" },
+  { code: "VN", label: "🇻🇳 베트남" },
+  { code: "ID", label: "🇮🇩 인도네시아" },
+  { code: "TH", label: "🇹🇭 태국" },
+  { code: "MY", label: "🇲🇾 말레이시아" },
 ];
 
 export function getStockCountry(market?: Market, ticker?: string): Exclude<CountryCode, "ALL"> {
@@ -43,15 +70,26 @@ export function getStockCountry(market?: Market, ticker?: string): Exclude<Count
   if (market === "SSE" || market === "SZSE" || upper.endsWith(".SS") || upper.endsWith(".SZ")) return "CN";
   if (market === "HKEX" || upper.endsWith(".HK")) return "HK";
   if (market === "TWSE" || upper.endsWith(".TW") || upper.endsWith(".TWO")) return "TW";
+  if (market === "SGX" || upper.endsWith(".SI")) return "SG";
+  if (market === "HOSE" || upper.endsWith(".VN")) return "VN";
+  if (market === "IDX" || upper.endsWith(".JK")) return "ID";
+  if (market === "SET" || upper.endsWith(".BK")) return "TH";
+  if (market === "BURSA" || upper.endsWith(".KL")) return "MY";
   return "KR";
 }
 
 export function getMarketBadgeLabel(market?: Market, ticker?: string): string {
-  if (market === "TSE" || ticker?.toUpperCase().endsWith(".T")) return "🇯🇵 도쿄";
-  if (market === "SSE" || ticker?.toUpperCase().endsWith(".SS")) return "🇨🇳 상해";
-  if (market === "SZSE" || ticker?.toUpperCase().endsWith(".SZ")) return "🇨🇳 심천";
-  if (market === "HKEX" || ticker?.toUpperCase().endsWith(".HK")) return "🇭🇰 홍콩";
-  if (market === "TWSE" || ticker?.toUpperCase().endsWith(".TW") || ticker?.toUpperCase().endsWith(".TWO")) return "🇹🇼 대만";
+  const upper = ticker?.toUpperCase() ?? "";
+  if (market === "TSE" || upper.endsWith(".T")) return "🇯🇵 도쿄";
+  if (market === "SSE" || upper.endsWith(".SS")) return "🇨🇳 상해";
+  if (market === "SZSE" || upper.endsWith(".SZ")) return "🇨🇳 심천";
+  if (market === "HKEX" || upper.endsWith(".HK")) return "🇭🇰 홍콩";
+  if (market === "TWSE" || upper.endsWith(".TW") || upper.endsWith(".TWO")) return "🇹🇼 대만";
+  if (market === "SGX" || upper.endsWith(".SI")) return "🇸🇬 싱가포르";
+  if (market === "HOSE" || upper.endsWith(".VN")) return "🇻🇳 베트남";
+  if (market === "IDX" || upper.endsWith(".JK")) return "🇮🇩 인도네시아";
+  if (market === "SET" || upper.endsWith(".BK")) return "🇹🇭 태국";
+  if (market === "BURSA" || upper.endsWith(".KL")) return "🇲🇾 말레이시아";
   return "국내 주식";
 }
 
@@ -63,8 +101,8 @@ export function formatPriceWithUnit(value: number | null, currency?: Currency): 
   if (value === null || Number.isNaN(value)) return "—";
   const formatted = formatPrice(value, currency);
   const unit = formatCurrencyLabel(currency);
-  const spacer = currency === "HKD" || currency === "TWD" ? " " : "";
-  return `${formatted}${spacer}${unit}`;
+  const needsSpace = Boolean(currency && currency !== "KRW" && currency !== "JPY" && currency !== "CNY");
+  return `${formatted}${needsSpace ? " " : ""}${unit}`;
 }
 
 export function formatPrice(value: number | null, currency?: Currency) {

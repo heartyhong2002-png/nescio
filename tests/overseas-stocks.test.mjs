@@ -20,6 +20,11 @@ test("isOverseasTicker recognizes Japan, China, Hong Kong, and Taiwan suffixes c
   assert.equal(isOverseasTicker("0700.HK"), true);
   assert.equal(isOverseasTicker("2330.TW"), true);
   assert.equal(isOverseasTicker("6488.two"), true);
+  assert.equal(isOverseasTicker("D05.SI"), true);
+  assert.equal(isOverseasTicker("VIC.vn"), true);
+  assert.equal(isOverseasTicker("BBCA.JK"), true);
+  assert.equal(isOverseasTicker("PTT.BK"), true);
+  assert.equal(isOverseasTicker("1155.KL"), true);
 
   // 국내 KRX 티커 및 미지원 티커는 false
   assert.equal(isOverseasTicker("005930"), false);
@@ -45,6 +50,17 @@ test("inferMarketFromTicker and inferCurrencyFromTicker map exchanges and curren
   assert.equal(inferMarketFromTicker("6488.TWO"), "TWSE");
   assert.equal(inferCurrencyFromTicker("2330.TW"), "TWD");
 
+  assert.equal(inferMarketFromTicker("D05.SI"), "SGX");
+  assert.equal(inferCurrencyFromTicker("D05.SI"), "SGD");
+  assert.equal(inferMarketFromTicker("VIC.VN"), "HOSE");
+  assert.equal(inferCurrencyFromTicker("VIC.VN"), "VND");
+  assert.equal(inferMarketFromTicker("BBCA.JK"), "IDX");
+  assert.equal(inferCurrencyFromTicker("BBCA.JK"), "IDR");
+  assert.equal(inferMarketFromTicker("PTT.BK"), "SET");
+  assert.equal(inferCurrencyFromTicker("PTT.BK"), "THB");
+  assert.equal(inferMarketFromTicker("1155.KL"), "BURSA");
+  assert.equal(inferCurrencyFromTicker("1155.KL"), "MYR");
+
   assert.equal(inferMarketFromTicker("005930"), null);
   assert.equal(inferCurrencyFromTicker("005930"), "KRW");
   assert.equal(normalizeOverseasTicker(" 0700.hk "), "0700.HK");
@@ -53,7 +69,7 @@ test("inferMarketFromTicker and inferCurrencyFromTicker map exchanges and curren
 test("ASIA_FEATURED_STOCKS covers all 5 Asian markets with valid overseas tickers", () => {
   assert.ok(ASIA_FEATURED_STOCKS.length >= 25);
   const markets = new Set(ASIA_FEATURED_STOCKS.map((s) => s.market));
-  for (const market of ["TSE", "SSE", "SZSE", "HKEX", "TWSE"]) {
+  for (const market of ["TSE", "SSE", "SZSE", "HKEX", "TWSE", "SGX", "HOSE", "IDX", "SET", "BURSA"]) {
     assert.ok(markets.has(market), `missing market ${market}`);
   }
   for (const stock of ASIA_FEATURED_STOCKS) {

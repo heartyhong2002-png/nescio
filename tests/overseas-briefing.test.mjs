@@ -26,6 +26,11 @@ test("client-safe overseas ticker helpers identify Asian markets and format curr
   assert.equal(getMarketBadgeLabel("SZSE", "300750.SZ"), "🇨🇳 심천");
   assert.equal(getMarketBadgeLabel("HKEX", "0700.HK"), "🇭🇰 홍콩");
   assert.equal(getMarketBadgeLabel("TWSE", "2330.TW"), "🇹🇼 대만");
+  assert.equal(getMarketBadgeLabel("SGX", "D05.SI"), "🇸🇬 싱가포르");
+  assert.equal(getMarketBadgeLabel("HOSE", "VIC.VN"), "🇻🇳 베트남");
+  assert.equal(getMarketBadgeLabel("IDX", "BBCA.JK"), "🇮🇩 인도네시아");
+  assert.equal(getMarketBadgeLabel("SET", "PTT.BK"), "🇹🇭 태국");
+  assert.equal(getMarketBadgeLabel("BURSA", "1155.KL"), "🇲🇾 말레이시아");
   assert.equal(getMarketBadgeLabel("KOSPI", "005930"), "국내 주식");
 
   assert.equal(formatPriceWithUnit(70000, "KRW"), "70,000원");
@@ -33,6 +38,11 @@ test("client-safe overseas ticker helpers identify Asian markets and format curr
   assert.equal(formatPriceWithUnit(1472.36, "CNY"), "1,472.36위안");
   assert.equal(formatPriceWithUnit(352, "HKD"), "352 HKD");
   assert.equal(formatPriceWithUnit(2180, "TWD"), "2,180 TWD");
+  assert.equal(formatPriceWithUnit(66.44, "SGD"), "66.44 SGD");
+  assert.equal(formatPriceWithUnit(228700, "VND"), "228,700 VND");
+  assert.equal(formatPriceWithUnit(5950, "IDR"), "5,950 IDR");
+  assert.equal(formatPriceWithUnit(38.2, "THB"), "38.2 THB");
+  assert.equal(formatPriceWithUnit(10.36, "MYR"), "10.36 MYR");
   assert.equal(formatPriceWithUnit(null, "JPY"), "—");
 });
 
@@ -91,6 +101,26 @@ test("extractLocalNewsConfig resolves country-specific Google News RSS locales a
     ceid: "HK:zh-Hant",
     language: "zh-TW",
     label: "구글뉴스(홍콩어)",
+  });
+
+  const vn = extractLocalNewsConfig("빈그룹 (Vingroup)", "VIC.VN");
+  assert.deepEqual(vn, {
+    query: "Vingroup OR VIC",
+    hl: "vi",
+    gl: "VN",
+    ceid: "VN:vi",
+    language: "vi",
+    label: "구글뉴스(베트남어)",
+  });
+
+  const sg = extractLocalNewsConfig("DBS그룹 (DBS Bank)", "D05.SI");
+  assert.deepEqual(sg, {
+    query: "DBS Group OR D05",
+    hl: "en-SG",
+    gl: "SG",
+    ceid: "SG:en",
+    language: "en",
+    label: "구글뉴스(싱가포르)",
   });
 
   // Unmapped overseas ticker falls back to shortName + numeric code

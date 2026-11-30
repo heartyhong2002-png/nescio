@@ -56,6 +56,37 @@ export const GLOBAL_NAME_MAP: Record<string, string> = {
   "2308.TW": "Delta Electronics",
   "2382.TW": "Quanta Computer",
   "2303.TW": "UMC United Microelectronics",
+
+  // 싱가포르 (SGX)
+  "D05.SI": "DBS Group Bank",
+  "O39.SI": "OCBC Bank Singapore",
+  "U11.SI": "UOB United Overseas Bank",
+  "Z74.SI": "Singtel Singapore Telecommunications",
+  "C6L.SI": "Singapore Airlines",
+
+  // 베트남 (HOSE)
+  "VIC.VN": "Vingroup Vietnam",
+  "FPT.VN": "FPT Corporation Vietnam",
+  "VCB.VN": "Vietcombank Vietnam",
+  "HPG.VN": "Hoa Phat Group",
+  "VNM.VN": "Vinamilk Vietnam",
+
+  // 인도네시아 (IDX)
+  "BBCA.JK": "Bank Central Asia BCA",
+  "BBRI.JK": "Bank Rakyat Indonesia BRI",
+  "BMRI.JK": "Bank Mandiri Indonesia",
+  "TLKM.JK": "Telkom Indonesia",
+
+  // 태국 (SET)
+  "PTT.BK": "PTT Thailand",
+  "CPALL.BK": "CP ALL Thailand",
+  "AOT.BK": "Airports of Thailand AOT",
+  "ADVANC.BK": "Advanced Info Service AIS",
+
+  // 말레이시아 (BURSA)
+  "1155.KL": "Maybank Malayan Banking",
+  "1295.KL": "Public Bank Malaysia",
+  "5347.KL": "Tenaga Nasional Malaysia",
 };
 
 function hasHangul(value: string): boolean {
@@ -137,9 +168,40 @@ export const LOCAL_NAME_MAP: Record<string, string> = {
   "2308.TW": "台達電",
   "2382.TW": "廣達",
   "2303.TW": "聯電",
+
+  // 싱가포르 (SGX — 영어)
+  "D05.SI": "DBS Group",
+  "O39.SI": "OCBC",
+  "U11.SI": "UOB",
+  "Z74.SI": "Singtel",
+  "C6L.SI": "Singapore Airlines",
+
+  // 베트남 (HOSE — 베트남어)
+  "VIC.VN": "Vingroup",
+  "FPT.VN": "FPT",
+  "VCB.VN": "Vietcombank",
+  "HPG.VN": "Hòa Phát",
+  "VNM.VN": "Vinamilk",
+
+  // 인도네시아 (IDX — 인도네시아어)
+  "BBCA.JK": "Bank Central Asia",
+  "BBRI.JK": "Bank Rakyat Indonesia",
+  "BMRI.JK": "Bank Mandiri",
+  "TLKM.JK": "Telkom Indonesia",
+
+  // 태국 (SET — 태국어/영문)
+  "PTT.BK": "ปตท",
+  "CPALL.BK": "ซีพี ออลล์",
+  "AOT.BK": "ท่าอากาศยานไทย",
+  "ADVANC.BK": "แอดวานซ์ อินโฟร์",
+
+  // 말레이시아 (BURSA — 영어)
+  "1155.KL": "Maybank",
+  "1295.KL": "Public Bank",
+  "5347.KL": "Tenaga Nasional",
 };
 
-export type NewsLanguage = "ko" | "en" | "ja" | "zh-CN" | "zh-TW";
+export type NewsLanguage = "ko" | "en" | "ja" | "zh-CN" | "zh-TW" | "vi" | "id" | "th";
 
 export type LocalNewsLocaleConfig = {
   query: string;
@@ -151,7 +213,7 @@ export type LocalNewsLocaleConfig = {
 };
 
 /**
- * 해외 티커(.T/.SS/.SZ/.HK/.TW/.TWO)에 대응하는 현지 언어 Google News RSS 로케일과 검색 쿼리를 반환한다.
+ * 해외 티커(.T/.SS/.SZ/.HK/.TW/.TWO/.SI/.VN/.JK/.BK/.KL)에 대응하는 현지 언어 Google News RSS 로케일과 검색 쿼리를 반환한다.
  * - 매핑된 대표주: "{현지명} OR {코드}" (예: "トヨタ OR 7203", "台積電 OR 2330")
  * - 미등록 해외 종목: "{영문명/shortName} OR {코드}" 또는 "{코드}"
  */
@@ -177,6 +239,16 @@ export function extractLocalNewsConfig(
     locale = { hl: "zh-CN", gl: "CN", ceid: "CN:zh-Hans", language: "zh-CN", label: "구글뉴스(중국어)" };
   } else if (suffix === ".HK") {
     locale = { hl: "zh-HK", gl: "HK", ceid: "HK:zh-Hant", language: "zh-TW", label: "구글뉴스(홍콩어)" };
+  } else if (suffix === ".SI") {
+    locale = { hl: "en-SG", gl: "SG", ceid: "SG:en", language: "en", label: "구글뉴스(싱가포르)" };
+  } else if (suffix === ".VN") {
+    locale = { hl: "vi", gl: "VN", ceid: "VN:vi", language: "vi", label: "구글뉴스(베트남어)" };
+  } else if (suffix === ".JK") {
+    locale = { hl: "id", gl: "ID", ceid: "ID:id", language: "id", label: "구글뉴스(인도네시아어)" };
+  } else if (suffix === ".BK") {
+    locale = { hl: "th", gl: "TH", ceid: "TH:th", language: "th", label: "구글뉴스(태국어)" };
+  } else if (suffix === ".KL") {
+    locale = { hl: "en-MY", gl: "MY", ceid: "MY:en", language: "en", label: "구글뉴스(말레이시아)" };
   }
   if (!locale) return null;
 

@@ -92,6 +92,11 @@ const OVERSEAS_SUFFIX_RULES: Array<{
   { suffix: ".SZ", market: "SZSE", currency: "CNY", timeZone: "Asia/Shanghai" },
   { suffix: ".HK", market: "HKEX", currency: "HKD", timeZone: "Asia/Hong_Kong" },
   { suffix: ".T", market: "TSE", currency: "JPY", timeZone: "Asia/Tokyo" },
+  { suffix: ".SI", market: "SGX", currency: "SGD", timeZone: "Asia/Singapore" },
+  { suffix: ".VN", market: "HOSE", currency: "VND", timeZone: "Asia/Ho_Chi_Minh" },
+  { suffix: ".JK", market: "IDX", currency: "IDR", timeZone: "Asia/Jakarta" },
+  { suffix: ".BK", market: "SET", currency: "THB", timeZone: "Asia/Bangkok" },
+  { suffix: ".KL", market: "BURSA", currency: "MYR", timeZone: "Asia/Kuala_Lumpur" },
 ];
 
 export function normalizeOverseasTicker(ticker: string): string {
@@ -122,9 +127,22 @@ function inferTimezoneFromTicker(ticker: string): string {
   return matched ? matched.timeZone : "Asia/Seoul";
 }
 
+const SUPPORTED_CURRENCIES = new Set<Currency>([
+  "KRW",
+  "JPY",
+  "CNY",
+  "HKD",
+  "TWD",
+  "SGD",
+  "VND",
+  "IDR",
+  "THB",
+  "MYR",
+]);
+
 function toSupportedCurrency(raw: string | undefined, fallbackTicker: string): Currency {
-  const upper = raw?.toUpperCase();
-  if (upper === "KRW" || upper === "JPY" || upper === "CNY" || upper === "HKD" || upper === "TWD") {
+  const upper = raw?.toUpperCase() as Currency | undefined;
+  if (upper && SUPPORTED_CURRENCIES.has(upper)) {
     return upper;
   }
   return inferCurrencyFromTicker(fallbackTicker);
@@ -179,6 +197,37 @@ export const ASIA_FEATURED_STOCKS: Stock[] = [
   { ticker: "2308.TW", name: "델타전자 (Delta Electronics)", market: "TWSE" },
   { ticker: "2382.TW", name: "콴타컴퓨터 (Quanta)", market: "TWSE" },
   { ticker: "2303.TW", name: "UMC (연화전자)", market: "TWSE" },
+
+  // 싱가포르 (SGX)
+  { ticker: "D05.SI", name: "DBS그룹 (DBS Bank)", market: "SGX" },
+  { ticker: "O39.SI", name: "OCBC은행 (OCBC)", market: "SGX" },
+  { ticker: "U11.SI", name: "UOB은행 (UOB)", market: "SGX" },
+  { ticker: "Z74.SI", name: "싱텔 (Singtel)", market: "SGX" },
+  { ticker: "C6L.SI", name: "싱가포르항공 (SIA)", market: "SGX" },
+
+  // 베트남 (HOSE)
+  { ticker: "VIC.VN", name: "빈그룹 (Vingroup)", market: "HOSE" },
+  { ticker: "FPT.VN", name: "FPT코퍼레이션 (FPT)", market: "HOSE" },
+  { ticker: "VCB.VN", name: "비엣콤은행 (Vietcombank)", market: "HOSE" },
+  { ticker: "HPG.VN", name: "호아팟그룹 (Hoa Phat)", market: "HOSE" },
+  { ticker: "VNM.VN", name: "비나밀크 (Vinamilk)", market: "HOSE" },
+
+  // 인도네시아 (IDX)
+  { ticker: "BBCA.JK", name: "센트럴아시아은행 (BCA)", market: "IDX" },
+  { ticker: "BBRI.JK", name: "라키앗은행 (BRI)", market: "IDX" },
+  { ticker: "BMRI.JK", name: "만디리은행 (Bank Mandiri)", market: "IDX" },
+  { ticker: "TLKM.JK", name: "텔콤 인도네시아 (Telkom)", market: "IDX" },
+
+  // 태국 (SET)
+  { ticker: "PTT.BK", name: "PTT (태국석유공사)", market: "SET" },
+  { ticker: "CPALL.BK", name: "CP올 (CP ALL)", market: "SET" },
+  { ticker: "AOT.BK", name: "태국공항공사 (AOT)", market: "SET" },
+  { ticker: "ADVANC.BK", name: "어드밴스드인포 (AIS)", market: "SET" },
+
+  // 말레이시아 (BURSA)
+  { ticker: "1155.KL", name: "메이뱅크 (Maybank)", market: "BURSA" },
+  { ticker: "1295.KL", name: "퍼블릭뱅크 (Public Bank)", market: "BURSA" },
+  { ticker: "5347.KL", name: "테나가나시오날 (Tenaga)", market: "BURSA" },
 ];
 
 const FEATURED_BY_TICKER = new Map<string, Stock>(
