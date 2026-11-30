@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import AppShell from "@/components/AppShell";
-import { getMarketBadgeLabel } from "@/lib/format";
+import { COUNTRY_FILTERS, getMarketBadgeLabel, getStockCountry, type CountryCode } from "@/lib/format";
 import { recommendStocksForSectors, SECTORS, SECTOR_STOCKS } from "@/lib/sectors";
 import { useAuth, useOnboardingProfile, useRecentSearches, useWatchlist } from "@/lib/storage";
 import { Stock } from "@/lib/types";
@@ -20,6 +20,7 @@ function WatchlistAddContent() {
   const { recentSearches, push, remove } = useRecentSearches();
 
   const [tab, setTab] = useState<"recommend" | "sector">("recommend");
+  const [watchlistCountry, setWatchlistCountry] = useState<CountryCode>("ALL");
   const [query, setQuery] = useState("");
   const [newListings, setNewListings] = useState<Stock[]>([]);
   const [allStocks, setAllStocks] = useState<Stock[]>(() => {
@@ -137,6 +138,31 @@ function WatchlistAddContent() {
       addMany(stocks);
     }
   }
+
+  const watchlistCountryTabs = useMemo(() => {
+    const counts = new Map<Exclude<CountryCode, "ALL">, number>();
+    for (const item of watchlist) {
+      const code = getStockCountry(item.market, item.ticker);
+      counts.set(code, (counts.get(code) ?? 0) + 1);
+    }
+    return COUNTRY_FILTERS.filter((f) => f.code === "ALL" || counts.has(f.code)).map((f) => ({
+      ...f,
+      count: f.code === "ALL" ? watchlist.length : counts.get(f.code) ?? 0,
+    }));
+  }, [watchlist]);
+
+  const activeWatchlistCountry: CountryCode =
+    watchlistCountry === "ALL" || watchlistCountryTabs.some((t) => t.code === watchlistCountry)
+      ? watchlistCountry
+      : "ALL";
+
+  const filteredWatchlist = useMemo(
+    () =>
+      activeWatchlistCountry === "ALL"
+        ? watchlist
+        : watchlist.filter((item) => getStockCountry(item.market, item.ticker) === activeWatchlistCountry),
+    [watchlist, activeWatchlistCountry],
+  );
 
   const searching = query.trim().length > 0;
 
@@ -317,11 +343,31 @@ function WatchlistAddContent() {
         <>
           {!fromOnboarding && watchlist.length > 0 && (
             <div style={{ marginBottom: 24 }}>
-              <div className="eyebrow" style={{ marginBottom: 10 }}>
-                내 관심종목 ({watchlist.length})
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 10 }}>
+                <div className="eyebrow">
+                  내 관심종목 ({filteredWatchlist.length})
+                </div>
+                <div className="country-filter-row" role="tablist" aria-label="내 관심종목 국가별 보기">
+                  {watchlistCountryTabs.map((tabItem) => {
+                    const active = activeWatchlistCountry === tabItem.code;
+                    return (
+                      <button
+                        key={tabItem.code}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        className={`country-filter-pill${active ? " active" : ""}`}
+                        onClick={() => setWatchlistCountry(tabItem.code)}
+                      >
+                        <span>{tabItem.label}</span>
+                        <small>{tabItem.count}</small>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
               <div className="list-panel">
-                {watchlist.map((stock) => (
+                {filteredWatchlist.map((stock) => (
                   <StockRow
                     key={stock.ticker}
                     stock={stock}

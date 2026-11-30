@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { memo, Suspense, useCallback, useEffect, useState } from "react";
+import { memo, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import AppShell from "@/components/AppShell";
 import BriefingErrorState from "@/components/BriefingErrorState";
 import { CauseCardButton } from "@/components/CauseCard";
@@ -11,6 +11,7 @@ import PriceChart from "@/components/PriceChart";
 import { StockConsensusCard } from "@/components/StockConsensusCard";
 import { StockMultiSignalCard } from "@/components/StockMultiSignalCard";
 import {
+  COUNTRY_FILTERS,
   changeArrow,
   changeEmoji,
   changeDirection,
@@ -19,8 +20,10 @@ import {
   formatPercent,
   formatPriceWithUnit,
   getMarketBadgeLabel,
+  getStockCountry,
   inferMarketFromTicker,
   isOverseasStockTicker,
+  type CountryCode,
 } from "@/lib/format";
 import type { Price, Stock, Valuation, ValuationInterpretation } from "@/lib/types";
 import { saveLastViewedStock } from "@/lib/last-stock";
@@ -43,8 +46,9 @@ function StockBriefingContent() {
     ticker,
     name,
   );
-  const { has, toggle, loading: watchlistLoading } = useWatchlist();
+  const { watchlist, has, toggle, loading: watchlistLoading } = useWatchlist();
   const [selectedCauseId, setSelectedCauseId] = useState<string | null>(null);
+  const [watchlistCountry, setWatchlistCountry] = useState<CountryCode>("ALL");
   const [range, setRange] = useState(0);
   const handleRangeChange = useCallback((newRange: string) => {
     const index = RANGES.indexOf(newRange);
@@ -62,6 +66,29 @@ function StockBriefingContent() {
   const selectedCause = causes.find((cause) => cause.id === selectedCauseId) ?? causes[0] ?? null;
   const inWatchlist = has(ticker);
   const overseas = isOverseasStockTicker(ticker);
+
+  const countryTabs = useMemo(() => {
+    const counts = new Map<Exclude<CountryCode, "ALL">, number>();
+    for (const item of watchlist) {
+      const code = getStockCountry(item.market, item.ticker);
+      counts.set(code, (counts.get(code) ?? 0) + 1);
+    }
+    return COUNTRY_FILTERS.filter((f) => f.code === "ALL" || counts.has(f.code)).map((f) => ({
+      ...f,
+      count: f.code === "ALL" ? watchlist.length : counts.get(f.code) ?? 0,
+    }));
+  }, [watchlist]);
+
+  const activeWatchlistCountry: CountryCode =
+    watchlistCountry === "ALL" || countryTabs.some((t) => t.code === watchlistCountry) ? watchlistCountry : "ALL";
+
+  const filteredWatchlist = useMemo(
+    () =>
+      activeWatchlistCountry === "ALL"
+        ? watchlist
+        : watchlist.filter((item) => getStockCountry(item.market, item.ticker) === activeWatchlistCountry),
+    [watchlist, activeWatchlistCountry],
+  );
 
   useEffect(() => {
     if (!ticker) return;
@@ -81,6 +108,45 @@ function StockBriefingContent() {
           {watchlistLoading ? "관심종목 확인 중…" : inWatchlist ? "★ 관심종목에 담김" : "☆ 관심종목 담기"}
         </button>
       </div>
+
+      {watchlist.length > 0 && (
+        <section className="stock-watchlist-bar" aria-label="국가별 관심종목 빠른 전환">
+          <div className="country-filter-row" role="tablist" aria-label="관심종목 국가 필터">
+            {countryTabs.map((tabItem) => {
+              const active = activeWatchlistCountry === tabItem.code;
+              return (
+                <button
+                  key={tabItem.code}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  className={`country-filter-pill${active ? " active" : ""}`}
+                  onClick={() => setWatchlistCountry(tabItem.code)}
+                >
+                  <span>{tabItem.label}</span>
+                  <small>{tabItem.count}</small>
+                </button>
+              );
+            })}
+          </div>
+          <div className="stock-watchlist-chips">
+            {filteredWatchlist.map((item) => {
+              const isCurrent = item.ticker.toUpperCase() === ticker.toUpperCase();
+              return (
+                <Link
+                  key={item.ticker}
+                  href={`/stock/${encodeURIComponent(item.ticker)}?name=${encodeURIComponent(item.name)}`}
+                  className={`stock-watchlist-chip${isCurrent ? " active" : ""}`}
+                  aria-current={isCurrent ? "page" : undefined}
+                >
+                  <span>{item.name}</span>
+                  <small>{item.ticker}</small>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {summaryError && !effectivePrice && (
         <div className="error-box" style={{ marginBottom: 16 }}>{summaryError}</div>

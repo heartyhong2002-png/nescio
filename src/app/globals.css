@@ -204,8 +204,19 @@ a:hover {
 
 /* Stock detail: objective price information leads; analysis follows it. */
 .stock-intelligence { padding-bottom: 8px; }
-.stock-back-row { padding-top: 0; border-bottom: 1px solid var(--line); margin-bottom: 22px; }
+.stock-back-row { padding-top: 0; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
 .stock-back-row button { color: #ffc1e0; font-size: 13px; }
+.stock-watchlist-bar { display: grid; gap: 10px; margin-bottom: 18px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: rgba(25, 18, 35, 0.72); }
+.country-filter-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.country-filter-pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 999px; background: rgba(255, 255, 255, 0.03); color: var(--muted); font-size: 11.5px; font-weight: 600; cursor: pointer; transition: all 140ms ease; }
+.country-filter-pill:hover { color: var(--ink); border-color: var(--line-strong); }
+.country-filter-pill.active { border-color: rgba(243, 91, 174, 0.5); background: rgba(243, 91, 174, 0.14); color: #ffd7e9; }
+.country-filter-pill small { font-size: 10px; opacity: 0.85; }
+.stock-watchlist-chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: thin; }
+.stock-watchlist-chip { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; padding: 6px 11px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255, 255, 255, 0.025); color: var(--ink); font-size: 12px; font-weight: 600; text-decoration: none; white-space: nowrap; transition: all 140ms ease; }
+.stock-watchlist-chip:hover { border-color: rgba(169, 116, 255, 0.45); background: rgba(169, 116, 255, 0.12); color: #fff; }
+.stock-watchlist-chip.active { border-color: #a78bfa; background: rgba(139, 92, 246, 0.22); color: #fff; }
+.stock-watchlist-chip small { color: var(--muted); font-size: 10px; font-weight: 500; }
 .stock-loading-layout { display: grid; gap: 16px; }
 .stock-main-column { min-width: 0; }
 .stock-price-hero { display: flex; align-items: end; justify-content: space-between; gap: 24px; padding: 24px; margin-bottom: 16px; border: 1px solid var(--line); border-radius: 18px; background: linear-gradient(120deg, rgba(76, 38, 91, 0.7), rgba(25, 18, 35, 0.9)); }

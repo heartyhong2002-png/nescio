@@ -26,6 +26,26 @@ export function inferMarketFromTicker(ticker: string): Market | null {
   return null;
 }
 
+export type CountryCode = "ALL" | "KR" | "JP" | "CN" | "HK" | "TW";
+
+export const COUNTRY_FILTERS: ReadonlyArray<{ code: CountryCode; label: string }> = [
+  { code: "ALL", label: "전체" },
+  { code: "KR", label: "🇰🇷 한국" },
+  { code: "JP", label: "🇯🇵 일본" },
+  { code: "CN", label: "🇨🇳 중국" },
+  { code: "HK", label: "🇭🇰 홍콩" },
+  { code: "TW", label: "🇹🇼 대만" },
+];
+
+export function getStockCountry(market?: Market, ticker?: string): Exclude<CountryCode, "ALL"> {
+  const upper = ticker?.trim().toUpperCase() ?? "";
+  if (market === "TSE" || upper.endsWith(".T")) return "JP";
+  if (market === "SSE" || market === "SZSE" || upper.endsWith(".SS") || upper.endsWith(".SZ")) return "CN";
+  if (market === "HKEX" || upper.endsWith(".HK")) return "HK";
+  if (market === "TWSE" || upper.endsWith(".TW") || upper.endsWith(".TWO")) return "TW";
+  return "KR";
+}
+
 export function getMarketBadgeLabel(market?: Market, ticker?: string): string {
   if (market === "TSE" || ticker?.toUpperCase().endsWith(".T")) return "🇯🇵 도쿄";
   if (market === "SSE" || ticker?.toUpperCase().endsWith(".SS")) return "🇨🇳 상해";
