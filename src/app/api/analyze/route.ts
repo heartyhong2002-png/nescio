@@ -15,6 +15,7 @@ import {
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { fetchStockMultiSignals, formatSignalsForPrompt, StockMultiSignals } from "@/lib/stock-signals";
 import { fetchEastmoneyReports, formatEastmoneyReportsForPrompt } from "@/lib/eastmoney-reports";
+import { fetchTdnetDisclosures, formatTdnetDisclosuresForPrompt } from "@/lib/tdnet-disclosures";
 import { fetchTwseMonthlyRevenue, formatTwseMonthlyRevenueForPrompt } from "@/lib/twse-monthly-revenue";
 import { createClient as createServerSupabaseClient } from "@/lib/supabase/server";
 import { Briefing, Cause, NewsItem, Price } from "@/lib/types";
@@ -821,13 +822,15 @@ async function generateAnalysis(userId: string, name: string, ticker: string, to
     overseas
       ? withTimeout(
           (async () => {
-            const [cnReports, twRev] = await Promise.all([
+            const [cnReports, twRev, jpDisclosures] = await Promise.all([
               fetchEastmoneyReports(normalizedTicker, 4, { translate: false }).catch(() => []),
               fetchTwseMonthlyRevenue(normalizedTicker).catch(() => null),
+              fetchTdnetDisclosures(normalizedTicker, 4, { translate: false }).catch(() => []),
             ]);
             const chunks: string[] = [];
             if (cnReports.length > 0) chunks.push(formatEastmoneyReportsForPrompt(cnReports));
             if (twRev) chunks.push(formatTwseMonthlyRevenueForPrompt(twRev));
+            if (jpDisclosures.length > 0) chunks.push(formatTdnetDisclosuresForPrompt(jpDisclosures));
             return chunks.join("\n\n");
           })(),
           OPTIONAL_INPUT_TIMEOUT_MS,

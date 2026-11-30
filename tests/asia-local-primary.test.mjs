@@ -15,6 +15,13 @@ import {
   formatTwdRevenueKorean,
   formatTwseMonthlyRevenueForPrompt,
 } from "../src/lib/twse-monthly-revenue.ts";
+import {
+  extractTdnetStockCode,
+  cleanTdnetDocumentUrl,
+  classifyTdnetDisclosureCategory,
+  mapTdnetRawItem,
+  formatTdnetDisclosuresForPrompt,
+} from "../src/lib/tdnet-disclosures.ts";
 
 test("extractEastmoneyStockCode는 중국 A주(.SS/.SZ)만 6자리 코드를 추출한다", () => {
   assert.equal(extractEastmoneyStockCode("600519.SS"), "600519");
@@ -112,4 +119,44 @@ test("mapTwseMonthlyRevenueRow 및 formatTwdRevenueKorean이 TSMC 공시를 정�
   assert.match(prompt, /\[대만증권거래소\(TWSE\) 공식 월별 매출 공시\]/);
   assert.match(prompt, /2026-10/);
   assert.match(prompt, /\+59\.7%/);
+});
+
+test("extractTdnetStockCode, cleanTdnetDocumentUrl, classifyTdnetDisclosureCategory, mapTdnetRawItem이 정확히 동작한다", () => {
+  assert.equal(extractTdnetStockCode("7203.T"), "7203");
+  assert.equal(extractTdnetStockCode("285a.t"), "285A");
+  assert.equal(extractTdnetStockCode("0700.HK"), null);
+  assert.equal(extractTdnetStockCode("005930"), null);
+
+  assert.equal(
+    cleanTdnetDocumentUrl("https://webapi.yanoshin.jp/rd.php?https://www.release.tdnet.info/inbs/140120261030561115.pdf"),
+    "https://www.release.tdnet.info/inbs/140120261030561115.pdf",
+  );
+  assert.equal(cleanTdnetDocumentUrl("invalid"), null);
+
+  assert.equal(classifyTdnetDisclosureCategory("2027年3月期 第2四半期決算短信"), "실적(결산)");
+  assert.equal(classifyTdnetDisclosureCategory("自己株式の取得に係る事項"), "자사주·주주환원");
+  assert.equal(classifyTdnetDisclosureCategory("通期業績予想の修正に関するお知らせ"), "가이던스 수정");
+  assert.equal(classifyTdnetDisclosureCategory("剰余金の配当に関するお知らせ"), "배당");
+
+  const mapped = mapTdnetRawItem({
+    Tdnet: {
+      id: "1289650",
+      pubdate: "2026-11-05 13:55:00",
+      company_code: "72030",
+      company_name: "トヨタ自",
+      title: "2027年3月期 第2四半期（中間期）決算短信〔IFRS〕（連結)",
+      document_url: "https://webapi.yanoshin.jp/rd.php?https://www.release.tdnet.info/inbs/140120261030561115.pdf",
+      markets_string: "東名",
+    },
+  });
+
+  assert.ok(mapped);
+  assert.equal(mapped.id, "1289650");
+  assert.equal(mapped.pubDate, "2026-11-05");
+  assert.equal(mapped.category, "실적(결산)");
+  assert.equal(mapped.documentUrl, "https://www.release.tdnet.info/inbs/140120261030561115.pdf");
+
+  const prompt = formatTdnetDisclosuresForPrompt([mapped]);
+  assert.match(prompt, /\[도쿄증권거래소\(TDnet\) 공식 적시공시\]/);
+  assert.match(prompt, /\[2026-11-05\]\[실적\(결산\)\]/);
 });

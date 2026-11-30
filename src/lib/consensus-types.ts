@@ -49,6 +49,17 @@ export interface TwseMonthlyRevenue {
   note: string | null; // 기업 공식 비고 (備註)
 }
 
+export interface TdnetDisclosure {
+  id: string;
+  pubDate: string; // YYYY-MM-DD
+  companyName: string;
+  category: string; // 예: "실적(결산)", "자사주·주주환원", "배당", "가이던스 수정", "적시공시"
+  title: string; // 한국어 번역 제목 (실패 시 일본어 원제)
+  originalTitle: string; // 일본어 원제
+  documentUrl: string | null; // TDnet 공식 PDF 링크
+  markets: string | null; // 예: "東名"
+}
+
 export interface OverseasConsensusSummary {
   currency: Currency;
   currentPrice: number | null;
@@ -68,6 +79,7 @@ export interface StockConsensus {
   isOverseas?: boolean; // 해외 상장 종목(Yahoo quoteSummary 기반 글로벌 컨센서스) 여부
   overseasSummary?: OverseasConsensusSummary | null; // 해외 종목 정량 컨센서스 요약
   twseMonthlyRevenue?: TwseMonthlyRevenue | null; // 대만 TWSE 공식 월별 매출 공시
+  tdnetDisclosures?: TdnetDisclosure[]; // 일본 도쿄증권거래소(TDnet) 적시공시
   isOverseasUnsupported?: boolean; // 하위 호환용(데이터 미제공 시)
 }
 

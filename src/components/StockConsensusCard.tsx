@@ -44,13 +44,14 @@ export const StockConsensusCard = memo(function StockConsensusCard({ ticker }: {
   const overseas = current?.data?.isOverseas ?? isOverseasStockTicker(ticker);
   const overseasSummary = current?.data?.overseasSummary ?? null;
   const twseRevenue = current?.data?.twseMonthlyRevenue ?? null;
+  const tdnetDisclosures = current?.data?.tdnetDisclosures ?? [];
   const earningsRevision = overseasSummary?.earningsRevision ?? null;
   const reports = current?.data?.reports ?? [];
   const analysis = current?.data?.aiAnalysis;
   const targets = reports.map((report) => report.targetPrice).filter((value): value is number => value !== null && value > 0);
   const averageTarget = targets.length ? Math.round(targets.reduce((sum, value) => sum + value, 0) / targets.length) : null;
   const latestDate = reports.map((report) => report.writeDate).sort().at(-1);
-  const hasOverseasContent = Boolean(overseasSummary || reports.length > 0 || twseRevenue);
+  const hasOverseasContent = Boolean(overseasSummary || reports.length > 0 || twseRevenue || tdnetDisclosures.length > 0);
 
   // 해외 종목 매수/중립/매도 비율 계산
   const trend = overseasSummary?.recommendationTrend ?? null;
@@ -244,6 +245,36 @@ export const StockConsensusCard = memo(function StockConsensusCard({ ticker }: {
               </div>
             )}
 
+            {tdnetDisclosures.length > 0 && (
+              <div className="stock-consensus-reports" aria-label="도쿄증권거래소 적시공시 목록">
+                {tdnetDisclosures.map((item) => (
+                  <a
+                    key={item.id}
+                    className="stock-consensus-report"
+                    href={item.documentUrl ?? undefined}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`TDnet 공시 ${item.title} 공식 PDF 새 창에서 보기`}
+                  >
+                    <div className="stock-consensus-firm">
+                      <strong>{item.category}</strong>
+                      <span>{item.pubDate}</span>
+                    </div>
+                    <div className="stock-consensus-copy">
+                      <strong>{item.title}</strong>
+                      {item.originalTitle !== item.title && <p>{item.originalTitle}</p>}
+                      <small>도쿄증권거래소(TDnet){item.markets ? ` · ${item.markets}` : ""}</small>
+                    </div>
+                    <div className="stock-consensus-target">
+                      <span>원문</span>
+                      <strong>PDF</strong>
+                    </div>
+                    <span className="stock-consensus-open" aria-hidden="true">↗</span>
+                  </a>
+                ))}
+              </div>
+            )}
+
             {analysis?.summary && (
               <div className="stock-consensus-context">
                 <span aria-hidden="true">✳</span>
@@ -264,6 +295,7 @@ export const StockConsensusCard = memo(function StockConsensusCard({ ticker }: {
               글로벌 애널리스트 목표가와 의견 분포는 Yahoo Finance 공개 집계 데이터
               {reports.length > 0 ? " 및 중국 현지 증권사(Eastmoney) 공개 리포트" : ""}
               {twseRevenue ? " · 대만증권거래소(TWSE) 공식 월별 매출 공시" : ""}
+              {tdnetDisclosures.length > 0 ? " · 도쿄증권거래소(TDnet) 공식 적시공시" : ""}
               이며 Nescio의 의견이나 매매 권유가 아닙니다.
             </p>
           </>
