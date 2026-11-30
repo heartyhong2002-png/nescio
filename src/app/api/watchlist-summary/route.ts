@@ -2,8 +2,15 @@ import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/require-auth";
 import { serverEnv } from "@/lib/server-env";
 import { getPricesForTickers } from "@/lib/krx";
+import { extractKoreanSearchName } from "@/lib/overseas-news-helpers";
+import {
+  fetchOverseasPriceSummary,
+  inferCurrencyFromTicker,
+  isOverseasTicker,
+  normalizeOverseasTicker,
+} from "@/lib/overseas-stocks";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
-import { Stock } from "@/lib/types";
+import { Price, Stock } from "@/lib/types";
 
 const NAVER_URL = "https://openapi.naver.com/v1/search/news.json";
 
@@ -49,13 +56,41 @@ export async function POST(request: Request) {
 
     const clientId = serverEnv("NAVER_CLIENT_ID");
     const clientSecret = serverEnv("NAVER_CLIENT_SECRET");
-    const prices = await getPricesForTickers(capped.map((stock) => stock.ticker));
+
+    const domesticTickers = capped.filter((s) => !isOverseasTicker(s.ticker)).map((s) => s.ticker);
+    const overseasTickers = capped.filter((s) => isOverseasTicker(s.ticker)).map((s) => s.ticker);
+
+    const [domesticPrices, overseasPriceEntries] = await Promise.all([
+      domesticTickers.length > 0 ? getPricesForTickers(domesticTickers) : Promise.resolve(new Map<string, Price>()),
+      Promise.all(
+        overseasTickers.map(async (ticker): Promise<[string, Price]> => {
+          const normalized = normalizeOverseasTicker(ticker);
+          try {
+            const price = await fetchOverseasPriceSummary(normalized);
+            return [ticker, price];
+          } catch {
+            return [ticker, { close: null, changeRate: null, marketCap: null, currency: inferCurrencyFromTicker(normalized) }];
+          }
+        }),
+      ),
+    ]);
+
+    const overseasPrices = new Map<string, Price>(overseasPriceEntries);
 
     const items = await Promise.all(
       capped.map(async (stock) => {
-        const price = prices.get(stock.ticker) ?? { close: null, changeRate: null, marketCap: null };
+        const overseas = isOverseasTicker(stock.ticker);
+        const price: Price = overseas
+          ? (overseasPrices.get(stock.ticker) ?? {
+              close: null,
+              changeRate: null,
+              marketCap: null,
+              currency: inferCurrencyFromTicker(stock.ticker),
+            })
+          : (domesticPrices.get(stock.ticker) ?? { close: null, changeRate: null, marketCap: null, currency: "KRW" });
+        const newsQuery = overseas ? extractKoreanSearchName(stock.name) : stock.name;
         const newsCount =
-          clientId && clientSecret ? await getNewsCount(stock.name, clientId, clientSecret) : null;
+          clientId && clientSecret ? await getNewsCount(newsQuery, clientId, clientSecret) : null;
         return { ...stock, ...price, newsCount };
       }),
     );

@@ -358,11 +358,12 @@ export async function getNewsMultiSource(name: string, ticker?: string): Promise
     }
   });
 
-  // NFKC 정규화·언론사 접미사 제거·중복 요약 정제·관련성+최신순 랭킹 전처리 적용
+  // NFKC 정규화·언론사 접미사 제거·저품질 노이즈 감점·유사 기사 클러스터링·관련성+최신순 랭킹 전처리 적용
   const preprocessed = preprocessAndRankNews(merged, {
     koName: koQuery,
     localName: normalizedTicker ? LOCAL_NAME_MAP[normalizedTicker] : undefined,
     englishName,
+    overseas,
     maxItems: MAX_MERGED_NEWS,
   });
   // 해외/현지어 뉴스 제목이 포함되어 있으면 1회 배치 호출로 한국어 번역 제목을 덧붙인다(실패 시 원문 유지).

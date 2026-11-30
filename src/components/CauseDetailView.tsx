@@ -1,19 +1,40 @@
+import { EVIDENCE_BADGE_META } from "@/lib/briefing-verifier";
 import { Analysis, Cause } from "@/lib/types";
 
 const LANGUAGE_BADGES: Record<string, string> = {
   ja: "일본 현지",
   "zh-CN": "중국 현지",
   "zh-TW": "대만·홍콩 현지",
+  vi: "베트남 현지",
+  id: "인도네시아 현지",
+  th: "태국 현지",
   en: "영문 해외",
 };
 
 export default function CauseDetailView({ analysis, cause }: { analysis: Analysis; cause: Cause }) {
   const sourceNews = cause.newsIndices.map((index) => analysis.news[index]).filter(Boolean);
+  const evidence = cause.evidenceType ? EVIDENCE_BADGE_META[cause.evidenceType] : null;
 
   return (
     <>
-      <div className="eyebrow" style={{ marginBottom: 8 }}>
-        원인 브리핑 · {cause.title}
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 8, flexWrap: "wrap" }}>
+        <div className="eyebrow">
+          원인 브리핑 · {cause.title}
+        </div>
+        {evidence && (
+          <span
+            style={{
+              fontSize: 10.5,
+              fontWeight: 600,
+              padding: "2px 8px",
+              borderRadius: 999,
+              color: evidence.color,
+              background: evidence.bg,
+            }}
+          >
+            {evidence.label}
+          </span>
+        )}
       </div>
       <div className="title-md" style={{ lineHeight: 1.45, marginBottom: 12 }}>
         왜 그렇게 움직였나요?

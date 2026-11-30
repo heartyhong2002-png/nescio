@@ -5,6 +5,7 @@ import { useParams, useSearchParams } from "next/navigation";
 import { memo, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import AppShell from "@/components/AppShell";
 import BriefingErrorState from "@/components/BriefingErrorState";
+import { BriefingFeedbackBar } from "@/components/BriefingFeedbackBar";
 import { CauseCardButton } from "@/components/CauseCard";
 import CauseDetailView from "@/components/CauseDetailView";
 import PriceChart from "@/components/PriceChart";
@@ -172,6 +173,45 @@ function StockBriefingContent() {
                   : "뉴스·수급·공시·컨센서스·기술적 지표·업종 흐름을 종합해 정리했어요"}
               </small>
             </div>
+            {analysis?.briefing.provenance && !briefingLoading && (
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  flexWrap: "wrap",
+                  fontSize: 11,
+                  color: "var(--muted)",
+                  marginBottom: 12,
+                }}
+                aria-label="브리핑 데이터 출처 및 기준 시각"
+              >
+                <span>시세: {analysis.briefing.provenance.priceSource}</span>
+                <span>·</span>
+                <span>분석 뉴스 {analysis.briefing.provenance.newsCount}건</span>
+                {analysis.briefing.provenance.hasPrimaryDisclosures && (
+                  <>
+                    <span>·</span>
+                    <span>1차 공시·자료 반영</span>
+                  </>
+                )}
+                {analysis.briefing.provenance.hasMultiSignals && (
+                  <>
+                    <span>·</span>
+                    <span>6대 시그널 반영</span>
+                  </>
+                )}
+                <span>·</span>
+                <span>
+                  {new Date(analysis.briefing.provenance.verifiedAt).toLocaleTimeString("ko-KR", {
+                    timeZone: "Asia/Seoul",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}{" "}
+                  기준
+                </span>
+              </div>
+            )}
             {briefingLoading ? (
               <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 26 }}>
                 <div className="muted" style={{ fontSize: 13 }}>
@@ -217,6 +257,12 @@ function StockBriefingContent() {
                 <div style={{ fontSize: 12.5, lineHeight: 1.65, whiteSpace: "pre-line" }}>
                   {analysis.briefing.aiComment}
                 </div>
+                <BriefingFeedbackBar
+                  key={`${ticker}-${analysis.generatedAt}`}
+                  ticker={ticker}
+                  stockName={displayName}
+                  generatedAt={analysis.generatedAt}
+                />
               </div>
             )}
 

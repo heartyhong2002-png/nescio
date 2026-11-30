@@ -25,6 +25,38 @@ const DIRECT_MEDIA_SOURCES = new Set([
 const HIGH_SIGNAL_KEYWORDS =
   /실적|영업이익|매출|수주|공급계약|목표가|목표주가|배당|자사주|유상증자|외국인|기관|공매도|가이던스|어닝|신고가|급등|급락|業績|営業利益|上方修正|下方修正|決算|配当|自社株|受注|目標株価|増益|減益|财报|財報|营收|營收|净利润|淨利|分红|分紅|目标价|目標價|外资|外資|法说会|法說會|订单|訂單|业绩|業績|earnings|revenue|profit|guidance|target|dividend|buyback|upgrade|downgrade|forecast|margin|surge|plunge/i;
 
+const LOW_SIGNAL_NOISE_PATTERN =
+  /\[(특징주|마감시황|장중시황|시황|표|인사|부고|포토|게시판|카드뉴스|영상)\]|외\s*\d+\s*종목|관련주\s*(강세|급등|약세|들썩|주목)|테마주/i;
+
+/** 제목 유사도 클러스터링용 2-gram 집합 (한국어·영문·일본어·중국어 공용) */
+export function buildTitleBigrams(title: string): Set<string> {
+  const cleaned = normalizeNewsText(title)
+    .replace(/\[[^\]]*\]/g, " ")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, "")
+    .toLowerCase();
+  const bigrams = new Set<string>();
+  if (cleaned.length < 2) {
+    if (cleaned) bigrams.add(cleaned);
+    return bigrams;
+  }
+  for (let i = 0; i < cleaned.length - 1; i++) {
+    bigrams.add(cleaned.slice(i, i + 2));
+  }
+  return bigrams;
+}
+
+export function jaccardSimilarity(a: Set<string>, b: Set<string>): number {
+  if (a.size === 0 || b.size === 0) return 0;
+  let intersection = 0;
+  const [smaller, larger] = a.size <= b.size ? [a, b] : [b, a];
+  for (const token of smaller) {
+    if (larger.has(token)) intersection++;
+  }
+  const union = a.size + b.size - intersection;
+  return union === 0 ? 0 : intersection / union;
+}
+
 function decodeHtmlEntities(text: string): string {
   return text
     .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => {
@@ -97,10 +129,27 @@ export type NewsRankContext = {
   koName?: string;
   localName?: string;
   englishName?: string;
+  overseas?: boolean;
   nowMs?: number;
 };
 
-/** 종목 직접 언급 + 증시 핵심 키워드 + 1차 언론사 + 최신성 가중치 점수 */
+function hasDirectTargetMention(item: NewsItem, context: NewsRankContext): boolean {
+  const titleLower = item.title.toLowerCase();
+  const descLower = item.description.toLowerCase();
+  const nameTokens = [
+    context.koName?.trim(),
+    context.localName?.trim(),
+    context.englishName?.trim(),
+    context.englishName?.trim().split(/\s+/)[0],
+  ].filter((t): t is string => !!t && t.length >= 2);
+
+  return nameTokens.some((token) => {
+    const lower = token.toLowerCase();
+    return titleLower.includes(lower) || descLower.includes(lower);
+  });
+}
+
+/** 종목 직접 언급 + 증시 핵심 키워드 + 저품질 노이즈 감점 + 1차 언론사 + 최신성 가중치 점수 */
 export function scoreNewsRelevance(item: NewsItem, context: NewsRankContext): number {
   let score = 0;
   const titleLower = item.title.toLowerCase();
@@ -120,6 +169,11 @@ export function scoreNewsRelevance(item: NewsItem, context: NewsRankContext): nu
   // 2. 핵심 증시/실적/수급 키워드 (+2)
   if (HIGH_SIGNAL_KEYWORDS.test(combined)) {
     score += 2;
+  }
+
+  // 2-1. 저품질/단순 시황·특징주 노이즈 감점 (-2)
+  if (LOW_SIGNAL_NOISE_PATTERN.test(item.title)) {
+    score -= 2;
   }
 
   // 3. 현지/국내 1차 언론사 직접 피드 보너스 (+1)
@@ -179,6 +233,8 @@ export function preprocessAndRankNews(
     item,
     score: scoreNewsRelevance(item, context),
     pubMs: new Date(item.pubDate).getTime(),
+    directMention: hasDirectTargetMention(item, context),
+    bigrams: buildTitleBigrams(item.title),
   }));
 
   scored.sort((a, b) => {
@@ -191,8 +247,26 @@ export function preprocessAndRankNews(
     return 0;
   });
 
+  // 해외 종목은 직접 언급 기사가 3건 이상 확보되면 무관 기사(경쟁사 중심 등)를 제외한다.
+  const directCount = scored.filter((entry) => entry.directMention).length;
+  const candidates =
+    context.overseas && directCount >= 3 ? scored.filter((entry) => entry.directMention) : scored;
+
+  // 2-gram Jaccard 유사도(>= 0.55) 기반 유사 기사 클러스터링: 동일 사건은 최고 점수 대표 기사 1건만 유지
   const maxItems = context.maxItems ?? 40;
-  return scored.slice(0, maxItems).map((entry) => entry.item);
+  const SIMILARITY_THRESHOLD = 0.55;
+  const selected: typeof scored = [];
+
+  for (const entry of candidates) {
+    const isNearDuplicate = selected.some(
+      (kept) => jaccardSimilarity(entry.bigrams, kept.bigrams) >= SIMILARITY_THRESHOLD,
+    );
+    if (isNearDuplicate) continue;
+    selected.push(entry);
+    if (selected.length >= maxItems) break;
+  }
+
+  return selected.map((entry) => entry.item);
 }
 
 /**
