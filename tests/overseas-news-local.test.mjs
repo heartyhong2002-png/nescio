@@ -34,6 +34,10 @@ test("needsKoreanTranslation identifies non-Korean headlines accurately", () => 
   assert.equal(needsKoreanTranslation({ title: "トヨタ、EV工場計画を延期", language: "ja" }), true);
   assert.equal(needsKoreanTranslation({ title: "贵州茅台分红超额兑现", language: "zh-CN" }), true);
   assert.equal(needsKoreanTranslation({ title: "外資提款台積電189億元", language: "zh-TW" }), true);
+  // language 필드 누락 시에도 태국어(\u0E00-\u0E7F) 및 베트남어 성조 문자 자동 감지
+  assert.equal(needsKoreanTranslation({ title: "ปตท. เผยกำไรไตรมาส 3 เติบโต 12%" }), true);
+  assert.equal(needsKoreanTranslation({ title: "Cổ phiếu Vingroup tăng trần phiên hôm nay" }), true);
+  assert.equal(needsKoreanTranslation({ title: "123456" }), false);
   assert.equal(
     needsKoreanTranslation({
       title: "Toyota delays EV plant",

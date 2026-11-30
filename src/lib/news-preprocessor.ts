@@ -23,7 +23,7 @@ const DIRECT_MEDIA_SOURCES = new Set([
 ]);
 
 const HIGH_SIGNAL_KEYWORDS =
-  /실적|영업이익|매출|수주|공급계약|목표가|목표주가|배당|자사주|유상증자|외국인|기관|공매도|가이던스|어닝|신고가|급등|급락|業績|営業利益|上方修正|下方修正|決算|配当|自社株|受注|目標株価|増益|減益|财报|財報|营收|營收|净利润|淨利|分红|分紅|目标价|目標價|外资|外資|法说会|法說會|订单|訂單|业绩|業績|earnings|revenue|profit|guidance|target|dividend|buyback|upgrade|downgrade|forecast|margin|surge|plunge/i;
+  /실적|영업이익|매출|수주|공급계약|목표가|목표주가|배당|자사주|유상증자|외국인|기관|공매도|가이던스|어닝|신고가|급등|급락|業績|営業利益|上方修正|下方修正|決算|配当|自社株|受注|目標株価|増益|減益|财报|財報|营收|營收|净利润|淨利|分红|分紅|目标价|目標價|外资|外資|法说会|法說會|订单|訂單|业绩|業績|cổ phiếu|lợi nhuận|doanh thu|cổ tức|khối ngoại|saham|laba|pendapatan|dividen|หุ้น|กำไร|รายได้|ปันผล|earnings|revenue|profit|guidance|target|dividend|buyback|upgrade|downgrade|forecast|margin|surge|plunge/i;
 
 const LOW_SIGNAL_NOISE_PATTERN =
   /\[(특징주|마감시황|장중시황|시황|표|인사|부고|포토|게시판|카드뉴스|영상)\]|외\s*\d+\s*종목|관련주\s*(강세|급등|약세|들썩|주목)|테마주/i;

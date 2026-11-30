@@ -44,8 +44,11 @@ export function needsKoreanTranslation(item: Pick<NewsItem, "title" | "language"
   if (item.translatedTitle && item.translatedTitle.trim()) return false;
   if (item.language === "ko") return false;
   if (item.language && item.language !== "ko") return true;
-  // language 미표기 시 한글이 전혀 없고 외국어 문자가 있으면 번역 대상
-  return !/[가-힣]/.test(item.title) && /[A-Za-z\u3040-\u30ff\u4e00-\u9fff]/.test(item.title);
+  // language 미표기 시 한글이 전혀 없고 영문·일문·중문·태국어(\u0E00-\u0E7F)·베트남어 성조(\u00C0-\u024F\u1E00-\u1EFF) 등 외국어 문자가 있으면 번역 대상
+  return (
+    !/[가-힣]/.test(item.title) &&
+    /[A-Za-z\u00C0-\u024F\u1E00-\u1EFF\u0E00-\u0E7F\u3040-\u30ff\u4e00-\u9fff]/.test(item.title)
+  );
 }
 
 export function isSaneKoreanTranslation(translated: string, original: string): boolean {
@@ -55,8 +58,29 @@ export function isSaneKoreanTranslation(translated: string, original: string): b
   if (!/[가-힣]/.test(ko)) return false;
   // 깨진 특수문자 / CJK 호환 단위 기호(℉, ㎝ 등) / replacement char 차단
   if (/[\u2100-\u214F\u3300-\u33FF\uFFFD]/.test(ko)) return false;
+
+  const hasKrwAmount = /(?:\d|억|조|만|천|백)\s*원/.test(ko);
   // 일본 엔화(億円/兆円)가 한국 '원'으로 오역되고 '엔' 표기가 빠진 경우 차단
   if (/[億兆万]円/.test(orig) && /[억조만]\s*원/.test(ko) && !ko.includes("엔")) {
+    return false;
+  }
+  // 베트남 동(VND/đồng) 오역 차단
+  if ((/\b(?:VND|tỷ\s*đồng|triệu\s*đồng|nghìn\s*đồng|đồng)\b/i.test(orig) || /₫/.test(orig)) && hasKrwAmount && !/(?:동|VND)/i.test(ko)) {
+    return false;
+  }
+  // 인도네시아 루피아(IDR/Rp/rupiah) 오역 차단
+  if (/\b(?:IDR|rupiah|triliun\s*rupiah|miliar\s*rupiah)\b|\bRp\.?\s*\d/i.test(orig) && hasKrwAmount && !/(?:루피아|IDR)/i.test(ko)) {
+    return false;
+  }
+  // 태국 바트(THB/บาท/ลบ.) 오역 차단
+  if (/บาท|\bTHB\b|\d[\d,.]*\s*ลบ\.?/i.test(orig) && hasKrwAmount && !/(?:바트|THB)/i.test(ko)) {
+    return false;
+  }
+  // 싱가포르달러(SGD/S$)·말레이시아 링깃(MYR/RM) 오역 차단
+  if ((/\bSGD\b|S\$\s*\d/i.test(orig)) && hasKrwAmount && !/(?:싱가포르\s*달러|싱달러|SGD)/i.test(ko)) {
+    return false;
+  }
+  if ((/\bMYR\b|\bRM\s*\d/i.test(orig)) && hasKrwAmount && !/(?:링깃|MYR)/i.test(ko)) {
     return false;
   }
   return true;
@@ -80,10 +104,14 @@ export function parseTranslationBatch(raw: string, expectedCount: number): strin
 }
 
 const SYSTEM_PROMPT =
-  "너는 아시아(일본·중국·대만·홍콩·동남아) 및 글로벌 증시 뉴스 전문 번역가다. " +
+  "너는 아시아(일본·중국·대만·홍콩·싱가포르·베트남·인도네시아·태국·말레이시아) 및 글로벌 증시 뉴스 전문 번역가다. " +
   "입력으로 주어지는 외국어 뉴스 제목 배열을 자연스러운 한국어 증시 헤드라인으로 번역하라. " +
-  "현지 증시 용어(예: 重訊→공시, 外資提款→외국인 순매도, 下方修正→실적 하향, 破發→공모가 하회, 目標價→목표주가)는 한국 투자자가 바로 이해할 수 있게 의역하라. " +
-  "통화 단위(億円→억 엔, 兆円→조 엔, 元/人民币→위안, TWD/新台幣→대만달러, HKD→홍콩달러)를 '원'으로 임의 변환하지 말고 현지 통화 그대로 표기하라. " +
+  "현지 증시 용어를 한국 투자자가 바로 이해할 수 있게 의역하라: " +
+  "(중·대만) 重訊→공시, 外資提款→외국인 순매도, 下方修正→실적 하향, 破發→공모가 하회, 目標價→목표주가; " +
+  "(베트남) cổ phiếu→주식/주가, lợi nhuận→순이익/이익, doanh thu→매출, cổ tức→배당, khối ngoại→외국인 수급, tăng trần→상한가; " +
+  "(인도네시아) saham→주식/주가, laba bersih→순이익, pendapatan→매출, dividen→배당; " +
+  "(태국) หุ้น→주식/주가, กำไร→이익/순이익, รายได้→매출, ปันผล→배당, ลบ.→백만 바트. " +
+  "통화 단위(億円→억 엔, 兆円→조 엔, 元/人民币→위안, TWD/新台幣→대만달러, HKD→홍콩달러, VND/tỷ đồng→동/억 동(VND), IDR/Rp/rupiah→루피아(IDR), THB/บาท→바트(THB), SGD/S$→싱가포르달러(SGD), MYR/RM→링깃(MYR))를 절대 '원'으로 바꾸지 말고 현지 통화 그대로 표기하라. " +
   '반드시 {"translations": ["번역1", "번역2", ...]} JSON 형식으로만 응답하고, 배열 길이는 입력과 정확히 일치시켜라.';
 
 async function callOllamaTranslate(titles: string[]): Promise<string> {

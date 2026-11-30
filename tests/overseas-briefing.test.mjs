@@ -130,6 +130,13 @@ test("extractLocalNewsConfig resolves country-specific Google News RSS locales a
 
   // Domestic ticker returns null
   assert.equal(extractLocalNewsConfig("삼성전자", "005930"), null);
+
+  // SEA 5 markets
+  assert.equal(extractLocalNewsConfig("빈그룹", "VIC.VN")?.language, "vi");
+  assert.equal(extractLocalNewsConfig("PTT", "PTT.BK")?.query, "ปตท OR PTT");
+  assert.equal(extractLocalNewsConfig("BCA", "BBCA.JK")?.language, "id");
+  assert.equal(extractLocalNewsConfig("DBS", "D05.SI")?.hl, "en-SG");
+  assert.equal(extractLocalNewsConfig("Maybank", "1155.KL")?.hl, "en-MY");
 });
 
 test("calculateOverseasConsensusScore computes weighted score from trend or recommendationKey", () => {

@@ -99,4 +99,47 @@ test("isValidKoreanTranslation and isSaneKoreanTranslation reject corrupted symb
     ),
     false,
   );
+  // 동남아 통화(VND/IDR/THB/SGD/MYR)를 한국 '원'으로 오역한 경우 차단, 현지 통화 보존 시 통과
+  assert.equal(
+    isSaneKoreanTranslation(
+      "빈그룹, 하노이 프로젝트에 1조2천억원 투자",
+      "Vingroup đầu tư 12.000 tỷ đồng vào dự án mới",
+    ),
+    false,
+  );
+  assert.equal(
+    isSaneKoreanTranslation(
+      "빈그룹, 신규 프로젝트에 12조 동(VND) 투자",
+      "Vingroup đầu tư 12.000 tỷ đồng vào dự án mới",
+    ),
+    true,
+  );
+  assert.equal(
+    isSaneKoreanTranslation(
+      "PTT, MSCI 편입으로 1,000만원 자금 유입 기대",
+      "PTT ลุ้นเม็ดเงินเข้า 1,000 ลบ. หลังดัชนี MSCI",
+    ),
+    false,
+  );
+  assert.equal(
+    isSaneKoreanTranslation(
+      "PTT, MSCI 리밸런싱으로 10억 바트 유입 기대",
+      "PTT ลุ้นเม็ดเงินเข้า 1,000 ลบ. หลังดัชนี MSCI",
+    ),
+    true,
+  );
+  assert.equal(
+    isSaneKoreanTranslation(
+      "DBS 주가 77원 기록",
+      "DBS Was Expensive at S$59. Now It’s S$77.60",
+    ),
+    false,
+  );
+  assert.equal(
+    isSaneKoreanTranslation(
+      "BCA 은행 순이익 15조 루피아 기록",
+      "BCA mencatat laba bersih Rp 15 triliun",
+    ),
+    true,
+  );
 });
