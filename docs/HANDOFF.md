@@ -138,8 +138,9 @@
 - **KIS 미국 공식 API(HHDFS76200200 · FHKST03030200)**: `src/lib/kis.ts`
 - **미국 3대 지수 & API 연동**: `src/lib/overseas-indices.ts`, `src/app/api/market-indices/route.ts`
 - **미국 대표주 33종 · 실시간 검색 · 시세/차트/밸류에이션(`toYahooTicker`)**: `src/lib/overseas-stocks.ts`, `src/app/api/stocks/route.ts`
-- **미국 6대 시그널 Peer 매핑 및 심볼 변환**: `src/lib/overseas-signals.ts`, `src/lib/overseas-signals-helpers.ts`
-- **단위 테스트 확장**: `tests/overseas-stocks.test.mjs`
+- **미국 6대 시그널 Peer 매핑 및 심볼 변환 + SEC EDGAR 공시**: `src/lib/overseas-signals.ts`, `src/lib/overseas-signals-helpers.ts`, `src/lib/sec-edgar.ts` (미국 SEC 공식 `8-K`/`10-K`/`10-Q`/`6-K`/`20-F` 공시 수집 및 원문 링크 연결)
+- **미국 현지 경제지 직접 RSS 피드**: `src/lib/local-media-feeds.ts`, `src/lib/news-sources.ts` (Yahoo Finance 종목 RSS, Seeking Alpha 종목 RSS, CNBC Top/Investing, MarketWatch)
+- **단위 테스트 확장**: `tests/overseas-stocks.test.mjs`, `tests/asia-local-primary.test.mjs`
 
 ### 2. 주요 계약 변경 및 구현 내용 (100% 하위 호환)
 - **티커 판별 규칙 개편**:

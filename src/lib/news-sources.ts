@@ -319,7 +319,7 @@ export async function getNewsMultiSource(
         { label: "네이버", promise: getNewsFromNaver(koQuery) },
         { label: "다음뉴스", promise: getNewsFromDaum(koQuery) },
         { label: "구글뉴스(국내)", promise: getNewsFromGoogleNews(koQuery, "ko", 6) },
-        ...(normalizedTicker && !usStock
+        ...(normalizedTicker
           ? [
               {
                 label: "현지 언론사 직접 피드",

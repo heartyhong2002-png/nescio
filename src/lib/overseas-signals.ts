@@ -14,6 +14,7 @@ import {
 } from "./overseas-stocks";
 import type { PeerStockItem, StockDisclosureItem, StockMultiSignals } from "./stock-signals";
 import { calcRsi14FromCloses, formatOverseasSignalsForPrompt, selectOverseasPeerTickers } from "./overseas-signals-helpers";
+import { fetchSecEdgarFilings } from "./sec-edgar";
 import { fetchTdnetDisclosures } from "./tdnet-disclosures";
 import { fetchTwseDividend } from "./twse-dividend";
 import { fetchTwseMonthlyRevenue, formatTwdRevenueKorean } from "./twse-monthly-revenue";
@@ -201,6 +202,7 @@ export async function fetchOverseasMultiSignals(ticker: string): Promise<StockMu
       vnReports,
       twRev,
       twDiv,
+      secFilings,
     ] = await Promise.all([
       fetchOverseasTechnicals(normalized),
       fetchYahooSignalModules(normalized),
@@ -212,6 +214,7 @@ export async function fetchOverseasMultiSignals(ticker: string): Promise<StockMu
       fetchVndirectReports(normalized, 5).catch(() => []),
       fetchTwseMonthlyRevenue(normalized).catch(() => null),
       fetchTwseDividend(normalized).catch(() => null),
+      fetchSecEdgarFilings(normalized, 5).catch(() => []),
     ]);
     const localBrokerReports = cnReports.length > 0 ? cnReports : vnReports;
 
@@ -291,6 +294,16 @@ export async function fetchOverseasMultiSignals(ticker: string): Promise<StockMu
         author: "대만증권거래소(TWSE)",
         category: "자본/주주환원",
         url: "https://openapi.twse.com.tw/",
+      });
+    }
+    for (const sec of secFilings) {
+      disclosureItems.push({
+        id: sec.id,
+        title: sec.title,
+        date: sec.filingDate,
+        author: "미국 SEC EDGAR",
+        category: sec.category,
+        url: sec.url,
       });
     }
 

@@ -44,6 +44,7 @@ import {
   mapVndirectReportRow,
 } from "../src/lib/vndirect-reports.ts";
 import { buildLocalMediaKeywords, matchesLocalMediaArticle } from "../src/lib/local-media-feeds.ts";
+import { extractUsSecTicker, describeSecFiling, buildSecFilingUrl } from "../src/lib/sec-edgar.ts";
 
 test("extractEastmoneyStockCode는 중국 A주(.SS/.SZ)만 6자리 코드를 추출한다", () => {
   assert.equal(extractEastmoneyStockCode("600519.SS"), "600519");
@@ -353,4 +354,28 @@ test("동남아 3자리 대문자 심볼(VIC 등)은 오탐 없이 경계 매칭
   const kw = buildLocalMediaKeywords("VIC.VN", "Vingroup", "Vingroup Vietnam");
   assert.equal(matchesLocalMediaArticle({ title: "Cổ phiếu VIC tăng mạnh", description: "" }, kw), true);
   assert.equal(matchesLocalMediaArticle({ title: "Customer service revenue grows", description: "victory" }, kw), false);
+});
+
+test("SEC EDGAR 미국 티커 정규화, 8-K/10-K/10-Q 분류 및 공시 URL 생성이 정확히 동작한다", () => {
+  assert.equal(extractUsSecTicker("AAPL"), "AAPL");
+  assert.equal(extractUsSecTicker("brk.b"), "BRK-B");
+  assert.equal(extractUsSecTicker("7203.T"), null);
+  assert.equal(extractUsSecTicker("005930"), null);
+
+  assert.deepEqual(describeSecFiling("10-K"), {
+    title: "SEC 연차 사업보고서 (Form 10-K)",
+    category: "실적/재무",
+  });
+  assert.deepEqual(describeSecFiling("8-K", "2.02,9.01"), {
+    title: "SEC 실적 발표 수시공시 (Form 8-K · Item 2.02)",
+    category: "실적/재무",
+  });
+  assert.deepEqual(describeSecFiling("8-K", "5.02"), {
+    title: "SEC 임원·이사회·주총 결과 공시 (Form 8-K)",
+    category: "지분/지배구조",
+  });
+  assert.equal(
+    buildSecFilingUrl("0000320193", "0000320193-26-000026", "aapl-20260926.htm"),
+    "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm",
+  );
 });

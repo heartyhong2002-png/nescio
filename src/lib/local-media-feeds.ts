@@ -2,9 +2,10 @@ import type { NewsLanguage } from "./overseas-news-helpers";
 import type { NewsItem } from "./types";
 
 /**
- * 아시아 주요국(동북아 4개국 + 동남아 5개국) 현지 언론사 직접 RSS / 공개 JSON 피드 수집기.
+ * 글로벌·아시아 주요국(미국 + 동북아 4개국 + 동남아 5개국) 현지 언론사 직접 RSS / 공개 JSON 피드 수집기.
  *
  * 애그리게이터(Google News)에 의존하지 않고 각국 주요 경제·증시 언론사에서 직접 속보를 수집한다.
+ * - 미국(NASDAQ/NYSE/AMEX): Yahoo Finance 종목 RSS, Seeking Alpha 종목 RSS, CNBC(Top/Investing), MarketWatch
  * - 일본(.T): NHK 경제, 동양경제(東洋経済), Yahoo!뉴스 경제, Nikkei Asia
  * - 대만(.TW/.TWO): 거형망(鉅亨網 cnyes 대만증시 API), 중앙사 재경(CNA), 자유시보 재경(LTN)
  * - 중국·홍콩(.SS/.SZ/.HK): 시나재경(新浪财经 Sina Finance API)
@@ -228,8 +229,15 @@ export function matchesLocalMediaArticle(
   return false;
 }
 
+const ASIAN_FEED_SUFFIXES = [".T", ".TW", ".TWO", ".SS", ".SZ", ".HK", ".SI", ".VN", ".JK", ".BK", ".KL"];
+
+function isUsFeedTicker(normalized: string): boolean {
+  if (ASIAN_FEED_SUFFIXES.some((s) => normalized.endsWith(s))) return false;
+  return /^[A-Z]{1,5}(\.[A-Z])?$/.test(normalized);
+}
+
 /**
- * 티커의 시장(.T/.TW/.TWO/.SS/.SZ/.HK/.SI/.VN/.JK/.BK/.KL)에 맞는 현지 언론사 직접 피드를 병렬 조회하고,
+ * 티커의 시장(미국 + 아시아 9개국)에 맞는 현지 언론사 직접 피드를 병렬 조회하고,
  * 해당 종목과 관련된 최신 기사만 필터링하여 반환한다.
  */
 export async function getNewsFromLocalMedia(
@@ -238,6 +246,71 @@ export async function getNewsFromLocalMedia(
   englishName?: string,
 ): Promise<NewsItem[]> {
   const normalized = ticker.trim().toUpperCase();
+  if (!normalized) return [];
+
+  // 미국 주식: 종목 전용 직접 RSS(Yahoo Finance RSS · Seeking Alpha) + 미국 경제지(CNBC · MarketWatch) 병렬 수집
+  if (isUsFeedTicker(normalized)) {
+    const yahooSymbol = normalized.includes(".") ? normalized.replace(".", "-") : normalized;
+    const [targetedSettled, broadSettled] = await Promise.all([
+      Promise.allSettled([
+        fetchRssDirect(
+          `https://feeds.finance.yahoo.com/rss/2.0/headline?s=${encodeURIComponent(yahooSymbol)}&region=US&lang=en-US`,
+          `Yahoo RSS(${yahooSymbol})`,
+          "en",
+        ),
+        fetchRssDirect(
+          `https://seekingalpha.com/api/sa/combined/${encodeURIComponent(yahooSymbol)}.xml`,
+          `Seeking Alpha(${yahooSymbol})`,
+          "en",
+        ),
+      ]),
+      Promise.allSettled([
+        fetchRssDirect(
+          "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=100003114",
+          "CNBC",
+          "en",
+        ),
+        fetchRssDirect(
+          "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=15839069",
+          "CNBC Investing",
+          "en",
+        ),
+        fetchRssDirect("https://feeds.content.dowjones.io/public/rss/mw_topstories", "MarketWatch", "en"),
+      ]),
+    ]);
+
+    const targeted = targetedSettled
+      .flatMap((r) => (r.status === "fulfilled" ? r.value : []))
+      .map((item) => ({
+        ...item,
+        source: item.source?.startsWith("Yahoo RSS")
+          ? "Yahoo Finance"
+          : item.source?.startsWith("Seeking Alpha")
+            ? "Seeking Alpha"
+            : item.source,
+      }));
+    const keywords = buildLocalMediaKeywords(normalized, localName, englishName);
+    // 미국 1~5자리 티커는 tickerCode가 dotIdx <= 0일 때 null이 되므로 심볼 자체를 보강
+    const usKeywords = {
+      exactNames: keywords.exactNames,
+      tickerCode: normalized,
+    };
+    const broadMatched = broadSettled
+      .flatMap((r) => (r.status === "fulfilled" ? r.value : []))
+      .filter((item) => matchesLocalMediaArticle(item, usKeywords));
+
+    const seen = new Set<string>();
+    const combined: NewsItem[] = [];
+    for (const item of [...broadMatched.slice(0, 4), ...targeted.slice(0, 6)]) {
+      const key = item.title.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      combined.push(item);
+      if (combined.length >= 8) break;
+    }
+    return combined;
+  }
+
   const dotIdx = normalized.lastIndexOf(".");
   if (dotIdx <= 0) return [];
   const suffix = normalized.slice(dotIdx);
