@@ -35,6 +35,15 @@ export default function SecurityPage() {
   async function startEnroll() {
     setError("");
     setEnrolling(true);
+    // 이전에 중단된 미인증(unverified) TOTP 팩터가 남아 있으면 먼저 정리해 중복 등록 오류를 막는다.
+    const { data: existingFactors } = await supabase.auth.mfa.listFactors();
+    const staleFactors = (existingFactors?.all ?? []).filter(
+      (f) => f.factor_type === "totp" && f.status !== "verified",
+    );
+    for (const stale of staleFactors) {
+      await supabase.auth.mfa.unenroll({ factorId: stale.id });
+    }
+
     const { data, error: enrollError } = await supabase.auth.mfa.enroll({
       factorType: "totp",
       issuer: "nescio",

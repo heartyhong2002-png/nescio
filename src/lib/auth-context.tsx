@@ -12,6 +12,8 @@ import { createClient } from "./supabase/client";
 type AuthContextValue = {
   user: User | null;
   loading: boolean;
+  sendEmailOtp: (email: string) => Promise<{ error: string | null }>;
+  verifyEmailOtp: (email: string, token: string) => Promise<{ error: string | null }>;
   signIn: (email: string, password: string) => Promise<{ error: string | null }>;
   // needsEmailConfirm: Supabase "Confirm email"이 켜져 있으면 signUp이 성공해도 세션이 안 생긴다
   // (링크를 눌러야 로그인됨). 이 경우를 호출부가 구분 못 하면, 세션 없는(=user null) 상태로
@@ -25,11 +27,18 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 // Supabase 에러 메시지를 그대로 노출하면 영어라 초보 투자자 타겟과 안 맞는다 — 자주 나오는
 // 케이스만 한글로 옮기고, 나머지는 원문을 그대로 보여준다(완전히 안 보여주는 것보다 낫다).
 function translateAuthError(message: string): string {
-  if (message.includes("already registered")) return "이미 가입된 이메일이에요.";
-  if (message.includes("Invalid login credentials")) return "이메일 또는 비밀번호가 올바르지 않아요.";
-  if (message.includes("Password should be at least")) return "비밀번호는 최소 6자 이상이어야 해요.";
-  if (message.includes("Unable to validate email")) return "올바른 이메일 형식이 아니에요.";
-  if (message.includes("Email not confirmed")) return "이메일 인증이 필요해요. 받은 메일함을 확인해주세요.";
+  const lower = message.toLowerCase();
+  if (lower.includes("already registered")) return "이미 가입된 이메일이에요.";
+  if (lower.includes("invalid login credentials")) return "이메일 또는 비밀번호가 올바르지 않아요.";
+  if (lower.includes("password should be at least")) return "비밀번호는 최소 6자 이상이어야 해요.";
+  if (lower.includes("unable to validate email")) return "올바른 이메일 형식이 아니에요.";
+  if (lower.includes("email not confirmed")) return "이메일 인증이 필요해요. 받은 메일함을 확인해주세요.";
+  if (lower.includes("token has expired") || lower.includes("invalid") && lower.includes("otp")) {
+    return "인증코드가 만료되었거나 올바르지 않아요. 다시 확인하거나 새 코드를 받아주세요.";
+  }
+  if (lower.includes("rate limit") || lower.includes("too many requests") || lower.includes("for security purposes")) {
+    return "요청이 너무 잦아요. 잠시 후 다시 시도하거나 아래 '비밀번호로 로그인'을 이용해 주세요.";
+  }
   return message;
 }
 
@@ -63,6 +72,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       user,
       loading,
+      async sendEmailOtp(email) {
+        const { error } = await supabase.auth.signInWithOtp({
+          email,
+          options: { shouldCreateUser: true },
+        });
+        return { error: error ? translateAuthError(error.message) : null };
+      },
+      async verifyEmailOtp(email, token) {
+        const { error } = await supabase.auth.verifyOtp({
+          email,
+          token,
+          type: "email",
+        });
+        return { error: error ? translateAuthError(error.message) : null };
+      },
       async signIn(email, password) {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         return { error: error ? translateAuthError(error.message) : null };
