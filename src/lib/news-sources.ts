@@ -9,7 +9,7 @@ import {
   LOCAL_NAME_MAP,
   type NewsLanguage,
 } from "./overseas-news-helpers";
-import { isOverseasTicker, normalizeOverseasTicker } from "./overseas-stocks";
+import { isOverseasTicker, isUsTicker, normalizeOverseasTicker, toYahooTicker } from "./overseas-stocks";
 import { serverEnv } from "./server-env";
 import { NewsItem } from "./types";
 
@@ -211,7 +211,7 @@ async function getNewsFromGoogleNewsWithLocale(
   });
 }
 
-async function getNewsFromGoogleNews(query: string, language: "ko" | "en", limit: number): Promise<NewsItem[]> {
+export async function getNewsFromGoogleNews(query: string, language: "ko" | "en", limit: number): Promise<NewsItem[]> {
   const locale = language === "ko" ? { hl: "ko", gl: "KR", ceid: "KR:ko" } : { hl: "en-US", gl: "US", ceid: "US:en" };
   return getNewsFromGoogleNewsWithLocale(query, locale, language, limit);
 }
@@ -228,11 +228,11 @@ function withTimeoutPromise<T>(promise: Promise<T>, timeoutMs: number, label: st
 
 async function resolveOverseasEnglishName(ticker: string): Promise<string | undefined> {
   try {
-    const normalized = normalizeOverseasTicker(ticker);
+    const yahooTicker = toYahooTicker(ticker);
     const quote = (await withTimeoutPromise(
-      yahooFinance.quote(normalized),
+      yahooFinance.quote(yahooTicker),
       YAHOO_NEWS_TIMEOUT_MS,
-      `Yahoo 영문명 조회(${normalized})`,
+      `Yahoo 영문명 조회(${yahooTicker})`,
     )) as { shortName?: string; longName?: string } | null | undefined;
     const raw = (quote?.shortName || quote?.longName || "").trim();
     return raw || undefined;
@@ -301,8 +301,10 @@ export async function getNewsMultiSource(
   options?: { translate?: boolean },
 ): Promise<NewsItem[]> {
   const overseas = !!ticker && isOverseasTicker(ticker);
+  const usStock = !!ticker && isUsTicker(ticker);
   const normalizedTicker = ticker ? normalizeOverseasTicker(ticker) : undefined;
-  const koQuery = overseas ? extractKoreanSearchName(name) : name;
+  const yahooTicker = normalizedTicker ? toYahooTicker(normalizedTicker) : undefined;
+  const koQuery = overseas ? extractKoreanSearchName(name, normalizedTicker) : name;
 
   let englishName = extractEnglishSearchName(name, normalizedTicker);
   if (overseas && !englishName && normalizedTicker) {
@@ -317,7 +319,7 @@ export async function getNewsMultiSource(
         { label: "네이버", promise: getNewsFromNaver(koQuery) },
         { label: "다음뉴스", promise: getNewsFromDaum(koQuery) },
         { label: "구글뉴스(국내)", promise: getNewsFromGoogleNews(koQuery, "ko", 6) },
-        ...(normalizedTicker
+        ...(normalizedTicker && !usStock
           ? [
               {
                 label: "현지 언론사 직접 피드",
@@ -338,9 +340,9 @@ export async function getNewsMultiSource(
               },
             ]
           : []),
-        ...(englishName ? [{ label: "구글뉴스(해외)", promise: getNewsFromGoogleNews(englishName, "en", 10) }] : []),
-        ...(englishName || normalizedTicker
-          ? [{ label: "Yahoo Finance 뉴스", promise: getNewsFromYahooFinance(englishName || normalizedTicker!) }]
+        ...(englishName && !usStock ? [{ label: "구글뉴스(해외)", promise: getNewsFromGoogleNews(englishName, "en", 10) }] : []),
+        ...(yahooTicker || englishName
+          ? [{ label: "Yahoo Finance 뉴스", promise: getNewsFromYahooFinance(yahooTicker || englishName!) }]
           : []),
       ]
     : [

@@ -2,7 +2,7 @@
 
 import { memo, useEffect, useState } from "react";
 import type { StockConsensus } from "@/lib/consensus-types";
-import { formatPriceWithUnit, isOverseasStockTicker } from "@/lib/format";
+import { formatPriceWithUnit, isOverseasStockTicker, isUsStockTicker } from "@/lib/format";
 import { formatTwdRevenueKorean } from "@/lib/twse-monthly-revenue";
 
 type ConsensusState = { ticker: string; data: StockConsensus | null; error: boolean };
@@ -42,6 +42,7 @@ export const StockConsensusCard = memo(function StockConsensusCard({ ticker }: {
 
   const current = state.ticker === ticker ? state : null;
   const overseas = current?.data?.isOverseas ?? isOverseasStockTicker(ticker);
+  const usStock = isUsStockTicker(ticker);
   const overseasSummary = current?.data?.overseasSummary ?? null;
   const twseRevenue = current?.data?.twseMonthlyRevenue ?? null;
   const twseDividend = current?.data?.twseDividend ?? null;
@@ -236,18 +237,12 @@ export const StockConsensusCard = memo(function StockConsensusCard({ ticker }: {
             )}
 
             {reports.length > 0 && (
-              <div className="stock-consensus-reports" aria-label="현지 증권사 리포트 목록">
+              <div className="stock-consensus-reports" aria-label={usStock ? "월가 IB 투자의견 이력" : "현지 증권사 리포트 목록"}>
                 {reports.map((report) => {
                   const href = report.attachUrl || undefined;
-                  return (
-                    <a
-                      key={report.nid}
-                      className="stock-consensus-report"
-                      href={href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label={`${report.brokerName} 리포트 ${report.title} 원문 새 창에서 보기`}
-                    >
+                  const rowCurrency = overseasSummary?.currency ?? (usStock ? "USD" : "CNY");
+                  const rowContent = (
+                    <>
                       <div className="stock-consensus-firm">
                         <strong>{report.brokerName}</strong>
                         <span>{report.writeDate}</span>
@@ -261,12 +256,32 @@ export const StockConsensusCard = memo(function StockConsensusCard({ ticker }: {
                         <span>목표가</span>
                         <strong>
                           {report.targetPrice
-                            ? formatPriceWithUnit(report.targetPrice, overseasSummary?.currency ?? "CNY")
+                            ? formatPriceWithUnit(report.targetPrice, rowCurrency)
                             : "미제시"}
                         </strong>
+                        {report.prevTargetPrice && report.targetPrice && (
+                          <small>이전 {formatPriceWithUnit(report.prevTargetPrice, rowCurrency)}</small>
+                        )}
                       </div>
-                      <span className="stock-consensus-open" aria-hidden="true">↗</span>
+                      {href ? <span className="stock-consensus-open" aria-hidden="true">↗</span> : <span aria-hidden="true" />}
+                    </>
+                  );
+
+                  return href ? (
+                    <a
+                      key={report.nid}
+                      className="stock-consensus-report"
+                      href={href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`${report.brokerName} 리포트 ${report.title} 원문 새 창에서 보기`}
+                    >
+                      {rowContent}
                     </a>
+                  ) : (
+                    <div key={report.nid} className="stock-consensus-report">
+                      {rowContent}
+                    </div>
                   );
                 })}
               </div>

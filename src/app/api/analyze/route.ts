@@ -438,6 +438,18 @@ const OVERSEAS_MARKET_META: Record<string, { label: string; fxHint: string }> = 
     label: "말레이시아거래소(BURSA, MYR 링깃)",
     fxHint: "말레이시아 링깃(MYR) 환율, 아세안 금융·전력 인프라·반도체 후공정 업황과의 연관성이 확인될 때 자연스럽게 연결해라.",
   },
+  NASDAQ: {
+    label: "미국 나스닥(NASDAQ, USD 달러)",
+    fxHint: "원/달러(USD) 환율 흐름과 미국 정규장(한국시간 밤~새벽 마감, 시차 반영) 기준 시세·빅테크/금리·연준(Fed) 정책과의 연관성이 확인될 때 자연스럽게 연결해라.",
+  },
+  NYSE: {
+    label: "미국 뉴욕증권거래소(NYSE, USD 달러)",
+    fxHint: "원/달러(USD) 환율 흐름과 미국 정규장(한국시간 밤~새벽 마감, 시차 반영) 기준 시세·미국 경기/금리 지표와의 연관성이 확인될 때 자연스럽게 연결해라.",
+  },
+  AMEX: {
+    label: "미국 아메리칸증권거래소(AMEX, USD 달러)",
+    fxHint: "원/달러(USD) 환율 흐름과 미국 정규장(한국시간 밤~새벽 마감, 시차 반영) 기준 시세·ETF/지수 흐름과의 연관성이 확인될 때 자연스럽게 연결해라.",
+  },
 };
 
 function buildRawAnalysisPrompt(

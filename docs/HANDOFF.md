@@ -19,6 +19,40 @@
 
 ---
 
+# Handoff notes (2026-12-01) — 미국 증시 영문/한국어 뉴스 · 월가 IB 투자의견 이력 · AI 원인 분석 구축
+
+## 최신 인계 — 미국 주식 뉴스·월가 IB 컨센서스(`upgradeDowngradeHistory`)·AI 브리핑 연동 (2026-12-01)
+
+### 1. 변경 파일 목록 (데이터·시세 세션 담당 파일 및 `page.tsx`/`watchlist/add` 미접촉 확인)
+- **미국 대표주 영문/한글 매핑 & 미국 Google News RSS 로케일**: `src/lib/overseas-news-helpers.ts`, `src/lib/news-sources.ts`
+- **월가 IB 투자의견 이력(`upgradeDowngradeHistory`) + AI 3줄 요약**: `src/app/api/stock/[ticker]/consensus/route.ts`, `src/lib/consensus-analyzer.ts`
+- **미국 3대 거래소(`NASDAQ`/`NYSE`/`AMEX`) 시세·원/달러 환율·시차 맥락**: `src/app/api/analyze/route.ts`
+- **상세 컨센서스 카드 IB 이력 UI 보강**: `src/components/StockConsensusCard.tsx`
+- **단위 테스트**: `tests/overseas-briefing.test.mjs`
+
+### 2. 핵심 구현 내용
+- **미국 증시 다중 뉴스 수집 (`overseas-news-helpers.ts`, `news-sources.ts`)**:
+  - `GLOBAL_NAME_MAP` 및 `US_KO_NAME_MAP`에 미국 주요 대표주·ETF(`AAPL`, `NVDA`, `MSFT`, `TSLA`, `AMZN`, `META`, `GOOGL`, `AVGO`, `PLTR`, `LLY`, `BRK.B`, `SPY`, `QQQ` 등 24종)를 등록했습니다.
+  - 미국 종목(`isUsTicker`) 판별 시 `"{영문명} OR {티커} stock"` 미국 영문 Google News RSS(`hl=en-US&gl=US&ceid=US:en`), 네이버/다음/국문 Google News(`"{한글명}"`), `yahooFinance.search(toYahooTicker(ticker))`를 병렬 수집하고 2단계 청크 번역 파이프라인으로 한국어 제목을 생성합니다(`BRK.B` → `BRK-B` 자동 변환 포함).
+- **월가 IB 컨센서스 & 3줄 AI 요약 (`/api/stock/[ticker]/consensus`, `consensus-analyzer.ts`)**:
+  - 미국 티커 요청 시 `yahooFinance.quoteSummary(toYahooTicker(ticker), { modules: ["financialData", "recommendationTrend", "earningsTrend", "upgradeDowngradeHistory"] })`를 호출하고 `extractUsIbReports`로 최신 IB 투자의견·목표가 변동 이력 최대 6건을 `AnalystReport[]`로 매핑합니다.
+  - `"{영문명} analyst price target OR upgrade OR downgrade"` Google News RSS(5건)와 IB 이력을 함께 `analyzeOverseasConsensus`에 전달해 월가 IB 의견·목표가 조정 배경을 담은 초보자용 3줄 AI 요약을 생성합니다(`StockConsensusCard.tsx`에서 `attachUrl` 없는 IB 행의 불필요한 외부 링크 화살표 제거 및 이전 목표가 표기).
+- **미국 주식 AI 브리핑 (`/api/analyze`)**:
+  - `OVERSEAS_MARKET_META`에 `NASDAQ`, `NYSE`, `AMEX` (`USD 달러`)를 추가해 원/달러(`USD`) 환율 흐름과 미국 정규장 시차(한국시간 밤~새벽 마감) 기준 지침을 1단계 프롬프트에 반영했습니다.
+
+### 3. 실측 및 품질 게이트 검증 결과 (2026-12-01)
+- **실제 미국 종목 4종 실측 (`AAPL`, `NVDA`, `TSLA`, `BRK.B`)**:
+  - `AAPL`: 애널리스트 38명(목표가 `$347.36`), IB 이력 3건+(China Renaissance Buy `$425`, Bernstein Buy `$380`, JP Morgan Overweight `$355`), 뉴스 `15 → 6`건 `6/6` 번역(`719ms`).
+  - `NVDA`: 애널리스트 59명(목표가 `$242.26`), IB 이력 3건+(StoneX Buy `$270`, Rosenblatt Buy `$300`, Needham Buy `$200`), 뉴스 `16 → 6`건 `6/6` 번역(`730ms`).
+  - `TSLA`: 애널리스트 41명(목표가 `$421.98`), IB 이력 3건+(CLSA Outperform `$520`, UBS Neutral `$430`, Seaport Global Buy `$475`), 뉴스 `16 → 6`건 `6/6` 번역(`888ms`).
+  - `BRK.B` (`yahoo=BRK-B`): 애널리스트 3명(목표가 `$564.67`), IB 이력 3건+(Argus Research Hold, UBS Buy `$628`), 뉴스 `13 → 6`건 `6/6` 번역(`758ms`).
+- `npm test`: **57/57 통과**
+- `npm run lint`: **0 errors** 통과
+- `npx tsc --noEmit`: **0 errors** 통과
+- `npm run build`: Next.js 16.3.7 프로덕션 빌드 성공
+
+---
+
 # Handoff notes (2026-11-30) — 동북아·동남아 다국어 뉴스 전용 번역 파이프라인 분리 및 동남아 언어·통화 방어 고도화
 
 ## 최신 인계 — 수집·번역·분석 3단계 분리 및 동남아 5개국 번역·브리핑 품질 고도화 (2026-11-30)

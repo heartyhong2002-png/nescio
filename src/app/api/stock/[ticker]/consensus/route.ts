@@ -16,7 +16,9 @@ import { fetchTdnetDisclosures } from "@/lib/tdnet-disclosures";
 import { fetchTwseDividend } from "@/lib/twse-dividend";
 import { fetchTwseMonthlyRevenue } from "@/lib/twse-monthly-revenue";
 import { fetchVndirectReports } from "@/lib/vndirect-reports";
-import { inferCurrencyFromTicker, isOverseasTicker, normalizeOverseasTicker } from "@/lib/overseas-stocks";
+import { getNewsFromGoogleNews } from "@/lib/news-sources";
+import { extractEnglishSearchName } from "@/lib/overseas-news-helpers";
+import { inferCurrencyFromTicker, isOverseasTicker, isUsTicker, normalizeOverseasTicker, toYahooTicker } from "@/lib/overseas-stocks";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 
 const yahooFinance = new YahooFinance({ suppressNotices: ["yahooSurvey"] });
@@ -54,27 +56,106 @@ function extractEarningsRevision(summaryRes: Record<string, unknown> | null | un
   };
 }
 
+function formatEpochDateYmd(raw: unknown): string {
+  if (raw instanceof Date && !Number.isNaN(raw.getTime())) {
+    return raw.toISOString().slice(0, 10);
+  }
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    const ms = raw > 1e12 ? raw : raw * 1000;
+    const dt = new Date(ms);
+    if (!Number.isNaN(dt.getTime())) return dt.toISOString().slice(0, 10);
+  }
+  if (typeof raw === "string" && raw.trim()) {
+    const dt = new Date(raw);
+    if (!Number.isNaN(dt.getTime())) return dt.toISOString().slice(0, 10);
+  }
+  return "";
+}
+
+function buildIbActionTitle(action: string, toGrade: string, priceTargetAction: string): string {
+  const gradePart = toGrade ? ` (${toGrade})` : "";
+  if (action === "up") return `투자의견 상향${gradePart}`;
+  if (action === "down") return `투자의견 하향${gradePart}`;
+  if (action === "init") return `커버리지 개시${gradePart}`;
+  if (action === "reit") return `투자의견 재확인${gradePart}`;
+  if (priceTargetAction === "Raises") return `목표가 상향 · 의견 유지${gradePart}`;
+  if (priceTargetAction === "Lowers") return `목표가 하향 · 의견 유지${gradePart}`;
+  return `투자의견 유지${gradePart}`;
+}
+
+export function extractUsIbReports(summaryRes: Record<string, unknown> | null | undefined, limit = 6): AnalystReport[] {
+  const historyContainer = summaryRes?.upgradeDowngradeHistory as { history?: Array<Record<string, unknown>> } | undefined;
+  const rows = Array.isArray(historyContainer?.history) ? historyContainer.history : [];
+  const reports: AnalystReport[] = [];
+
+  for (let idx = 0; idx < rows.length && reports.length < limit; idx++) {
+    const row = rows[idx];
+    const firm = typeof row?.firm === "string" ? row.firm.trim() : "";
+    if (!firm) continue;
+    const writeDate = formatEpochDateYmd(row.epochGradeDate);
+    const toGrade = typeof row?.toGrade === "string" ? row.toGrade.trim() : "";
+    const fromGrade = typeof row?.fromGrade === "string" ? row.fromGrade.trim() : "";
+    const action = typeof row?.action === "string" ? row.action.trim().toLowerCase() : "";
+    const priceTargetAction = typeof row?.priceTargetAction === "string" ? row.priceTargetAction.trim() : "";
+    const targetPrice = finitePositive(row?.currentPriceTarget);
+    const prevTargetPrice = finitePositive(row?.priorPriceTarget);
+
+    const contentParts: string[] = [];
+    if (fromGrade && toGrade && fromGrade !== toGrade) {
+      contentParts.push(`${fromGrade} → ${toGrade}`);
+    } else if (toGrade) {
+      contentParts.push(toGrade);
+    }
+    if (prevTargetPrice && targetPrice && prevTargetPrice !== targetPrice) {
+      contentParts.push(`목표가 $${prevTargetPrice} → $${targetPrice}`);
+    } else if (targetPrice) {
+      contentParts.push(`목표가 $${targetPrice}`);
+    }
+
+    reports.push({
+      nid: `us-ib-${firm}-${writeDate || idx}-${idx}`,
+      title: buildIbActionTitle(action, toGrade, priceTargetAction),
+      content: contentParts.join(" · "),
+      brokerName: firm,
+      targetPrice,
+      prevTargetPrice,
+      opinion: toGrade || "의견 유지",
+      writeDate: writeDate || "최근",
+      attachUrl: null,
+    });
+  }
+  return reports;
+}
+
 async function fetchYahooOverseasSummary(normalized: string): Promise<Record<string, unknown> | null> {
+  const yahooTicker = toYahooTicker(normalized);
+  const usStock = isUsTicker(normalized);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`Yahoo quoteSummary 시간 초과(${normalized})`)), OVERSEAS_CONSENSUS_TIMEOUT_MS);
+    timer = setTimeout(() => reject(new Error(`Yahoo quoteSummary 시간 초과(${yahooTicker})`)), OVERSEAS_CONSENSUS_TIMEOUT_MS);
   });
+
+  const modules = usStock
+    ? (["financialData", "recommendationTrend", "earningsTrend", "upgradeDowngradeHistory"] as const)
+    : (["financialData", "recommendationTrend", "earningsTrend"] as const);
 
   try {
     const res = await Promise.race([
-      yahooFinance.quoteSummary(normalized, { modules: ["financialData", "recommendationTrend", "earningsTrend"] }),
+      yahooFinance.quoteSummary(yahooTicker, { modules: [...modules] }),
       timeout,
     ]);
     return (res ?? null) as Record<string, unknown> | null;
   } catch (err) {
     // 일부 종목에서 earningsTrend 모듈이 거부되는 경우 기본 모듈만으로 1회 재시도
     try {
-      const fallbackRes = await yahooFinance.quoteSummary(normalized, {
-        modules: ["financialData", "recommendationTrend"],
+      const fallbackRes = await yahooFinance.quoteSummary(yahooTicker, {
+        modules: usStock
+          ? ["financialData", "recommendationTrend", "upgradeDowngradeHistory"]
+          : ["financialData", "recommendationTrend"],
       });
       return (fallbackRes ?? null) as Record<string, unknown> | null;
     } catch {
-      console.warn(`[Consensus API] Yahoo quoteSummary 실패(${normalized}):`, err);
+      console.warn(`[Consensus API] Yahoo quoteSummary 실패(${yahooTicker}):`, err);
       return null;
     }
   } finally {
@@ -84,21 +165,27 @@ async function fetchYahooOverseasSummary(normalized: string): Promise<Record<str
 
 async function fetchOverseasConsensus(ticker: string): Promise<StockConsensus> {
   const normalized = normalizeOverseasTicker(ticker);
+  const usStock = isUsTicker(normalized);
   // 거래소 거래 통화 기준(예: 0700.HK는 재무보고 통화가 CNY이지만 주가·목표가는 HKD)
   const currency = inferCurrencyFromTicker(normalized);
+  const englishName = usStock ? extractEnglishSearchName(normalized, normalized) : undefined;
 
-  // Yahoo 글로벌 컨센서스 + 중국 리포트/공시 + 베트남 리포트(VNDIRECT) + 대만 월매출/배당 + 일본 적시공시(TDnet) 병렬 수집
-  const [summaryRes, cnReports, vnReports, cnAnnouncements, twseMonthlyRevenue, twseDividend, tdnetDisclosures] =
+  // Yahoo 글로벌 컨센서스 + (미국: analyst target 뉴스) + (아시아: 현지 리포트/공시) 병렬 수집
+  const [summaryRes, analystNews, cnReports, vnReports, cnAnnouncements, twseMonthlyRevenue, twseDividend, tdnetDisclosures] =
     await Promise.all([
       fetchYahooOverseasSummary(normalized),
-      fetchEastmoneyReports(normalized, 5).catch((): AnalystReport[] => []),
-      fetchVndirectReports(normalized, 5).catch((): AnalystReport[] => []),
-      fetchCnAnnouncements(normalized, 5).catch(() => []),
-      fetchTwseMonthlyRevenue(normalized).catch(() => null),
-      fetchTwseDividend(normalized).catch(() => null),
-      fetchTdnetDisclosures(normalized, 5).catch(() => []),
+      usStock
+        ? getNewsFromGoogleNews(`${englishName || normalized} analyst price target OR upgrade OR downgrade`, "en", 5).catch(() => [])
+        : Promise.resolve([]),
+      !usStock ? fetchEastmoneyReports(normalized, 5).catch((): AnalystReport[] => []) : Promise.resolve([]),
+      !usStock ? fetchVndirectReports(normalized, 5).catch((): AnalystReport[] => []) : Promise.resolve([]),
+      !usStock ? fetchCnAnnouncements(normalized, 5).catch(() => []) : Promise.resolve([]),
+      !usStock ? fetchTwseMonthlyRevenue(normalized).catch(() => null) : Promise.resolve(null),
+      !usStock ? fetchTwseDividend(normalized).catch(() => null) : Promise.resolve(null),
+      !usStock ? fetchTdnetDisclosures(normalized, 5).catch(() => []) : Promise.resolve([]),
     ]);
-  const localReports = cnReports.length > 0 ? cnReports : vnReports;
+  const usIbReports = usStock ? extractUsIbReports(summaryRes, 6) : [];
+  const localReports = usStock ? usIbReports : cnReports.length > 0 ? cnReports : vnReports;
 
   const fd = summaryRes?.financialData as Record<string, unknown> | undefined;
   const recTrend = summaryRes?.recommendationTrend as { trend?: Array<Record<string, unknown>> } | undefined;
@@ -131,9 +218,15 @@ async function fetchOverseasConsensus(ticker: string): Promise<StockConsensus> {
     overseasSummary.averageTargetPrice !== null ||
     overseasSummary.analystCount !== null ||
     overseasSummary.recommendationTrend !== null ||
-    earningsRevision !== null;
+    earningsRevision !== null ||
+    localReports.length > 0;
 
-  const aiAnalysis = hasData ? await analyzeOverseasConsensus(normalized, overseasSummary) : null;
+  const aiAnalysis = hasData
+    ? await analyzeOverseasConsensus(normalized, overseasSummary, {
+        reports: usStock ? usIbReports : undefined,
+        analystNews: usStock ? analystNews : undefined,
+      })
+    : null;
 
   return {
     ticker: normalized,
@@ -172,7 +265,7 @@ export async function GET(request: Request, context: { params: Promise<{ ticker:
     // 해외 상장 종목(.T/.SS/.SZ/.HK/.TW/.TWO)은 Yahoo Finance quoteSummary 기반 글로벌 컨센서스를 제공한다.
     if (isOverseasTicker(ticker)) {
       const normalized = normalizeOverseasTicker(ticker);
-      const cacheKey = `consensus:overseas:${normalized}:v5`;
+      const cacheKey = `consensus:overseas:${normalized}:v6`;
       const now = Date.now();
       const cached = cache.get(cacheKey);
       if (cached && cached.expiry > now) {

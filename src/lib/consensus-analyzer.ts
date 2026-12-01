@@ -6,6 +6,7 @@ import {
   OverseasConsensusSummary,
 } from "./consensus-types";
 import { formatPriceWithUnit } from "./format";
+import type { NewsItem } from "./types";
 
 // 인메모리 캐시 (TTL 2시간)
 const ANALYSIS_CACHE = new Map<string, { analysis: ConsensusAiReport; expiresAt: number }>();
@@ -324,20 +325,34 @@ const OVERSEAS_CONSENSUS_SYSTEM_PROMPT = `너는 글로벌·아시아 증시 애
 export async function analyzeOverseasConsensus(
   ticker: string,
   summary: OverseasConsensusSummary,
+  context?: { reports?: AnalystReport[]; analystNews?: NewsItem[] },
 ): Promise<ConsensusAiReport> {
   const ruleBased = generateOverseasRuleBasedAnalysis(summary);
-  if (summary.averageTargetPrice === null && !summary.recommendationTrend) {
+  if (summary.averageTargetPrice === null && !summary.recommendationTrend && !(context?.reports?.length)) {
     return ruleBased;
   }
 
   const roundedTarget = summary.averageTargetPrice !== null ? Math.round(summary.averageTargetPrice) : 0;
   const roundedCur = summary.currentPrice !== null ? Math.round(summary.currentPrice) : 0;
-  const cacheKey = `overseas|${ticker}|${summary.analystCount ?? 0}|${roundedTarget}|${roundedCur}|${PROMPT_VERSION}`;
+  const latestIbKey = context?.reports?.[0] ? `${context.reports[0].brokerName}:${context.reports[0].writeDate}` : "";
+  const cacheKey = `overseas|${ticker}|${summary.analystCount ?? 0}|${roundedTarget}|${roundedCur}|${latestIbKey}|${PROMPT_VERSION}`;
   const now = Date.now();
   const cached = ANALYSIS_CACHE.get(cacheKey);
   if (cached && now < cached.expiresAt) {
     return cached.analysis;
   }
+
+  const ibLines = (context?.reports ?? [])
+    .slice(0, 6)
+    .map(
+      (r) =>
+        `- ${r.writeDate} ${r.brokerName}: ${r.title}${r.targetPrice ? ` (목표가 ${formatPriceWithUnit(r.targetPrice, summary.currency)})` : ""}`,
+    )
+    .join("\n");
+  const newsLines = (context?.analystNews ?? [])
+    .slice(0, 5)
+    .map((n) => `- ${n.title} (${n.source || "외신"})`)
+    .join("\n");
 
   const prompt = `종목: ${ticker} (통화: ${summary.currency})
 현재가: ${formatPriceWithUnit(summary.currentPrice, summary.currency)}
@@ -349,9 +364,9 @@ export async function analyzeOverseasConsensus(
     summary.recommendationTrend
       ? `강력매수 ${summary.recommendationTrend.strongBuy}, 매수 ${summary.recommendationTrend.buy}, 중립 ${summary.recommendationTrend.hold}, 매도 ${summary.recommendationTrend.sell}, 강력매도 ${summary.recommendationTrend.strongSell}`
       : "없음"
-  }
+  }${ibLines ? `\n\n[최근 글로벌/월가 IB 투자의견 이력]\n${ibLines}` : ""}${newsLines ? `\n\n[최근 애널리스트 목표가·의견 관련 뉴스]\n${newsLines}` : ""}
 
-위 수치만 근거로 초보자가 이해하기 쉽게 3문장 이내 요약(summary)과 핵심 포인트 2~3개(keyDrivers)를 JSON으로 작성해줘.`;
+위 수치와 IB 의견·뉴스 근거만 바탕으로 초보자가 이해하기 쉽게 3문장 이내 요약(summary)과 핵심 포인트 2~3개(keyDrivers)를 한국어 JSON으로 작성해줘.`;
 
   let aiText = "";
   const groqKey = serverEnv("GROQ_API_KEY");

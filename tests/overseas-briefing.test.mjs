@@ -4,6 +4,7 @@ import {
   formatPriceWithUnit,
   getMarketBadgeLabel,
   isOverseasStockTicker,
+  isUsStockTicker,
 } from "../src/lib/format.ts";
 import {
   extractEnglishSearchName,
@@ -137,6 +138,23 @@ test("extractLocalNewsConfig resolves country-specific Google News RSS locales a
   assert.equal(extractLocalNewsConfig("BCA", "BBCA.JK")?.language, "id");
   assert.equal(extractLocalNewsConfig("DBS", "D05.SI")?.hl, "en-SG");
   assert.equal(extractLocalNewsConfig("Maybank", "1155.KL")?.hl, "en-MY");
+
+  // US stocks (AAPL, NVDA, BRK.B, SPY)
+  assert.equal(isUsStockTicker("AAPL"), true);
+  assert.equal(isUsStockTicker("BRK.B"), true);
+  assert.equal(isOverseasStockTicker("NVDA"), true);
+  assert.equal(formatPriceWithUnit(152.55, "USD"), "152.55 USD");
+  assert.equal(extractKoreanSearchName("Apple", "AAPL"), "애플");
+  assert.equal(extractKoreanSearchName("엔비디아 (Nvidia)", "NVDA"), "엔비디아");
+  assert.equal(extractEnglishSearchName("버크셔 해서웨이", "BRK.B"), "Berkshire Hathaway");
+  assert.deepEqual(extractLocalNewsConfig("엔비디아 (Nvidia)", "NVDA"), {
+    hl: "en-US",
+    gl: "US",
+    ceid: "US:en",
+    language: "en",
+    label: "구글뉴스(미국)",
+    query: "Nvidia OR NVDA stock",
+  });
 });
 
 test("calculateOverseasConsensusScore computes weighted score from trend or recommendationKey", () => {

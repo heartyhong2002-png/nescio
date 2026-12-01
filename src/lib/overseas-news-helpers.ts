@@ -87,6 +87,55 @@ export const GLOBAL_NAME_MAP: Record<string, string> = {
   "1155.KL": "Maybank Malayan Banking",
   "1295.KL": "Public Bank Malaysia",
   "5347.KL": "Tenaga Nasional Malaysia",
+
+  // 미국 주요 대표주 & ETF (NASDAQ / NYSE / AMEX)
+  AAPL: "Apple",
+  NVDA: "Nvidia",
+  MSFT: "Microsoft",
+  TSLA: "Tesla",
+  AMZN: "Amazon",
+  META: "Meta Platforms",
+  GOOGL: "Alphabet Google",
+  GOOG: "Alphabet Google",
+  AVGO: "Broadcom",
+  PLTR: "Palantir",
+  LLY: "Eli Lilly",
+  "BRK.B": "Berkshire Hathaway",
+  SPY: "S&P 500 SPY",
+  QQQ: "Nasdaq 100 QQQ",
+  AMD: "AMD Advanced Micro Devices",
+  INTC: "Intel",
+  NFLX: "Netflix",
+  V: "Visa",
+  COST: "Costco",
+  MU: "Micron Technology",
+  JPM: "JPMorgan Chase",
+  WMT: "Walmart",
+  DIS: "Disney",
+  BA: "Boeing",
+};
+
+const US_KO_NAME_MAP: Record<string, string> = {
+  AAPL: "애플",
+  NVDA: "엔비디아",
+  MSFT: "마이크로소프트",
+  TSLA: "테슬라",
+  AMZN: "아마존",
+  META: "메타",
+  GOOGL: "구글 알파벳",
+  GOOG: "구글 알파벳",
+  AVGO: "브로드컴",
+  PLTR: "팔란티어",
+  LLY: "일라이 릴리",
+  "BRK.B": "버크셔 해서웨이",
+  SPY: "S&P 500",
+  QQQ: "나스닥 100",
+  AMD: "AMD",
+  INTC: "인텔",
+  NFLX: "넷플릭스",
+  V: "비자",
+  COST: "코스트코",
+  MU: "마이크론",
 };
 
 function hasHangul(value: string): boolean {
@@ -94,10 +143,15 @@ function hasHangul(value: string): boolean {
 }
 
 /** "도요타자동차 (Toyota)" 같은 표시명에서 한국어 검색용 이름을 추린다. */
-export function extractKoreanSearchName(name: string): string {
+export function extractKoreanSearchName(name: string, ticker?: string): string {
   const trimmed = name.trim();
   const withoutParen = trimmed.replace(/\s*\([^)]*\)\s*/g, " ").replace(/\s+/g, " ").trim();
-  return withoutParen && hasHangul(withoutParen) ? withoutParen : trimmed;
+  if (withoutParen && hasHangul(withoutParen)) return withoutParen;
+  if (ticker) {
+    const koMapped = US_KO_NAME_MAP[ticker.trim().toUpperCase()];
+    if (koMapped) return koMapped;
+  }
+  return trimmed;
 }
 
 /**
@@ -224,6 +278,21 @@ export function extractLocalNewsConfig(
 ): LocalNewsLocaleConfig | null {
   if (!ticker) return null;
   const normalized = ticker.trim().toUpperCase();
+
+  // 미국 주식/ETF (접미사 없음 또는 클래스주 .A/.B 형태): 미국 영문 Google News RSS
+  if (/^[A-Z]{1,5}(\.[A-Z])?$/.test(normalized)) {
+    const englishName = (shortName || extractEnglishSearchName(name, normalized) || "").trim();
+    const query = englishName ? `${englishName} OR ${normalized} stock` : `${normalized} stock`;
+    return {
+      hl: "en-US",
+      gl: "US",
+      ceid: "US:en",
+      language: "en",
+      label: "구글뉴스(미국)",
+      query,
+    };
+  }
+
   const dotIdx = normalized.lastIndexOf(".");
   if (dotIdx <= 0) return null;
 
