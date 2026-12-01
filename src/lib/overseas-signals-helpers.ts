@@ -1,8 +1,22 @@
 import type { StockMultiSignals } from "./stock-signals";
 import type { Currency } from "./types";
 
-// 주요 아시아 섹터별 동종 업종(Peer) 매핑
+// 주요 미국·아시아 섹터별 동종 업종(Peer) 매핑
 const OVERSEAS_PEER_GROUPS: Array<{ tickers: string[] }> = [
+  // 미국 반도체·AI 칩
+  { tickers: ["NVDA", "AMD", "AVGO", "TSM", "INTC", "MU", "QCOM", "ARM"] },
+  // 미국 빅테크
+  { tickers: ["AAPL", "MSFT", "GOOGL", "AMZN", "META"] },
+  // 미국 전기차·모빌리티
+  { tickers: ["TSLA", "GM", "F", "RIVN"] },
+  // 미국 클라우드·소프트웨어
+  { tickers: ["PLTR", "CRM", "ORCL", "SNOW", "NFLX"] },
+  // 미국 금융·가치주
+  { tickers: ["BRK.B", "JPM", "V", "BAC"] },
+  // 미국 소비재·헬스케어
+  { tickers: ["COST", "WMT", "KO", "SBUX", "LLY"] },
+  // 미국 대표 ETF
+  { tickers: ["SPY", "QQQ", "VOO", "SCHD", "SOXX", "TLT"] },
   { tickers: ["2330.TW", "2454.TW", "8035.T", "6857.T", "0981.HK", "6146.T"] },
   { tickers: ["7203.T", "7267.T", "1211.HK", "002594.SZ", "300750.SZ", "2015.HK"] },
   { tickers: ["0700.HK", "9988.HK", "3690.HK", "9618.HK", "1810.HK", "9888.HK"] },
@@ -17,6 +31,7 @@ const OVERSEAS_PEER_GROUPS: Array<{ tickers: string[] }> = [
 ];
 
 const FALLBACK_MARKET_PEERS: Record<string, string[]> = {
+  US: ["AAPL", "NVDA", "MSFT", "GOOGL", "AMZN"],
   TSE: ["7203.T", "6758.T", "8035.T", "8058.T", "9984.T"],
   SSE: ["600519.SS", "601318.SS", "600036.SS", "601899.SS"],
   SZSE: ["300750.SZ", "002594.SZ", "000858.SZ", "000333.SZ"],
@@ -41,6 +56,7 @@ function inferMarketKey(ticker: string): string {
   if (u.endsWith(".JK")) return "IDX";
   if (u.endsWith(".BK")) return "SET";
   if (u.endsWith(".KL")) return "BURSA";
+  if (/^[A-Z]{1,5}(\.[A-Z])?$/.test(u)) return "US";
   return "HKEX";
 }
 
@@ -83,11 +99,16 @@ export function calcRsi14FromCloses(closes: number[]): number | null {
 
 function formatCurrencyValue(value: number, currency?: Currency): string {
   const formatted = value.toLocaleString("ko-KR", { maximumFractionDigits: 2 });
+  if (currency === "USD") return `${formatted} USD`;
   if (currency === "JPY") return `${formatted}엔`;
   if (currency === "CNY") return `${formatted}위안`;
   if (currency === "HKD") return `${formatted} HKD`;
   if (currency === "TWD") return `${formatted} TWD`;
   if (currency === "SGD") return `${formatted} SGD`;
+  if (currency === "VND") return `${formatted} VND`;
+  if (currency === "IDR") return `${formatted} IDR`;
+  if (currency === "THB") return `${formatted} THB`;
+  if (currency === "MYR") return `${formatted} MYR`;
   return `${formatted}원`;
 }
 

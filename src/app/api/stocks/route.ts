@@ -3,7 +3,7 @@ import { serverEnv } from "@/lib/server-env";
 import { listMarketStocks } from "@/lib/krx";
 import { getNewListingStocks } from "@/lib/ipo-listings";
 import { searchDomesticStocksNaver } from "@/lib/naver-stock";
-import { ASIA_FEATURED_STOCKS, searchOverseasStocks } from "@/lib/overseas-stocks";
+import { OVERSEAS_FEATURED_STOCKS, searchOverseasStocks } from "@/lib/overseas-stocks";
 import { Market, Stock } from "@/lib/types";
 
 const MARKETS: Market[] = ["KOSPI", "KOSDAQ", "KONEX", "ETF", "ETN", "WARRANT"];
@@ -71,8 +71,8 @@ export async function GET(request?: Request) {
       }
     }
 
-    // 3. 아시아 주요 해외 대표주(일본·중국·홍콩·대만) 병합
-    for (const overseasStock of ASIA_FEATURED_STOCKS) {
+    // 3. 미국·아시아 주요 해외 대표주 병합
+    for (const overseasStock of OVERSEAS_FEATURED_STOCKS) {
       if (!stockMap.has(overseasStock.ticker)) {
         stockMap.set(overseasStock.ticker, overseasStock);
       }

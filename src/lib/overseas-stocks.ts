@@ -103,32 +103,77 @@ export function normalizeOverseasTicker(ticker: string): string {
   return ticker.trim().toUpperCase();
 }
 
+export function isDomesticTicker(ticker: string): boolean {
+  const normalized = normalizeOverseasTicker(ticker);
+  return /^\d{6}$/.test(normalized) || /^\d{4}[A-Z0-9]\d$/.test(normalized);
+}
+
+export function isUsTicker(ticker: string): boolean {
+  const normalized = normalizeOverseasTicker(ticker);
+  if (!normalized) return false;
+  if (OVERSEAS_SUFFIX_RULES.some((rule) => normalized.endsWith(rule.suffix))) return false;
+  return /^[A-Z]{1,5}(\.[A-Z])?$/.test(normalized);
+}
+
 export function isOverseasTicker(ticker: string): boolean {
   const normalized = normalizeOverseasTicker(ticker);
-  if (!normalized || !normalized.includes(".")) return false;
-  return OVERSEAS_SUFFIX_RULES.some((rule) => normalized.endsWith(rule.suffix));
+  if (!normalized) return false;
+  if (OVERSEAS_SUFFIX_RULES.some((rule) => normalized.endsWith(rule.suffix))) return true;
+  return isUsTicker(normalized);
+}
+
+/**
+ * Yahoo Finance 호출용 심볼 변환:
+ * - 미국 클래스 주식("BRK.B" -> "BRK-B", "BF.B" -> "BF-B")만 하이픈으로 변환
+ * - 아시아 거래소 접미사("7203.T", "2330.TW" 등)는 그대로 유지
+ */
+export function toYahooTicker(ticker: string): string {
+  const normalized = normalizeOverseasTicker(ticker);
+  if (isUsTicker(normalized) && normalized.includes(".")) {
+    return normalized.replace(".", "-");
+  }
+  return normalized;
+}
+
+/** Yahoo Finance 검색 심볼("BRK-B")을 Nescio 표준 미국 티커("BRK.B")로 복원 */
+export function fromYahooTicker(symbol: string): string {
+  const normalized = normalizeOverseasTicker(symbol);
+  if (/^[A-Z]{1,5}-[A-Z]$/.test(normalized)) {
+    return normalized.replace("-", ".");
+  }
+  return normalized;
 }
 
 export function inferMarketFromTicker(ticker: string): Market | null {
   const normalized = normalizeOverseasTicker(ticker);
   const matched = OVERSEAS_SUFFIX_RULES.find((rule) => normalized.endsWith(rule.suffix));
-  return matched ? matched.market : null;
+  if (matched) return matched.market;
+  if (isUsTicker(normalized)) {
+    const featured = FEATURED_BY_TICKER.get(normalized);
+    return featured ? featured.market : "NASDAQ";
+  }
+  return null;
 }
 
 export function inferCurrencyFromTicker(ticker: string): Currency {
   const normalized = normalizeOverseasTicker(ticker);
   const matched = OVERSEAS_SUFFIX_RULES.find((rule) => normalized.endsWith(rule.suffix));
-  return matched ? matched.currency : "KRW";
+  if (matched) return matched.currency;
+  if (isUsTicker(normalized)) return "USD";
+  return "KRW";
 }
 
 function inferTimezoneFromTicker(ticker: string): string {
   const normalized = normalizeOverseasTicker(ticker);
   const matched = OVERSEAS_SUFFIX_RULES.find((rule) => normalized.endsWith(rule.suffix));
-  return matched ? matched.timeZone : "Asia/Seoul";
+  if (matched) return matched.timeZone;
+  if (isUsTicker(normalized)) return "America/New_York";
+  return "Asia/Seoul";
 }
 
 const SUPPORTED_CURRENCIES = new Set<Currency>([
   "KRW",
+  "USD",
   "JPY",
   "CNY",
   "HKD",
@@ -230,8 +275,54 @@ export const ASIA_FEATURED_STOCKS: Stock[] = [
   { ticker: "5347.KL", name: "테나가나시오날 (Tenaga)", market: "BURSA" },
 ];
 
+// 미국 서학개미 대표주 및 핵심 ETF (NASDAQ · NYSE · AMEX)
+export const US_FEATURED_STOCKS: Stock[] = [
+  // 빅테크 · 반도체
+  { ticker: "AAPL", name: "애플 (Apple)", market: "NASDAQ" },
+  { ticker: "NVDA", name: "엔비디아 (NVIDIA)", market: "NASDAQ" },
+  { ticker: "MSFT", name: "마이크로소프트 (Microsoft)", market: "NASDAQ" },
+  { ticker: "GOOGL", name: "알파벳 A (Alphabet)", market: "NASDAQ" },
+  { ticker: "AMZN", name: "아마존 (Amazon)", market: "NASDAQ" },
+  { ticker: "META", name: "메타 (Meta Platforms)", market: "NASDAQ" },
+  { ticker: "TSLA", name: "테슬라 (Tesla)", market: "NASDAQ" },
+  { ticker: "AVGO", name: "브로드컴 (Broadcom)", market: "NASDAQ" },
+  { ticker: "AMD", name: "AMD (Advanced Micro Devices)", market: "NASDAQ" },
+  { ticker: "INTC", name: "인텔 (Intel)", market: "NASDAQ" },
+  { ticker: "MU", name: "마이크론 (Micron)", market: "NASDAQ" },
+  { ticker: "QCOM", name: "퀄컴 (Qualcomm)", market: "NASDAQ" },
+  { ticker: "ARM", name: "ARM 홀딩스 (Arm Holdings)", market: "NASDAQ" },
+  { ticker: "TSM", name: "TSMC ADR (Taiwan Semiconductor)", market: "NYSE" },
+  // 소프트웨어 · 성장주
+  { ticker: "PLTR", name: "팔란티어 (Palantir)", market: "NASDAQ" },
+  { ticker: "NFLX", name: "넷플릭스 (Netflix)", market: "NASDAQ" },
+  { ticker: "CRM", name: "세일즈포스 (Salesforce)", market: "NYSE" },
+  { ticker: "ORCL", name: "오라클 (Oracle)", market: "NYSE" },
+  { ticker: "SNOW", name: "스노우플레이크 (Snowflake)", market: "NYSE" },
+  // 헬스케어 · 소비재 · 금융
+  { ticker: "LLY", name: "일라이릴리 (Eli Lilly)", market: "NYSE" },
+  { ticker: "BRK.B", name: "버크셔 해서웨이 B (Berkshire Hathaway)", market: "NYSE" },
+  { ticker: "COST", name: "코스트코 (Costco)", market: "NASDAQ" },
+  { ticker: "WMT", name: "월마트 (Walmart)", market: "NYSE" },
+  { ticker: "KO", name: "코카콜라 (Coca-Cola)", market: "NYSE" },
+  { ticker: "SBUX", name: "스타벅스 (Starbucks)", market: "NASDAQ" },
+  { ticker: "JPM", name: "JP모건 (JPMorgan Chase)", market: "NYSE" },
+  { ticker: "V", name: "비자 (Visa)", market: "NYSE" },
+  // 대표 미국 ETF
+  { ticker: "SPY", name: "SPDR S&P 500 ETF (SPY)", market: "AMEX" },
+  { ticker: "QQQ", name: "Invesco QQQ Trust (QQQ)", market: "NASDAQ" },
+  { ticker: "VOO", name: "Vanguard S&P 500 ETF (VOO)", market: "AMEX" },
+  { ticker: "SCHD", name: "Schwab US Dividend ETF (SCHD)", market: "AMEX" },
+  { ticker: "SOXX", name: "iShares Semiconductor ETF (SOXX)", market: "NASDAQ" },
+  { ticker: "TLT", name: "iShares 20+ Year Treasury ETF (TLT)", market: "NASDAQ" },
+];
+
+export const OVERSEAS_FEATURED_STOCKS: Stock[] = [
+  ...US_FEATURED_STOCKS,
+  ...ASIA_FEATURED_STOCKS,
+];
+
 const FEATURED_BY_TICKER = new Map<string, Stock>(
-  ASIA_FEATURED_STOCKS.map((stock) => [stock.ticker.toUpperCase(), stock]),
+  OVERSEAS_FEATURED_STOCKS.map((stock) => [stock.ticker.toUpperCase(), stock]),
 );
 
 export function findFeaturedOverseasStock(ticker: string): Stock | null {
@@ -394,16 +485,29 @@ export function normalizeOverseasChartQuotes(
 // 외부 조회 함수 (실시간 검색 / 시세 요약 / 차트 이력 / 밸류에이션)
 // ---------------------------------------------------------------------------
 
+const US_EXCHANGE_MAP: Record<string, "NASDAQ" | "NYSE" | "AMEX"> = {
+  NMS: "NASDAQ",
+  NGM: "NASDAQ",
+  NCM: "NASDAQ",
+  NAS: "NASDAQ",
+  NYQ: "NYSE",
+  NYS: "NYSE",
+  ASE: "AMEX",
+  PCX: "AMEX",
+  BTS: "AMEX",
+  AMS: "AMEX",
+};
+
 /**
  * Yahoo Finance 실시간 검색 + 큐레이션 대표주 매칭.
- * 일본(.T), 중국(.SS/.SZ), 홍콩(.HK), 대만(.TW/.TWO) EQUITY 종목만 반환한다.
+ * 미국(NASDAQ/NYSE/AMEX) 및 아시아(일본·중국·홍콩·대만·동남아 5개국) EQUITY/ETF 종목을 반환한다.
  */
 export async function searchOverseasStocks(query: string): Promise<Stock[]> {
   const trimmed = query.trim();
   if (!trimmed) return [];
 
   const lower = trimmed.toLowerCase();
-  const localMatches = ASIA_FEATURED_STOCKS.filter(
+  const localMatches = OVERSEAS_FEATURED_STOCKS.filter(
     (s) => s.ticker.toLowerCase().includes(lower) || s.name.toLowerCase().includes(lower),
   );
 
@@ -423,14 +527,24 @@ export async function searchOverseasStocks(query: string): Promise<Stock[]> {
         const q = raw as {
           symbol?: string;
           quoteType?: string;
+          exchange?: string;
           shortname?: string;
           longname?: string;
         };
-        if (!q.symbol || q.quoteType !== "EQUITY") continue;
-        if (!isOverseasTicker(q.symbol)) continue;
-        const ticker = normalizeOverseasTicker(q.symbol);
+        if (!q.symbol || (q.quoteType !== "EQUITY" && q.quoteType !== "ETF")) continue;
+        const ticker = fromYahooTicker(q.symbol);
+        if (!isOverseasTicker(ticker)) continue;
         if (merged.has(ticker)) continue;
-        const market = inferMarketFromTicker(ticker);
+
+        let market: Market | null = null;
+        if (isUsTicker(ticker)) {
+          const exch = (q.exchange ?? "").toUpperCase();
+          market = US_EXCHANGE_MAP[exch] ?? null;
+          if (!market) continue; // 미국 정규 거래소 외 OTC/기타 제외
+        } else {
+          if (q.quoteType !== "EQUITY") continue;
+          market = inferMarketFromTicker(ticker);
+        }
         if (!market) continue;
         const name = (q.shortname || q.longname || ticker).trim();
         merged.set(ticker, { ticker, name, market });
@@ -446,11 +560,32 @@ export async function searchOverseasStocks(query: string): Promise<Stock[]> {
   });
 }
 
-/** 해외 주식 현재가·등락률·시가총액·통화 조회 */
+/** 해외 주식 현재가·등락률·시가총액·통화 조회 (미국 주식은 KIS HHDFS76200200 1순위 → Yahoo 폴백) */
 export async function fetchOverseasPriceSummary(ticker: string): Promise<Price> {
   const normalized = normalizeOverseasTicker(ticker);
   return cached(`overseas-quote:${normalized}`, QUOTE_CACHE_TTL_MS, async () => {
-    const quote = (await withTimeout(yahooFinance.quote(normalized), `${normalized} 시세`)) as Record<string, unknown>;
+    if (isUsTicker(normalized)) {
+      try {
+        const { fetchUsStockPriceKis } = await import("./kis");
+        const featuredMarket = FEATURED_BY_TICKER.get(normalized)?.market;
+        const preferred =
+          featuredMarket === "NASDAQ" || featuredMarket === "NYSE" || featuredMarket === "AMEX"
+            ? featuredMarket
+            : null;
+        const kisPrice = await withTimeout(
+          fetchUsStockPriceKis(normalized, preferred),
+          `${normalized} KIS 시세`,
+        );
+        if (kisPrice && kisPrice.close !== null && kisPrice.close > 0) {
+          return kisPrice;
+        }
+      } catch {
+        // KIS 미설정/오류/타임아웃 시 Yahoo Finance로 무중단 폴백
+      }
+    }
+
+    const yahooSymbol = toYahooTicker(normalized);
+    const quote = (await withTimeout(yahooFinance.quote(yahooSymbol), `${normalized} 시세`)) as Record<string, unknown>;
     return normalizeOverseasQuoteToPrice(quote, normalized);
   });
 }
@@ -468,11 +603,12 @@ export async function fetchOverseasPriceHistory(ticker: string, range: string): 
   if (!config) return [];
 
   const normalized = normalizeOverseasTicker(ticker);
+  const yahooSymbol = toYahooTicker(normalized);
   return cached(`overseas-history:${normalized}:${range}`, HISTORY_CACHE_TTL_MS, async () => {
     const period2 = new Date();
     const period1 = new Date(period2.getTime() - config.days * 24 * 60 * 60 * 1000);
     const chart = await withTimeout(
-      yahooFinance.chart(normalized, { period1, period2, interval: config.interval }),
+      yahooFinance.chart(yahooSymbol, { period1, period2, interval: config.interval }),
       `${normalized} 차트(${range})`,
     );
     const quotes = Array.isArray(chart?.quotes) ? chart.quotes : [];
@@ -483,8 +619,9 @@ export async function fetchOverseasPriceHistory(ticker: string, range: string): 
 /** 해외 주식 밸류에이션 지표 조회 (Valuation 인터페이스 100% 호환) */
 export async function fetchOverseasValuation(ticker: string): Promise<Valuation> {
   const normalized = normalizeOverseasTicker(ticker);
+  const yahooSymbol = toYahooTicker(normalized);
   return cached(`overseas-valuation:${normalized}`, VALUATION_CACHE_TTL_MS, async () => {
-    const quote = await withTimeout(yahooFinance.quote(normalized), `${normalized} 밸류에이션`);
+    const quote = await withTimeout(yahooFinance.quote(yahooSymbol), `${normalized} 밸류에이션`);
 
     let per = positiveOrNull(quote?.trailingPE) ?? positiveOrNull(quote?.forwardPE);
     let pbr = positiveOrNull(quote?.priceToBook);
@@ -500,7 +637,7 @@ export async function fetchOverseasValuation(ticker: string): Promise<Valuation>
     if (per === null || pbr === null || dividendYield === null) {
       try {
         const summary = await withTimeout(
-          yahooFinance.quoteSummary(normalized, { modules: ["summaryDetail", "defaultKeyStatistics"] }),
+          yahooFinance.quoteSummary(yahooSymbol, { modules: ["summaryDetail", "defaultKeyStatistics"] }),
           `${normalized} 상세 밸류에이션`,
         );
         const detail = summary?.summaryDetail;

@@ -5,10 +5,12 @@ import { fetchEastmoneyReports } from "./eastmoney-reports";
 import { formatPriceWithUnit } from "./format";
 import { fetchMacroIndicators } from "./macro-data";
 import {
-  ASIA_FEATURED_STOCKS,
+  fromYahooTicker,
   inferCurrencyFromTicker,
   inferMarketFromTicker,
   normalizeOverseasTicker,
+  OVERSEAS_FEATURED_STOCKS,
+  toYahooTicker,
 } from "./overseas-stocks";
 import type { PeerStockItem, StockDisclosureItem, StockMultiSignals } from "./stock-signals";
 import { calcRsi14FromCloses, formatOverseasSignalsForPrompt, selectOverseasPeerTickers } from "./overseas-signals-helpers";
@@ -50,9 +52,10 @@ function withTimeout<T>(promise: Promise<T>, fallback: T): Promise<T> {
 }
 
 async function fetchOverseasTechnicals(normalized: string) {
+  const yahooSymbol = toYahooTicker(normalized);
   const period1 = new Date(Date.now() - 375 * 24 * 60 * 60 * 1000);
   const res = await withTimeout(
-    yahooFinance.chart(normalized, { period1, interval: "1d" }),
+    yahooFinance.chart(yahooSymbol, { period1, interval: "1d" }),
     null,
   );
   const quotes = (res?.quotes ?? []).filter(
@@ -135,15 +138,17 @@ async function fetchOverseasPeers(normalized: string): Promise<PeerStockItem[]> 
   const peerTickers = selectOverseasPeerTickers(normalized, 4);
   if (peerTickers.length === 0) return [];
 
-  const quotes = await withTimeout(yahooFinance.quote(peerTickers), null);
+  const yahooPeers = peerTickers.map(toYahooTicker);
+  const quotes = await withTimeout(yahooFinance.quote(yahooPeers), null);
   const list = Array.isArray(quotes) ? quotes : quotes ? [quotes] : [];
-  const nameMap = new Map(ASIA_FEATURED_STOCKS.map((s) => [s.ticker, s.name]));
+  const nameMap = new Map(OVERSEAS_FEATURED_STOCKS.map((s) => [s.ticker, s.name]));
 
   return list
     .map((q) => {
       const rec = q as Record<string, unknown>;
-      const sym = typeof rec.symbol === "string" ? rec.symbol : "";
-      if (!sym) return null;
+      const rawSym = typeof rec.symbol === "string" ? rec.symbol : "";
+      if (!rawSym) return null;
+      const sym = fromYahooTicker(rawSym);
       const closePrice = finiteNum(rec.regularMarketPrice);
       const changeRateRaw = finiteNum(rec.regularMarketChangePercent);
       return {
@@ -157,9 +162,10 @@ async function fetchOverseasPeers(normalized: string): Promise<PeerStockItem[]> 
 }
 
 async function fetchYahooSignalModules(normalized: string): Promise<Record<string, unknown> | null> {
+  const yahooSymbol = toYahooTicker(normalized);
   return withTimeout(
     yahooFinance
-      .quoteSummary(normalized, {
+      .quoteSummary(yahooSymbol, {
         modules: ["financialData", "recommendationTrend", "majorHoldersBreakdown", "defaultKeyStatistics"],
       })
       .then((res) => (res ?? null) as Record<string, unknown> | null),

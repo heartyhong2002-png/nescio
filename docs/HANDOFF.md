@@ -72,6 +72,39 @@
 
 ---
 
+# Handoff notes (2026-12-01) — 미국 증시(NASDAQ · NYSE · AMEX) 시세 · 검색 · 차트 · 3대 지수 · 6대 시그널 구축
+
+## 최신 인계 — 미국 증시 데이터·시세·검색·3대 지수 파이프라인 완성 (2026-12-01)
+
+### 1. 변경 파일 목록 (비담당 파일 미접촉 확인: `news-sources.ts`, `/api/analyze`, `/api/stock/[ticker]/consensus`, `src/app/page.tsx`, `watchlist/add`, `stock/[ticker]`)
+- **공용 타입 · 티커 판별 · USD 포맷**: `src/lib/types.ts`, `src/lib/format.ts`
+- **KIS 미국 공식 API(HHDFS76200200 · FHKST03030200)**: `src/lib/kis.ts`
+- **미국 3대 지수 & API 연동**: `src/lib/overseas-indices.ts`, `src/app/api/market-indices/route.ts`
+- **미국 대표주 33종 · 실시간 검색 · 시세/차트/밸류에이션(`toYahooTicker`)**: `src/lib/overseas-stocks.ts`, `src/app/api/stocks/route.ts`
+- **미국 6대 시그널 Peer 매핑 및 심볼 변환**: `src/lib/overseas-signals.ts`, `src/lib/overseas-signals-helpers.ts`
+- **단위 테스트 확장**: `tests/overseas-stocks.test.mjs`
+
+### 2. 주요 계약 변경 및 구현 내용 (100% 하위 호환)
+- **티커 판별 규칙 개편**:
+  - `OverseasMarket`에 `"NASDAQ" | "NYSE" | "AMEX"`, `Currency`에 `"USD"`, `CountryCode`에 `"US"`(`🇺🇸 미국`), `MarketIndex["name"]`에 `"S&P500" | "나스닥" | "다우존스"`를 추가했습니다.
+  - `isDomesticTicker` (`^\d{6}$` 또는 `^\d{4}[A-Z0-9]\d$`)와 `isUsTicker` / `isUsStockTicker` (아시아 접미사가 아닌 `^[A-Z]{1,5}(\.[A-Z])?$`)를 분리하고, `isOverseasTicker` / `isOverseasStockTicker`가 아시아 접미사 + 미국 티커 모두 `true`를 반환하도록 확장했습니다.
+  - `toYahooTicker("BRK.B") -> "BRK-B"` / `fromYahooTicker("BRK-B") -> "BRK.B"` 변환 헬퍼를 적용해 클래스 주식도 Yahoo Finance에서 정상 조회됩니다.
+- **KIS 1순위 + Yahoo Finance 폴백 하이브리드**:
+  - `kis.ts`: 미국 3대 지수(`fetchUsIndicesKis`, `FHKST03030200`: `SPX`/`COMP`/`DJI`) 및 미국 주식 현재가상세(`fetchUsStockPriceKis`, `HHDFS76200200`: `EXCD=NAS|NYS|AMS`, `BRK.B`→`BRK/B`)를 추가했습니다.
+  - `overseas-indices.ts`: `fetchUsIndices()`를 신설해 KIS 우선 조회 후 누락/실패 지수만 Yahoo(`^GSPC`, `^IXIC`, `^DJI`)로 폴백(3분 캐시 · 15분 stale 폴백)하며 `/api/market-indices`에 병렬 연결했습니다.
+  - `overseas-stocks.ts`: `US_FEATURED_STOCKS` 33종(빅테크·반도체·성장주·소비재/금융·대표 ETF) + `OVERSEAS_FEATURED_STOCKS`를 추가하고, `searchOverseasStocks`에서 미국 정규 거래소(`NASDAQ`/`NYSE`/`AMEX`)의 `EQUITY` 및 `ETF`를 반환합니다.
+
+### 3. 실측 및 품질 게이트 검증 결과 (2026-12-01)
+- **미국 3대 지수 실측**: `^GSPC` (`7344.73`, `+0.65%`), `^IXIC` (`24479.21`, `+1.45%`), `^DJI` (`50823.73`, `+0.10%`).
+- **미국 5개 대표 종목 실측**:
+  - `AAPL`: `$354.00` (`-1.27%`, PER `39.42`, 1일 357봉/1년 251봉, 목표가 `347.36`, 기관 `66.5%`)
+  - `NVDA`: `$152.55` (`+1.37%`, PER `16.39`, 1일 360봉/1년 251봉, 목표가 `242.26`, 기관 `71.6%`)
+  - `TSLA`: `$413.73` (`+3.43%`, PER `454.65`, 1일 360봉/1년 251봉, 목표가 `421.98`, 기관 `44.8%`)
+  - `BRK.B`(`BRK-B`): `$574.12` (`-1.15%`, PER `16.07`, 1일 255봉/1년 251봉, 목표가 `564.67`, 기관 `67.5%`)
+  - `SPY`(ETF): `$732.92` (`+0.63%`, PER `23.32`, 1일 353봉/1년 251봉, `targetMean/instHeld: null` 안전 처리)
+
+---
+
 # Handoff notes (2026-11-30) — 범아시아(동북아·동남아) 지수 · 환율 · 6대 시그널 호환성 완성
 
 ## 최신 인계 — 동남아 5개국 지수 · 환율(`VND(100)` 보완) · 6대 시그널 Peer 매핑 완성 (2026-11-30)

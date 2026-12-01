@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { serverEnv } from "./server-env";
 import { PricePoint } from "./krx";
-import { MarketIndex, Valuation } from "./types";
+import { MarketIndex, Price, Valuation } from "./types";
 
 /**
  * 한국투자증권(KIS) Open API 클라이언트.
@@ -636,4 +636,118 @@ export async function fetchOverseasIndices(): Promise<MarketIndex[]> {
     .filter((r): r is PromiseFulfilledResult<MarketIndex | null> => r.status === "fulfilled")
     .map((r) => r.value)
     .filter((index): index is MarketIndex => index !== null);
+}
+
+// ---------------------------------------------------------------------------
+// 미국 3대 지수(FHKST03030200) 및 미국 주식 현재가상세(HHDFS76200200)
+// ---------------------------------------------------------------------------
+
+const US_INDEX_CODES: Array<{ name: Extract<MarketIndex["name"], "S&P500" | "나스닥" | "다우존스">; code: string }> = [
+  { name: "S&P500", code: "SPX" },
+  { name: "나스닥", code: "COMP" },
+  { name: "다우존스", code: "DJI" },
+];
+
+/**
+ * KIS 공식 해외지수 TR(FHKST03030200)로 미국 3대 지수(S&P500·나스닥·다우존스)를 조회한다.
+ * 키가 없거나 일부 지수가 0/오류를 반환하면 해당 지수는 생략하여 상위에서 Yahoo 폴백하도록 한다.
+ */
+export async function fetchUsIndicesKis(): Promise<MarketIndex[]> {
+  const appKey = serverEnv("KIS_APP_KEY");
+  const appSecret = serverEnv("KIS_APP_SECRET");
+  if (!appKey || !appSecret) return [];
+
+  const settled = await Promise.allSettled(
+    US_INDEX_CODES.map(async ({ name, code }): Promise<MarketIndex | null> => {
+      try {
+        const data = await kisGet("/uapi/overseas-price/v1/quotations/inquire-time-indexchartprice", "FHKST03030200", {
+          FID_COND_MRKT_DIV_CODE: "N",
+          FID_INPUT_ISCD: code,
+          FID_HOUR_CLS_CODE: "0",
+          FID_PW_DATA_INCU_YN: "N",
+        });
+        const row = asRows(data.output1)[0];
+        const close = toNumber(row?.ovrs_nmix_prpr);
+        const changeRate = toNumber(row?.prdy_ctrt);
+        if (close === null || close <= 0 || changeRate === null) return null;
+        return {
+          name,
+          close,
+          changeRate,
+          asOf: new Date().toISOString(),
+          source: "KIS",
+        };
+      } catch (error) {
+        console.warn(`[kis] 미국지수(${name}/${code}) 조회 실패:`, error instanceof Error ? error.message : error);
+        return null;
+      }
+    }),
+  );
+
+  return settled
+    .filter((r): r is PromiseFulfilledResult<MarketIndex | null> => r.status === "fulfilled")
+    .map((r) => r.value)
+    .filter((idx): idx is MarketIndex => idx !== null);
+}
+
+const US_MARKET_TO_EXCD: Record<"NASDAQ" | "NYSE" | "AMEX", "NAS" | "NYS" | "AMS"> = {
+  NASDAQ: "NAS",
+  NYSE: "NYS",
+  AMEX: "AMS",
+};
+
+/**
+ * KIS 해외주식 현재가상세(HHDFS76200200)로 미국 주식(NASDAQ/NYSE/AMEX) 시세를 조회한다.
+ * BRK.B처럼 클래스가 있는 종목은 KIS 규칙(BRK/B)으로 변환해 시도하며, 실패 시 null을 반환해 Yahoo로 폴백한다.
+ */
+export async function fetchUsStockPriceKis(
+  ticker: string,
+  preferredMarket?: "NASDAQ" | "NYSE" | "AMEX" | null,
+): Promise<Price | null> {
+  const appKey = serverEnv("KIS_APP_KEY");
+  const appSecret = serverEnv("KIS_APP_SECRET");
+  if (!appKey || !appSecret) return null;
+
+  const kisSymbol = ticker.trim().toUpperCase().replace(".", "/");
+  const excdOrder: Array<"NAS" | "NYS" | "AMS"> = preferredMarket
+    ? [
+        US_MARKET_TO_EXCD[preferredMarket],
+        ...(["NAS", "NYS", "AMS"] as const).filter((ex) => ex !== US_MARKET_TO_EXCD[preferredMarket]),
+      ]
+    : ["NAS", "NYS", "AMS"];
+
+  for (const excd of excdOrder) {
+    try {
+      const data = await kisGet("/uapi/overseas-price/v1/quotations/price-detail", "HHDFS76200200", {
+        AUTH: "",
+        EXCD: excd,
+        SYMB: kisSymbol,
+      });
+      const out = data.output;
+      if (!out) continue;
+      const close = toNumber(out.last);
+      if (close === null || close <= 0) continue;
+
+      const base = toNumber(out.base);
+      const rawRate = toNumber(out.rate);
+      const changeRate =
+        rawRate !== null
+          ? rawRate
+          : base !== null && base > 0
+            ? Math.round(((close - base) / base) * 10000) / 100
+            : null;
+      const tomv = toNumber(out.tomv);
+      const marketCap = tomv !== null && tomv > 0 ? tomv : null;
+
+      return {
+        close,
+        changeRate,
+        marketCap,
+        currency: "USD",
+      };
+    } catch {
+      // 다음 거래소 코드 또는 Yahoo 폴백으로 진행
+    }
+  }
+  return null;
 }

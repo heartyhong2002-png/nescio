@@ -2,17 +2,31 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   ASIA_FEATURED_STOCKS,
+  US_FEATURED_STOCKS,
+  OVERSEAS_FEATURED_STOCKS,
+  fromYahooTicker,
   inferCurrencyFromTicker,
   inferMarketFromTicker,
+  isDomesticTicker,
   isOverseasTicker,
+  isUsTicker,
   normalizeDividendYieldPercent,
   normalizeOverseasChartQuotes,
   normalizeOverseasQuoteToPrice,
   normalizeOverseasTicker,
+  toYahooTicker,
 } from "../src/lib/overseas-stocks.ts";
-import { formatCurrencyLabel, formatMarketCap, formatPrice } from "../src/lib/format.ts";
+import {
+  formatCurrencyLabel,
+  formatMarketCap,
+  formatPrice,
+  formatPriceWithUnit,
+  getMarketBadgeLabel,
+  getStockCountry,
+  isUsStockTicker,
+} from "../src/lib/format.ts";
 
-test("isOverseasTicker recognizes Japan, China, Hong Kong, and Taiwan suffixes case-insensitively", () => {
+test("isOverseasTicker recognizes Asian suffixes and US tickers while excluding domestic KRX tickers", () => {
   assert.equal(isOverseasTicker("7203.T"), true);
   assert.equal(isOverseasTicker("7203.t"), true);
   assert.equal(isOverseasTicker("600519.SS"), true);
@@ -26,11 +40,56 @@ test("isOverseasTicker recognizes Japan, China, Hong Kong, and Taiwan suffixes c
   assert.equal(isOverseasTicker("PTT.BK"), true);
   assert.equal(isOverseasTicker("1155.KL"), true);
 
-  // 국내 KRX 티커 및 미지원 티커는 false
+  // 미국 주식 티커 판별
+  assert.equal(isOverseasTicker("AAPL"), true);
+  assert.equal(isOverseasTicker("nvda"), true);
+  assert.equal(isOverseasTicker("BRK.B"), true);
+  assert.equal(isOverseasTicker("SPY"), true);
+  assert.equal(isUsTicker("AAPL"), true);
+  assert.equal(isUsTicker("BRK.B"), true);
+  assert.equal(isUsStockTicker("BRK.B"), true);
+  assert.equal(isUsTicker("7203.T"), false);
+  assert.equal(isUsTicker("005930"), false);
+
+  // 국내 KRX 티커 및 빈 문자열은 false
+  assert.equal(isDomesticTicker("005930"), true);
+  assert.equal(isDomesticTicker("0161M0"), true);
+  assert.equal(isDomesticTicker("AAPL"), false);
   assert.equal(isOverseasTicker("005930"), false);
   assert.equal(isOverseasTicker("0161M0"), false);
-  assert.equal(isOverseasTicker("AAPL"), false);
   assert.equal(isOverseasTicker(""), false);
+});
+
+test("toYahooTicker and fromYahooTicker convert US class shares without altering Asian suffixes", () => {
+  assert.equal(toYahooTicker("BRK.B"), "BRK-B");
+  assert.equal(toYahooTicker("brk.b"), "BRK-B");
+  assert.equal(toYahooTicker("AAPL"), "AAPL");
+  assert.equal(toYahooTicker("7203.T"), "7203.T");
+  assert.equal(toYahooTicker("2330.TW"), "2330.TW");
+
+  assert.equal(fromYahooTicker("BRK-B"), "BRK.B");
+  assert.equal(fromYahooTicker("AAPL"), "AAPL");
+  assert.equal(fromYahooTicker("0700.HK"), "0700.HK");
+});
+
+test("US_FEATURED_STOCKS and USD formatting work cleanly", () => {
+  assert.ok(US_FEATURED_STOCKS.length >= 30);
+  assert.ok(OVERSEAS_FEATURED_STOCKS.length >= US_FEATURED_STOCKS.length + ASIA_FEATURED_STOCKS.length);
+  assert.equal(inferMarketFromTicker("AAPL"), "NASDAQ");
+  assert.equal(inferMarketFromTicker("BRK.B"), "NYSE");
+  assert.equal(inferMarketFromTicker("SPY"), "AMEX");
+  assert.equal(inferCurrencyFromTicker("AAPL"), "USD");
+  assert.equal(inferCurrencyFromTicker("BRK.B"), "USD");
+
+  assert.equal(formatCurrencyLabel("USD"), "USD");
+  assert.equal(formatPrice(235.456, "USD"), "235.46");
+  assert.equal(formatPriceWithUnit(235.456, "USD"), "235.46 USD");
+  assert.equal(formatMarketCap(3_500_000_000_000, "USD"), "3조 5,000억 USD");
+  assert.equal(getStockCountry("NASDAQ", "AAPL"), "US");
+  assert.equal(getStockCountry(undefined, "BRK.B"), "US");
+  assert.equal(getMarketBadgeLabel("NASDAQ", "AAPL"), "🇺🇸 나스닥");
+  assert.equal(getMarketBadgeLabel("NYSE", "BRK.B"), "🇺🇸 뉴욕");
+  assert.equal(getMarketBadgeLabel("AMEX", "SPY"), "🇺🇸 아멕스");
 });
 
 test("inferMarketFromTicker and inferCurrencyFromTicker map exchanges and currencies accurately", () => {

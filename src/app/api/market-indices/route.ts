@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getMarketIndices } from "@/lib/krx";
 import { fetchDomesticIndices, fetchOverseasIndicesDebug } from "@/lib/kis";
 import { getMarketComment } from "@/lib/market-comment";
-import { fetchAsiaIndices } from "@/lib/overseas-indices";
+import { fetchAsiaIndices, fetchUsIndices } from "@/lib/overseas-indices";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { MarketIndex } from "@/lib/types";
 
@@ -35,8 +35,12 @@ async function loadIndices(): Promise<MarketIndex[]> {
       console.warn("[market-indices] 아시아 지수 실패, 국내 지수만 반환:", error);
       return [] as MarketIndex[];
     });
-    const [domestic, asia] = await Promise.all([domesticPromise, asiaPromise]);
-    const data = [...domestic, ...asia];
+    const usPromise = fetchUsIndices().catch((error) => {
+      console.warn("[market-indices] 미국 지수 실패, 생략:", error);
+      return [] as MarketIndex[];
+    });
+    const [domestic, us, asia] = await Promise.all([domesticPromise, usPromise, asiaPromise]);
+    const data = [...domestic, ...us, ...asia];
     indexCache = { data, expiresAt: Date.now() + CACHE_TTL_MS };
     return data;
   })().finally(() => { indexRequest = null; });

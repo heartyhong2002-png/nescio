@@ -1,7 +1,8 @@
 import YahooFinance from "yahoo-finance2";
+import { fetchUsIndicesKis } from "./kis";
 import { MarketIndex } from "./types";
 
-const yahooFinance = new YahooFinance();
+const yahooFinance = new YahooFinance({ suppressNotices: ["yahooSurvey"] });
 
 // Yahoo Finance는 각 거래소의 대표지수를 같은 형식으로 제공한다. 중국은 상해·심천을 함께
 // 보여줘 본토 시장의 양 축을 구분하고, 대만은 가권(TAIEX)을 사용한다.
@@ -31,6 +32,15 @@ const ASIA_INDEXES: Array<{
   { name: "KLCI", ticker: "^KLSE" },
 ];
 
+const US_INDEXES: Array<{
+  name: Extract<MarketIndex["name"], "S&P500" | "나스닥" | "다우존스">;
+  ticker: string;
+}> = [
+  { name: "S&P500", ticker: "^GSPC" },
+  { name: "나스닥", ticker: "^IXIC" },
+  { name: "다우존스", ticker: "^DJI" },
+];
+
 const REQUEST_TIMEOUT_MS = 4_500;
 const CACHE_TTL_MS = 3 * 60_000;
 const STALE_TTL_MS = 15 * 60_000;
@@ -43,6 +53,8 @@ type CacheEntry = {
 
 let cache: CacheEntry | null = null;
 let inFlight: Promise<MarketIndex[]> | null = null;
+let usCache: CacheEntry | null = null;
+let usInFlight: Promise<MarketIndex[]> | null = null;
 
 function withTimeout<T>(promise: Promise<T>, label: string): Promise<T> {
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
@@ -58,7 +70,7 @@ function numberOrNull(value: number | null | undefined) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-async function fetchIndex({ name, ticker }: (typeof ASIA_INDEXES)[number]): Promise<MarketIndex | null> {
+async function fetchIndex({ name, ticker }: { name: MarketIndex["name"]; ticker: string }): Promise<MarketIndex | null> {
   const quote = await withTimeout(yahooFinance.quote(ticker), `${name} 시세`);
   const close = numberOrNull(quote.regularMarketPrice);
   const reportedChangeRate = numberOrNull(quote.regularMarketChangePercent);
@@ -115,4 +127,62 @@ export async function fetchAsiaIndices(): Promise<MarketIndex[]> {
       inFlight = null;
     });
   return inFlight;
+}
+
+async function fetchUsIndicesUncached(): Promise<MarketIndex[]> {
+  // 1순위: KIS 공식 해외지수 TR(FHKST03030200), 누락·실패 지수만 Yahoo Finance 폴백
+  const kisResults = await withTimeout(fetchUsIndicesKis(), "KIS 미국지수").catch(() => [] as MarketIndex[]);
+  const byName = new Map<MarketIndex["name"], MarketIndex>();
+  for (const item of kisResults) {
+    if (item.close !== null && item.close > 0 && item.changeRate !== null) {
+      byName.set(item.name, item);
+    }
+  }
+
+  const missing = US_INDEXES.filter((entry) => !byName.has(entry.name));
+  if (missing.length > 0) {
+    const settled = await Promise.allSettled(missing.map(fetchIndex));
+    for (let i = 0; i < settled.length; i += 1) {
+      const r = settled[i];
+      if (r.status === "fulfilled" && r.value) {
+        byName.set(r.value.name, r.value);
+      } else if (r.status === "rejected") {
+        console.warn(
+          `[overseas-indices] ${missing[i].name} Yahoo 폴백 실패:`,
+          r.reason instanceof Error ? r.reason.message : r.reason,
+        );
+      }
+    }
+  }
+
+  return US_INDEXES.map((entry) => byName.get(entry.name)).filter((item): item is MarketIndex => Boolean(item));
+}
+
+/**
+ * 미국 3대 지수(S&P500 · 나스닥 · 다우존스)를 KIS 우선 + Yahoo Finance 폴백으로 조회한다.
+ * 3분 캐시 · 15분 stale 폴백을 적용해 외부 장애 시에도 홈 지수 응답이 끊기지 않게 한다.
+ */
+export async function fetchUsIndices(): Promise<MarketIndex[]> {
+  if (usCache && usCache.expiresAt > Date.now()) return usCache.data;
+  if (usInFlight) return usInFlight;
+
+  const previous = usCache;
+  usInFlight = fetchUsIndicesUncached()
+    .then((data) => {
+      if (data.length === 0) {
+        if (previous && previous.staleUntil > Date.now()) return previous.data;
+        return [];
+      }
+      usCache = { data, expiresAt: Date.now() + CACHE_TTL_MS, staleUntil: Date.now() + STALE_TTL_MS };
+      return data;
+    })
+    .catch((error) => {
+      console.warn("[overseas-indices] 미국 지수 조회 실패:", error instanceof Error ? error.message : error);
+      if (previous && previous.staleUntil > Date.now()) return previous.data;
+      return [];
+    })
+    .finally(() => {
+      usInFlight = null;
+    });
+  return usInFlight;
 }

@@ -9,10 +9,13 @@ export type OverseasMarket =
   | "HOSE"
   | "IDX"
   | "SET"
-  | "BURSA";
+  | "BURSA"
+  | "NASDAQ"
+  | "NYSE"
+  | "AMEX";
 export type Market = DomesticMarket | OverseasMarket;
 
-export type Currency = "KRW" | "JPY" | "CNY" | "HKD" | "TWD" | "SGD" | "VND" | "IDR" | "THB" | "MYR";
+export type Currency = "KRW" | "USD" | "JPY" | "CNY" | "HKD" | "TWD" | "SGD" | "VND" | "IDR" | "THB" | "MYR";
 
 export type Stock = {
   name: string;
@@ -268,6 +271,9 @@ export type MarketIndex = {
   name:
     | "코스피"
     | "코스닥"
+    | "S&P500"
+    | "나스닥"
+    | "다우존스"
     | "니케이225"
     | "상해종합"
     | "심천종합"

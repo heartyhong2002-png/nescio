@@ -2,6 +2,7 @@ import type { Currency, Market } from "./types";
 
 const CURRENCY_LABELS: Record<Currency, string> = {
   KRW: "원",
+  USD: "USD",
   JPY: "엔",
   CNY: "위안",
   HKD: "HKD",
@@ -27,10 +28,23 @@ const OVERSEAS_TICKER_SUFFIXES = [
   ".KL",
 ] as const;
 
+export function isDomesticTicker(ticker: string): boolean {
+  const upper = ticker.trim().toUpperCase();
+  return /^\d{6}$/.test(upper) || /^\d{4}[A-Z0-9]\d$/.test(upper);
+}
+
+export function isUsStockTicker(ticker: string): boolean {
+  const upper = ticker.trim().toUpperCase();
+  if (!upper) return false;
+  if (OVERSEAS_TICKER_SUFFIXES.some((suffix) => upper.endsWith(suffix))) return false;
+  return /^[A-Z]{1,5}(\.[A-Z])?$/.test(upper);
+}
+
 export function isOverseasStockTicker(ticker: string): boolean {
   const upper = ticker.trim().toUpperCase();
-  if (!upper || !upper.includes(".")) return false;
-  return OVERSEAS_TICKER_SUFFIXES.some((suffix) => upper.endsWith(suffix));
+  if (!upper) return false;
+  if (OVERSEAS_TICKER_SUFFIXES.some((suffix) => upper.endsWith(suffix))) return true;
+  return isUsStockTicker(upper);
 }
 
 export function inferMarketFromTicker(ticker: string): Market | null {
@@ -45,14 +59,16 @@ export function inferMarketFromTicker(ticker: string): Market | null {
   if (upper.endsWith(".JK")) return "IDX";
   if (upper.endsWith(".BK")) return "SET";
   if (upper.endsWith(".KL")) return "BURSA";
+  if (isUsStockTicker(upper)) return "NASDAQ";
   return null;
 }
 
-export type CountryCode = "ALL" | "KR" | "JP" | "CN" | "HK" | "TW" | "SG" | "VN" | "ID" | "TH" | "MY";
+export type CountryCode = "ALL" | "KR" | "US" | "JP" | "CN" | "HK" | "TW" | "SG" | "VN" | "ID" | "TH" | "MY";
 
 export const COUNTRY_FILTERS: ReadonlyArray<{ code: CountryCode; label: string }> = [
   { code: "ALL", label: "전체" },
   { code: "KR", label: "🇰🇷 한국" },
+  { code: "US", label: "🇺🇸 미국" },
   { code: "JP", label: "🇯🇵 일본" },
   { code: "CN", label: "🇨🇳 중국" },
   { code: "HK", label: "🇭🇰 홍콩" },
@@ -66,6 +82,7 @@ export const COUNTRY_FILTERS: ReadonlyArray<{ code: CountryCode; label: string }
 
 export function getStockCountry(market?: Market, ticker?: string): Exclude<CountryCode, "ALL"> {
   const upper = ticker?.trim().toUpperCase() ?? "";
+  if (market === "NASDAQ" || market === "NYSE" || market === "AMEX" || isUsStockTicker(upper)) return "US";
   if (market === "TSE" || upper.endsWith(".T")) return "JP";
   if (market === "SSE" || market === "SZSE" || upper.endsWith(".SS") || upper.endsWith(".SZ")) return "CN";
   if (market === "HKEX" || upper.endsWith(".HK")) return "HK";
@@ -80,6 +97,10 @@ export function getStockCountry(market?: Market, ticker?: string): Exclude<Count
 
 export function getMarketBadgeLabel(market?: Market, ticker?: string): string {
   const upper = ticker?.toUpperCase() ?? "";
+  if (market === "NASDAQ") return "🇺🇸 나스닥";
+  if (market === "NYSE") return "🇺🇸 뉴욕";
+  if (market === "AMEX") return "🇺🇸 아멕스";
+  if (isUsStockTicker(upper)) return "🇺🇸 미국";
   if (market === "TSE" || upper.endsWith(".T")) return "🇯🇵 도쿄";
   if (market === "SSE" || upper.endsWith(".SS")) return "🇨🇳 상해";
   if (market === "SZSE" || upper.endsWith(".SZ")) return "🇨🇳 심천";
