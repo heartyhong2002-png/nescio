@@ -1,7 +1,20 @@
 "use client";
 
-import React, { memo, useDeferredValue, useEffect, useRef, useState, useMemo, useCallback } from "react";
-import { formatPrice } from "@/lib/format";
+import React, { memo, useEffect, useMemo, useRef, useState } from "react";
+import {
+  AreaSeries,
+  CandlestickSeries,
+  ColorType,
+  CrosshairMode,
+  HistogramSeries,
+  LineSeries,
+  createChart,
+  type IChartApi,
+  type Time,
+  type UTCTimestamp,
+} from "lightweight-charts";
+import { formatPrice, formatPriceWithUnit, inferMarketFromTicker, isUsStockTicker } from "@/lib/format";
+import type { Currency } from "@/lib/types";
 
 export type PricePoint = {
   date: string;
@@ -23,64 +36,75 @@ const RANGES = ["1일", "1주", "1개월", "1년"];
 const MAX_RETRIES = 4;
 const RETRY_DELAYS_MS = [1200, 2500, 4500, 7000];
 
-// 날짜 포맷 (YYYYMMDD -> 26.06.19 / HHMM -> 09:30)
-function formatDateLabel(raw: string, short = false): string {
+const UP_COLOR = "#e55755";
+const DOWN_COLOR = "#3976e8";
+const MA5_COLOR = "#a78bfa";
+const MA20_COLOR = "#f36fba";
+const MA60_COLOR = "#d97706";
+const MA120_COLOR = "#7c3aed";
+
+function inferCurrency(ticker: string): Currency {
+  const upper = ticker.trim().toUpperCase();
+  if (isUsStockTicker(upper)) return "USD";
+  const market = inferMarketFromTicker(upper);
+  if (market === "TSE") return "JPY";
+  if (market === "SSE" || market === "SZSE") return "CNY";
+  if (market === "HKEX") return "HKD";
+  if (market === "TWSE") return "TWD";
+  if (market === "SGX") return "SGD";
+  if (market === "HOSE") return "VND";
+  if (market === "IDX") return "IDR";
+  if (market === "SET") return "THB";
+  if (market === "BURSA") return "MYR";
+  return "KRW";
+}
+
+function formatDateLabel(raw: string): string {
   if (!raw) return "";
   if (raw.length === 4) {
     return `${raw.slice(0, 2)}:${raw.slice(2, 4)}`;
   }
   if (raw.length === 8) {
-    const yy = raw.slice(2, 4);
-    const mm = raw.slice(4, 6);
-    const dd = raw.slice(6, 8);
-    if (short) return `${parseInt(mm, 10)}월 ${parseInt(dd, 10)}일`;
-    return `${yy}.${mm}.${dd}`;
+    return `${raw.slice(2, 4)}.${raw.slice(4, 6)}.${raw.slice(6, 8)}`;
   }
   return raw;
 }
 
-// 거래량 포맷 (20.76M / 15.2K 등)
 function formatVolume(vol: number): string {
   if (vol >= 1_000_000_000) return `${(vol / 1_000_000_000).toFixed(2)}B`;
   if (vol >= 1_000_000) return `${(vol / 1_000_000).toFixed(2)}M`;
   if (vol >= 1_000) return `${(vol / 1_000).toFixed(1)}K`;
-  return vol.toLocaleString();
+  return vol.toLocaleString("ko-KR");
 }
 
-// 이동평균선(SMA) 계산
 function calculateSMA(data: { close: number }[], period: number): (number | null)[] {
   const result: (number | null)[] = [];
   let sum = 0;
-  for (let i = 0; i < data.length; i++) {
+  for (let i = 0; i < data.length; i += 1) {
     sum += data[i].close;
-    if (i >= period) {
-      sum -= data[i - period].close;
-    }
-    if (i >= period - 1) {
-      result.push(sum / period);
-    } else {
-      result.push(null);
-    }
+    if (i >= period) sum -= data[i - period].close;
+    result.push(i >= period - 1 ? sum / period : null);
   }
   return result;
 }
 
-// 거래량 이동평균선(SMA) 계산
-function calculateVolSMA(data: { volume: number }[], period: number): (number | null)[] {
-  const result: (number | null)[] = [];
-  let sum = 0;
-  for (let i = 0; i < data.length; i++) {
-    sum += data[i].volume;
-    if (i >= period) {
-      sum -= data[i - period].volume;
-    }
-    if (i >= period - 1) {
-      result.push(sum / period);
-    } else {
-      result.push(null);
+/**
+ * PricePoint.date ("YYYYMMDD" 일봉 또는 "HHMM" 당일 분봉)를 lightweight-charts Time으로 변환한다.
+ * 동일 시간 중복을 방지하기 위해 오름차순 정렬된 배열을 기준으로 매핑한다.
+ */
+function toChartTime(raw: string): Time | null {
+  if (/^\d{8}$/.test(raw)) {
+    return `${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}` as Time;
+  }
+  if (/^\d{4}$/.test(raw)) {
+    const hh = Number(raw.slice(0, 2));
+    const mm = Number(raw.slice(2, 4));
+    if (hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59) {
+      // 분봉은 현지 시각(HH:MM)을 그대로 X축에 표시하기 위해 UTC 기준일 타임스탬프로 매핑
+      return Math.floor(Date.UTC(2026, 0, 1, hh, mm, 0) / 1000) as UTCTimestamp;
     }
   }
-  return result;
+  return null;
 }
 
 function PriceChart({ ticker, range, onRangeChange, height = 370 }: PriceChartProps) {
@@ -91,23 +115,21 @@ function PriceChart({ ticker, range, onRangeChange, height = 370 }: PriceChartPr
   const [showVolume, setShowVolume] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
-  // 포인터 위치는 즉시 정보 바에 반영하되, 비싼 캔버스 재그리기는 브라우저가 한가할 때
-  // 따라오게 한다. 마우스를 빠르게 움직일 때 입력 처리가 밀리는 것을 막는다.
-  const renderedHoverIndex = useDeferredValue(hoverIndex);
 
-  const containerRef = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const hoverFrameRef = useRef<number | null>(null);
-  const pendingHoverIndexRef = useRef<number | null>(null);
+  const chartHostRef = useRef<HTMLDivElement>(null);
+  const chartApiRef = useRef<IChartApi | null>(null);
+
+  const currency = useMemo(() => inferCurrency(ticker), [ticker]);
 
   const [prevQuery, setPrevQuery] = useState({ ticker, range });
   if (prevQuery.ticker !== ticker || prevQuery.range !== range) {
     setPrevQuery({ ticker, range });
     setPoints(null);
     setError("");
+    setHoverIndex(null);
   }
 
-  // 데이터 로드
+  // 데이터 로드 (기존 재시도·폴백 계약 100% 유지)
   useEffect(() => {
     let cancelled = false;
     const timers: ReturnType<typeof setTimeout>[] = [];
@@ -126,15 +148,17 @@ function PriceChart({ ticker, range, onRangeChange, height = 370 }: PriceChartPr
           return;
         }
 
-        const normalized: PricePoint[] = (data.points ?? []).map((p: PricePoint) => {
-          const close = p.close;
-          const open = p.open ?? close;
-          const high = p.high ?? Math.max(open, close);
-          const low = p.low ?? Math.min(open, close);
-          const volume = p.volume ?? 0;
-          return { ...p, open, high, low, close, volume };
-        });
+        const deduped = new Map<string, PricePoint>();
+        for (const p of (data.points ?? []) as PricePoint[]) {
+          if (typeof p.close !== "number" || !Number.isFinite(p.close) || p.close <= 0) continue;
+          const open = typeof p.open === "number" && p.open > 0 ? p.open : p.close;
+          const high = typeof p.high === "number" && p.high > 0 ? Math.max(p.high, open, p.close) : Math.max(open, p.close);
+          const low = typeof p.low === "number" && p.low > 0 ? Math.min(p.low, open, p.close) : Math.min(open, p.close);
+          const volume = typeof p.volume === "number" && p.volume >= 0 ? p.volume : 0;
+          deduped.set(p.date, { ...p, open, high, low, close: p.close, volume });
+        }
 
+        const normalized = [...deduped.values()].sort((a, b) => a.date.localeCompare(b.date));
         setPoints(normalized);
         setError("");
       } catch (requestError) {
@@ -147,63 +171,23 @@ function PriceChart({ ticker, range, onRangeChange, height = 370 }: PriceChartPr
       }
     };
 
-    load(0);
+    void load(0);
     return () => {
       cancelled = true;
       timers.forEach(clearTimeout);
     };
   }, [ticker, range]);
 
-  // 이동평균선 데이터 계산
   const maData = useMemo(() => {
-    if (!points || points.length === 0) return { ma5: [], ma20: [], ma60: [], ma120: [], volMa20: [] };
+    if (!points || points.length === 0) return { ma5: [], ma20: [], ma60: [], ma120: [] };
     return {
       ma5: calculateSMA(points, 5),
       ma20: calculateSMA(points, 20),
       ma60: calculateSMA(points, 60),
       ma120: calculateSMA(points, 120),
-      volMa20: calculateVolSMA(points.map((p) => ({ volume: p.volume ?? 0 })), 20),
     };
   }, [points]);
 
-  // 최고점 / 최저점 계산
-  const extremes = useMemo(() => {
-    if (!points || points.length === 0) return null;
-    let maxIdx = 0;
-    let minIdx = 0;
-    let maxVal = -Infinity;
-    let minVal = Infinity;
-
-    points.forEach((p, idx) => {
-      const high = p.high ?? p.close;
-      const low = p.low ?? p.close;
-      if (high > maxVal) {
-        maxVal = high;
-        maxIdx = idx;
-      }
-      if (low < minVal) {
-        minVal = low;
-        minIdx = idx;
-      }
-    });
-
-    const currentPrice = points[points.length - 1].close;
-    const maxChangePercent = maxVal > 0 ? ((currentPrice - maxVal) / maxVal) * 100 : 0;
-    const minChangePercent = minVal > 0 ? ((currentPrice - minVal) / minVal) * 100 : 0;
-
-    return {
-      maxIdx,
-      maxVal,
-      maxChangePercent,
-      maxDate: formatDateLabel(points[maxIdx].date),
-      minIdx,
-      minVal,
-      minChangePercent,
-      minDate: formatDateLabel(points[minIdx].date),
-    };
-  }, [points]);
-
-  // 기간 요약 통계 (Handoff 시안 준수: 기간 수익률, 기간 최고가, 기간 최저가, 평균 거래량)
   const summaryStats = useMemo(() => {
     if (!points || points.length === 0) return null;
     const firstClose = points[0].close;
@@ -217,494 +201,197 @@ function PriceChart({ ticker, range, onRangeChange, height = 370 }: PriceChartPr
       const l = p.low ?? p.close;
       if (h > high) high = h;
       if (l < low) low = l;
-      totalVol += (p.volume ?? 0);
+      totalVol += p.volume ?? 0;
     }
-    const avgVolume = points.length > 0 ? Math.round(totalVol / points.length) : 0;
     return {
       returnRate,
       high: high === -Infinity ? lastClose : high,
       low: low === Infinity ? lastClose : low,
-      avgVolume,
+      avgVolume: Math.round(totalVol / points.length),
     };
   }, [points]);
 
-  // 차트 렌더링 함수
-  const drawChart = useCallback(() => {
-    const canvas = canvasRef.current;
-    if (!canvas || !points || points.length === 0) return;
+  // TradingView lightweight-charts 인스턴스 생성 및 데이터 동기화
+  useEffect(() => {
+    const host = chartHostRef.current;
+    if (!host || !points || points.length === 0) return;
 
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+    const isIntraday = range === "1일";
+    const precision = currency === "KRW" || currency === "JPY" || currency === "VND" || currency === "IDR" ? 0 : 2;
+    const minMove = precision === 0 ? 1 : 0.01;
 
-    const rect = canvas.getBoundingClientRect();
-    const dpr = window.devicePixelRatio || 1;
-    const width = rect.width;
-    const currentHeight = rect.height;
-
-    if (width === 0 || currentHeight === 0) return;
-
-    canvas.width = Math.round(width * dpr);
-    canvas.height = Math.round(currentHeight * dpr);
-    ctx.scale(dpr, dpr);
-
-    // 차트 레이아웃 분할
-    const rightAxisWidth = 68;
-    const bottomAxisHeight = 26;
-    const chartWidth = Math.max(10, width - rightAxisWidth);
-    const totalContentHeight = Math.max(10, currentHeight - bottomAxisHeight);
-
-    const volumeHeight = showVolume ? Math.min(80, totalContentHeight * 0.24) : 0;
-    const priceHeight = Math.max(10, totalContentHeight - volumeHeight);
-
-    // 종목 상세의 어두운 차트 표면
-    ctx.fillStyle = "#1a141d";
-    ctx.fillRect(0, 0, width, currentHeight);
-
-    // 2. 가격 범위 계산
-    let minPrice = Infinity;
-    let maxPrice = -Infinity;
-    points.forEach((p) => {
-      minPrice = Math.min(minPrice, p.low ?? p.close);
-      maxPrice = Math.max(maxPrice, p.high ?? p.close);
+    const chart = createChart(host, {
+      width: host.clientWidth || 600,
+      height: host.clientHeight || 260,
+      layout: {
+        background: { type: ColorType.Solid, color: "#1a141d" },
+        textColor: "#a898a7",
+        fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+        fontSize: 11,
+        attributionLogo: false,
+      },
+      grid: {
+        vertLines: { color: "rgba(57, 43, 62, 0.55)" },
+        horzLines: { color: "rgba(57, 43, 62, 0.55)" },
+      },
+      crosshair: {
+        mode: CrosshairMode.Normal,
+        vertLine: { color: "rgba(167, 139, 250, 0.5)", width: 1, labelBackgroundColor: "#302435" },
+        horzLine: { color: "rgba(167, 139, 250, 0.5)", width: 1, labelBackgroundColor: "#302435" },
+      },
+      rightPriceScale: {
+        borderColor: "#392b3e",
+        scaleMargins: {
+          top: 0.08,
+          bottom: showVolume ? 0.25 : 0.06,
+        },
+      },
+      timeScale: {
+        borderColor: "#392b3e",
+        timeVisible: isIntraday,
+        secondsVisible: false,
+        rightOffset: 3,
+      },
+      localization: {
+        priceFormatter: (price: number) => formatPrice(price, currency),
+      },
     });
+    chartApiRef.current = chart;
 
-    // 이평선도 포함하여 Y축 범위 확장
-    if (showMA) {
-      [maData.ma5, maData.ma20, maData.ma60, maData.ma120].forEach((maList) => {
-        maList.forEach((val) => {
-          if (val !== null) {
-            minPrice = Math.min(minPrice, val);
-            maxPrice = Math.max(maxPrice, val);
-          }
-        });
-      });
+    const timeToIndex = new Map<string, number>();
+    const prepared: Array<{ time: Time; point: PricePoint; idx: number }> = [];
+    for (let i = 0; i < points.length; i += 1) {
+      const t = toChartTime(points[i].date);
+      if (t === null) continue;
+      timeToIndex.set(String(t), i);
+      prepared.push({ time: t, point: points[i], idx: i });
     }
 
-    if (minPrice === maxPrice || !Number.isFinite(minPrice) || !Number.isFinite(maxPrice)) {
-      minPrice *= 0.95;
-      maxPrice *= 1.05;
-    }
-    const pricePadding = Math.max(1, (maxPrice - minPrice) * 0.12);
-    const priceYMin = minPrice - pricePadding;
-    const priceYMax = maxPrice + pricePadding;
-    const priceSpan = Math.max(1, priceYMax - priceYMin);
-
-    const priceToY = (price: number) => {
-      return priceHeight - ((price - priceYMin) / priceSpan) * priceHeight;
-    };
-
-    // 3. 거래량 범위 계산
-    let maxVolume = 1;
-    if (showVolume) {
-      points.forEach((p) => {
-        maxVolume = Math.max(maxVolume, p.volume ?? 0);
-      });
-      maData.volMa20.forEach((val) => {
-        if (val !== null) maxVolume = Math.max(maxVolume, val);
-      });
-      maxVolume *= 1.15; // 상단 여유
-    }
-
-    const volToY = (vol: number) => {
-      if (!showVolume || maxVolume === 0) return totalContentHeight;
-      const h = (vol / maxVolume) * Math.max(0, volumeHeight - 8);
-      return totalContentHeight - h;
-    };
-
-    // 4. X축 좌표 계산 함수
-    const count = points.length;
-    const barWidth = Math.max(2, Math.min(22, (chartWidth / count) * 0.7));
-    const step = chartWidth / count;
-    const getX = (i: number) => i * step + step / 2;
-
-    // 5. 그리드 라인 & Y축 눈금 (가격)
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = "#392b3e";
-    ctx.fillStyle = "#a898a7";
-    ctx.font = "10px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-
-    const priceTicks = 5;
-    for (let i = 0; i < priceTicks; i++) {
-      const p = priceYMin + (priceSpan / (priceTicks - 1)) * i;
-      const y = Math.round(priceToY(p));
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(chartWidth, y);
-      ctx.stroke();
-
-      ctx.fillText(formatPrice(Math.round(p)), chartWidth + 6, y);
-    }
-
-    // 6. 거래량 그리드 분리선 & 눈금
-    if (showVolume) {
-      ctx.strokeStyle = "#392b3e";
-      ctx.beginPath();
-      ctx.moveTo(0, priceHeight);
-      ctx.lineTo(width, priceHeight);
-      ctx.stroke();
-
-      ctx.fillStyle = "#a898a7";
-      ctx.fillText(formatVolume(maxVolume), chartWidth + 6, priceHeight + 12);
-    }
-
-    // 7. X축 눈금 및 라벨 (월/일 또는 시간)
-    ctx.strokeStyle = "#392b3e";
-    ctx.fillStyle = "#a898a7";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "top";
-
-    const xLabelInterval = Math.max(1, Math.floor(count / 6));
-    for (let i = 0; i < count; i += xLabelInterval) {
-      const x = Math.round(getX(i));
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, totalContentHeight);
-      ctx.stroke();
-
-      const label = formatDateLabel(points[i].date, true);
-      ctx.fillText(label, x, totalContentHeight + 6);
-    }
-
-    // 8. 거래량 바 렌더링
-    if (showVolume) {
-      for (let i = 0; i < count; i++) {
-        const p = points[i];
-        const vol = p.volume ?? 0;
-        if (vol <= 0) continue;
-
-        const x = getX(i);
-        const y = volToY(vol);
-        const barH = totalContentHeight - y;
-        const isUp = (p.close ?? 0) >= (p.open ?? p.close);
-
-        ctx.fillStyle = isUp ? "#e55755" : "#3976e8";
-        ctx.fillRect(x - barWidth / 2, y, barWidth, barH);
-      }
-
-      // 거래량 20일 이동평균선 (진한 하늘색)
-      ctx.lineWidth = 1.5;
-      ctx.strokeStyle = "#0284c7";
-      ctx.beginPath();
-      let started = false;
-      for (let i = 0; i < count; i++) {
-        const val = maData.volMa20[i];
-        if (val === null) continue;
-        const x = getX(i);
-        const y = volToY(val);
-        if (!started) {
-          ctx.moveTo(x, y);
-          started = true;
-        } else {
-          ctx.lineTo(x, y);
-        }
-      }
-      ctx.stroke();
-    }
-
-    // 9. 메인 차트: 캔들스틱 or 라인
+    // 1. 메인 가격 시리즈 (캔들 또는 에어리어 라인)
     if (chartType === "candle") {
-      for (let i = 0; i < count; i++) {
-        const p = points[i];
-        const open = p.open ?? p.close;
-        const close = p.close;
-        const high = p.high ?? Math.max(open, close);
-        const low = p.low ?? Math.min(open, close);
-        const isUp = close >= open;
-
-        const x = getX(i);
-        const yOpen = priceToY(open);
-        const yClose = priceToY(close);
-        const yHigh = priceToY(high);
-        const yLow = priceToY(low);
-
-        const color = isUp ? "#e55755" : "#3976e8";
-        ctx.strokeStyle = color;
-        ctx.fillStyle = color;
-
-        // 꼬리 (Wick)
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(x, yHigh);
-        ctx.lineTo(x, yLow);
-        ctx.stroke();
-
-        // 몸통 (Body)
-        const bodyTop = Math.min(yOpen, yClose);
-        const bodyHeight = Math.max(1.5, Math.abs(yOpen - yClose));
-        ctx.fillRect(x - barWidth / 2, bodyTop, barWidth, bodyHeight);
-      }
-    } else {
-      // 라인 차트 렌더링
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = "#3976e8";
-      ctx.beginPath();
-      for (let i = 0; i < count; i++) {
-        const x = getX(i);
-        const y = priceToY(points[i].close);
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-
-      // 그라데이션 영역 채우기
-      const grad = ctx.createLinearGradient(0, 0, 0, priceHeight);
-      grad.addColorStop(0, "rgba(57, 118, 232, 0.2)");
-      grad.addColorStop(1, "rgba(57, 118, 232, 0.0)");
-      ctx.fillStyle = grad;
-      ctx.lineTo(getX(count - 1), priceHeight);
-      ctx.lineTo(getX(0), priceHeight);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    // 10. 이동평균선 오버레이 (5, 20, 60, 120)
-    if (showMA) {
-      const maLines = [
-        { data: maData.ma5, color: "#a78bfa", width: 1.5 }, // 보라
-        { data: maData.ma20, color: "#f36fba", width: 1.5 }, // 분홍
-        { data: maData.ma60, color: "#d97706", width: 1.3 }, // 주황
-        { data: maData.ma120, color: "#7c3aed", width: 1.3 }, // 보라
-      ];
-
-      maLines.forEach(({ data, color, width }) => {
-        ctx.lineWidth = width;
-        ctx.strokeStyle = color;
-        ctx.beginPath();
-        let started = false;
-        for (let i = 0; i < count; i++) {
-          const val = data[i];
-          if (val === null) continue;
-          const x = getX(i);
-          const y = priceToY(val);
-          if (!started) {
-            ctx.moveTo(x, y);
-            started = true;
-          } else {
-            ctx.lineTo(x, y);
-          }
-        }
-        ctx.stroke();
+      const candleSeries = chart.addSeries(CandlestickSeries, {
+        upColor: UP_COLOR,
+        downColor: DOWN_COLOR,
+        borderUpColor: UP_COLOR,
+        borderDownColor: DOWN_COLOR,
+        wickUpColor: UP_COLOR,
+        wickDownColor: DOWN_COLOR,
+        priceFormat: { type: "price", precision, minMove },
       });
+      candleSeries.setData(
+        prepared.map(({ time, point }) => ({
+          time,
+          open: point.open ?? point.close,
+          high: point.high ?? point.close,
+          low: point.low ?? point.close,
+          close: point.close,
+        })),
+      );
+    } else {
+      const areaSeries = chart.addSeries(AreaSeries, {
+        lineColor: MA5_COLOR,
+        topColor: "rgba(167, 139, 250, 0.28)",
+        bottomColor: "rgba(167, 139, 250, 0.02)",
+        lineWidth: 2,
+        priceFormat: { type: "price", precision, minMove },
+      });
+      areaSeries.setData(
+        prepared.map(({ time, point }) => ({
+          time,
+          value: point.close,
+        })),
+      );
     }
 
-    // 11. 최고가 / 최저가 어노테이션 및 화살표
-    if (extremes) {
-      // 최고점 (빨간색 화살표 ↓)
-      const maxX = getX(extremes.maxIdx);
-      const maxY = priceToY(extremes.maxVal);
-      const maxText = `${formatPrice(extremes.maxVal)}원 (${extremes.maxChangePercent > 0 ? "+" : ""}${extremes.maxChangePercent.toFixed(2)}%, ${extremes.maxDate})`;
-
-      ctx.fillStyle = "#e55755";
-      ctx.strokeStyle = "#e55755";
-      ctx.font = "bold 11px -apple-system, BlinkMacSystemFont, sans-serif";
-      ctx.textAlign = maxX > chartWidth * 0.75 ? "right" : maxX < chartWidth * 0.25 ? "left" : "center";
-      ctx.textBaseline = "bottom";
-
-      ctx.fillText(maxText, maxX, maxY - 12);
-      ctx.beginPath();
-      ctx.moveTo(maxX, maxY - 3);
-      ctx.lineTo(maxX - 3, maxY - 9);
-      ctx.lineTo(maxX + 3, maxY - 9);
-      ctx.closePath();
-      ctx.fill();
-
-      // 최저점 (파란색 화살표 ↑)
-      const minX = getX(extremes.minIdx);
-      const minY = priceToY(extremes.minVal);
-      const minText = `${formatPrice(extremes.minVal)}원 (${extremes.minChangePercent > 0 ? "+" : ""}${extremes.minChangePercent.toFixed(2)}%, ${extremes.minDate})`;
-
-      ctx.fillStyle = "#3976e8";
-      ctx.strokeStyle = "#3976e8";
-      ctx.font = "bold 11px -apple-system, BlinkMacSystemFont, sans-serif";
-      ctx.textAlign = minX > chartWidth * 0.75 ? "right" : minX < chartWidth * 0.25 ? "left" : "center";
-      ctx.textBaseline = "top";
-
-      ctx.beginPath();
-      ctx.moveTo(minX, minY + 3);
-      ctx.lineTo(minX - 3, minY + 9);
-      ctx.lineTo(minX + 3, minY + 9);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillText(minText, minX, minY + 12);
+    // 2. 이동평균선 (5 / 20 / 60 / 120)
+    if (showMA) {
+      const maConfigs: Array<{ values: (number | null)[]; color: string }> = [
+        { values: maData.ma5, color: MA5_COLOR },
+        { values: maData.ma20, color: MA20_COLOR },
+        { values: maData.ma60, color: MA60_COLOR },
+        { values: maData.ma120, color: MA120_COLOR },
+      ];
+      for (const cfg of maConfigs) {
+        const linePoints = prepared
+          .map(({ time, idx }) => {
+            const val = cfg.values[idx];
+            return val !== null && val !== undefined ? { time, value: val } : null;
+          })
+          .filter((item): item is { time: Time; value: number } => item !== null);
+        if (linePoints.length > 0) {
+          const lineSeries = chart.addSeries(LineSeries, {
+            color: cfg.color,
+            lineWidth: 1,
+            priceLineVisible: false,
+            lastValueVisible: false,
+            crosshairMarkerVisible: false,
+          });
+          lineSeries.setData(linePoints);
+        }
+      }
     }
 
-    // 12. 현재가 기준 점선 & 우측 Y축 가격 뱃지
-    const latestPoint = points[points.length - 1];
-    const currentPrice = latestPoint.close;
-    const currentY = Math.round(priceToY(currentPrice));
-    const isCurrentUp = currentPrice >= (latestPoint.open ?? currentPrice);
-    const badgeColor = isCurrentUp ? "#e55755" : "#3976e8";
-
-    // 가로 점선
-    ctx.save();
-    ctx.setLineDash([3, 3]);
-    ctx.strokeStyle = badgeColor;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(0, currentY);
-    ctx.lineTo(chartWidth, currentY);
-    ctx.stroke();
-    ctx.restore();
-
-    // 우측 Y축 현재가 뱃지
-    ctx.fillStyle = badgeColor;
-    const badgeH = 18;
-    const badgeY = currentY - badgeH / 2;
-    ctx.fillRect(chartWidth, badgeY, rightAxisWidth, badgeH);
-
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "bold 11px -apple-system, BlinkMacSystemFont, sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(formatPrice(currentPrice), chartWidth + rightAxisWidth / 2, currentY);
-
-    // 거래량 현재 뱃지
+    // 3. 거래량 히스토그램 (하단 오버레이 스케일)
     if (showVolume) {
-      const curVol = latestPoint.volume ?? 0;
-      ctx.fillStyle = badgeColor;
-      ctx.fillRect(chartWidth, totalContentHeight - 18, rightAxisWidth, 18);
-      ctx.fillStyle = "#ffffff";
-      ctx.font = "bold 10px -apple-system, BlinkMacSystemFont, sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(formatVolume(curVol), chartWidth + rightAxisWidth / 2, totalContentHeight - 9);
+      const volSeries = chart.addSeries(HistogramSeries, {
+        priceFormat: { type: "volume" },
+        priceScaleId: "volume",
+        lastValueVisible: false,
+        priceLineVisible: false,
+      });
+      chart.priceScale("volume").applyOptions({
+        scaleMargins: { top: 0.78, bottom: 0 },
+      });
+      volSeries.setData(
+        prepared.map(({ time, point }) => {
+          const isUp = point.close >= (point.open ?? point.close);
+          return {
+            time,
+            value: point.volume ?? 0,
+            color: isUp ? "rgba(229, 87, 85, 0.35)" : "rgba(57, 118, 232, 0.35)",
+          };
+        }),
+      );
     }
 
-    // 13. 마우스 호버 / 터치 십자선 (Crosshair)
-    if (renderedHoverIndex !== null && renderedHoverIndex >= 0 && renderedHoverIndex < count) {
-      const hPoint = points[renderedHoverIndex];
-      const hX = Math.round(getX(renderedHoverIndex));
-      const hY = Math.round(priceToY(hPoint.close));
+    chart.timeScale().fitContent();
 
-      ctx.save();
-      ctx.setLineDash([4, 4]);
-      ctx.strokeStyle = "rgba(100, 116, 139, 0.4)";
-      ctx.lineWidth = 1;
-
-      // 수직선
-      ctx.beginPath();
-      ctx.moveTo(hX, 0);
-      ctx.lineTo(hX, currentHeight);
-      ctx.stroke();
-
-      // 수평선
-      ctx.beginPath();
-      ctx.moveTo(0, hY);
-      ctx.lineTo(chartWidth, hY);
-      ctx.stroke();
-      ctx.restore();
-
-      // X축 호버 뱃지
-      const xLabel = formatDateLabel(hPoint.date, false);
-      ctx.fillStyle = "#1e293b";
-      ctx.fillRect(hX - 35, totalContentHeight + 2, 70, 18);
-      ctx.fillStyle = "#ffffff";
-      ctx.font = "10px -apple-system, BlinkMacSystemFont, sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(xLabel, hX, totalContentHeight + 11);
-
-      // Y축 호버 뱃지
-      ctx.fillStyle = "#1e293b";
-      ctx.fillRect(chartWidth, hY - 9, rightAxisWidth, 18);
-      ctx.fillStyle = "#ffffff";
-      ctx.font = "10px -apple-system, BlinkMacSystemFont, sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(formatPrice(hPoint.close), chartWidth + rightAxisWidth / 2, hY);
-    }
-  }, [points, maData, extremes, showMA, showVolume, chartType, renderedHoverIndex]);
-
-  // 창 크기 변경 및 데이터 변경 시 다시 그리기
-  useEffect(() => {
-    drawChart();
-  }, [drawChart]);
-
-  useEffect(() => {
-    const handleResize = () => drawChart();
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
-  }, [drawChart]);
-
-  useEffect(() => {
-    return () => {
-      if (hoverFrameRef.current !== null) cancelAnimationFrame(hoverFrameRef.current);
-    };
-  }, []);
-
-  // 마우스/터치 인터랙션
-  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!canvasRef.current || !points || points.length === 0) return;
-    const rect = canvasRef.current.getBoundingClientRect();
-    const rightAxisWidth = 68;
-    const chartWidth = rect.width - rightAxisWidth;
-    const x = e.clientX - rect.left;
-
-    if (x < 0 || x > chartWidth) {
-      scheduleHoverIndex(null);
-      return;
-    }
-
-    const step = chartWidth / points.length;
-    const idx = Math.min(points.length - 1, Math.max(0, Math.floor(x / step)));
-    scheduleHoverIndex(idx);
-  };
-
-  const handlePointerLeave = () => {
-    scheduleHoverIndex(null);
-  };
-
-  function scheduleHoverIndex(nextIndex: number | null) {
-    pendingHoverIndexRef.current = nextIndex;
-    if (hoverFrameRef.current !== null) return;
-    hoverFrameRef.current = requestAnimationFrame(() => {
-      hoverFrameRef.current = null;
-      setHoverIndex((current) => (current === pendingHoverIndexRef.current ? current : pendingHoverIndexRef.current));
+    chart.subscribeCrosshairMove((param) => {
+      if (!param.time) {
+        setHoverIndex(null);
+        return;
+      }
+      const key = typeof param.time === "object" ? `${param.time.year}-${String(param.time.month).padStart(2, "0")}-${String(param.time.day).padStart(2, "0")}` : String(param.time);
+      const found = timeToIndex.get(key);
+      setHoverIndex(found !== undefined ? found : null);
     });
-  }
 
-  const activePoint = useMemo(() => {
-    if (!points || points.length === 0) return null;
-    if (hoverIndex !== null && hoverIndex >= 0 && hoverIndex < points.length) {
-      return points[hoverIndex];
-    }
-    return points[points.length - 1];
-  }, [points, hoverIndex]);
+    const resizeObserver = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (!entry) return;
+      const { width, height: nextHeight } = entry.contentRect;
+      if (width > 0 && nextHeight > 0) {
+        chart.applyOptions({ width: Math.floor(width), height: Math.floor(nextHeight) });
+      }
+    });
+    resizeObserver.observe(host);
 
-  const activeIndex = hoverIndex ?? (points ? points.length - 1 : 0);
+    return () => {
+      resizeObserver.disconnect();
+      chart.remove();
+      chartApiRef.current = null;
+    };
+  }, [points, range, chartType, showMA, showVolume, maData, currency, isFullscreen]);
 
-  if (error) {
+  // 로딩 상태
+  if (!points && !error) {
     return (
       <div
-        className="placeholder-box"
-        data-testid="price-chart"
+        data-testid="price-chart-loading"
         style={{
           height,
-          backgroundColor: "#1a141d",
-          color: "#ffb5bb",
           borderRadius: 14,
-          border: "1px solid #392b3e",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-        }}
-      >
-        {error}
-      </div>
-    );
-  }
-
-  if (!points) {
-    return (
-      <div
-        className="skeleton"
-        data-testid="price-chart"
-        style={{
-          height,
           backgroundColor: "#1a141d",
-          borderRadius: 14,
           border: "1px solid #392b3e",
           display: "flex",
           alignItems: "center",
@@ -713,25 +400,50 @@ function PriceChart({ ticker, range, onRangeChange, height = 370 }: PriceChartPr
           fontSize: 13,
         }}
       >
-        차트 데이터를 불러오는 중…
+        차트 데이터를 불러오는 중...
       </div>
     );
   }
 
-  if (points.length === 0) {
+  // 오류 상태
+  if (error) {
     return (
       <div
-        className="placeholder-box"
-        data-testid="price-chart"
         style={{
           height,
-          backgroundColor: "#1a141d",
-          color: "#a898a7",
           borderRadius: 14,
+          backgroundColor: "#1a141d",
           border: "1px solid #392b3e",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
+          color: "#a898a7",
+          fontSize: 13,
+          padding: 16,
+          textAlign: "center",
+        }}
+      >
+        {error}
+      </div>
+    );
+  }
+
+  // 빈 데이터 상태
+  if (!points || points.length === 0) {
+    return (
+      <div
+        style={{
+          height,
+          borderRadius: 14,
+          backgroundColor: "#1a141d",
+          border: "1px solid #392b3e",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          color: "#a898a7",
+          fontSize: 13,
+          padding: 16,
+          textAlign: "center",
         }}
       >
         {range === "1일" ? "장 시작 전이거나 휴장일이라 분봉이 없어요" : "표시할 가격 데이터가 없어요"}
@@ -739,12 +451,13 @@ function PriceChart({ ticker, range, onRangeChange, height = 370 }: PriceChartPr
     );
   }
 
+  const activeIndex = hoverIndex !== null && hoverIndex < points.length ? hoverIndex : points.length - 1;
+  const activePoint = points[activeIndex];
   const activeUp = activePoint ? activePoint.close >= (activePoint.open ?? activePoint.close) : true;
-  const activeColor = activeUp ? "#e55755" : "#3976e8";
+  const activeColor = activeUp ? UP_COLOR : DOWN_COLOR;
 
-  const chartContent = (
+  return (
     <div
-      ref={containerRef}
       data-testid="price-chart"
       className="stock-price-chart"
       style={{
@@ -767,7 +480,7 @@ function PriceChart({ ticker, range, onRangeChange, height = 370 }: PriceChartPr
         fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
       }}
     >
-      {/* 1. 상단 툴바 (주기 선택, 지표 토글, 차트 모양) */}
+      {/* 1. 상단 툴바 */}
       <div
         style={{
           display: "flex",
@@ -781,13 +494,13 @@ function PriceChart({ ticker, range, onRangeChange, height = 370 }: PriceChartPr
           gap: 6,
         }}
       >
-        {/* 주기 선택 (1분/1일, 1주, 1개월, 1년) */}
         <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
           {RANGES.map((label) => {
             const active = label === range;
             return (
               <button
                 key={label}
+                type="button"
                 onClick={() => onRangeChange?.(label)}
                 style={{
                   padding: "4px 9px",
@@ -798,7 +511,6 @@ function PriceChart({ ticker, range, onRangeChange, height = 370 }: PriceChartPr
                   border: active ? "1px solid #8b5cf6" : "1px solid transparent",
                   cursor: "pointer",
                   fontSize: 12,
-                  transition: "all 0.15s ease",
                 }}
               >
                 {label === "1일" ? "1분" : label.replace("1", "")}
@@ -807,10 +519,9 @@ function PriceChart({ ticker, range, onRangeChange, height = 370 }: PriceChartPr
           })}
         </div>
 
-        {/* 차트 스타일 & 보조지표 제어 도구 */}
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          {/* 봉/라인 전환 */}
           <button
+            type="button"
             onClick={() => setChartType(chartType === "candle" ? "line" : "candle")}
             title="차트 형태 변경"
             style={{
@@ -821,16 +532,14 @@ function PriceChart({ ticker, range, onRangeChange, height = 370 }: PriceChartPr
               border: "1px solid #392b3e",
               fontSize: 11,
               fontWeight: 600,
-              display: "flex",
-              alignItems: "center",
-              gap: 4,
+              cursor: "pointer",
             }}
           >
             {chartType === "candle" ? "봉차트" : "라인차트"}
           </button>
 
-          {/* 이동평균선 토글 */}
           <button
+            type="button"
             onClick={() => setShowMA(!showMA)}
             title="이동평균선 표시/숨김"
             style={{
@@ -841,13 +550,14 @@ function PriceChart({ ticker, range, onRangeChange, height = 370 }: PriceChartPr
               color: showMA ? "#c4b5fd" : "#a898a7",
               fontSize: 11,
               fontWeight: 600,
+              cursor: "pointer",
             }}
           >
             이평선 {showMA ? "ON" : "OFF"}
           </button>
 
-          {/* 거래량 토글 */}
           <button
+            type="button"
             onClick={() => setShowVolume(!showVolume)}
             title="거래량 표시/숨김"
             style={{
@@ -858,13 +568,14 @@ function PriceChart({ ticker, range, onRangeChange, height = 370 }: PriceChartPr
               color: showVolume ? "#c4b5fd" : "#a898a7",
               fontSize: 11,
               fontWeight: 600,
+              cursor: "pointer",
             }}
           >
             거래량 {showVolume ? "ON" : "OFF"}
           </button>
 
-          {/* 전체화면 버튼 */}
           <button
+            type="button"
             onClick={() => setIsFullscreen(!isFullscreen)}
             title="전체화면"
             style={{
@@ -875,6 +586,7 @@ function PriceChart({ ticker, range, onRangeChange, height = 370 }: PriceChartPr
               color: "#d9cde0",
               fontSize: 12,
               fontWeight: 700,
+              cursor: "pointer",
             }}
           >
             {isFullscreen ? "✕" : "⤢"}
@@ -882,7 +594,7 @@ function PriceChart({ ticker, range, onRangeChange, height = 370 }: PriceChartPr
         </div>
       </div>
 
-      {/* 2. 요약 통계 4칸 스트립 (Handoff 시안 준수) */}
+      {/* 2. 요약 통계 4칸 스트립 */}
       {summaryStats && (
         <div
           style={{
@@ -897,26 +609,33 @@ function PriceChart({ ticker, range, onRangeChange, height = 370 }: PriceChartPr
         >
           <div style={{ display: "grid", gap: 3, padding: "8px 12px", borderRight: "1px solid #392b3e" }}>
             <span style={{ color: "#a898a7", fontSize: 10 }}>기간 수익률</span>
-            <strong style={{ fontSize: 12, color: summaryStats.returnRate >= 0 ? "#e55755" : "#3976e8", fontWeight: 700 }}>
-              {summaryStats.returnRate >= 0 ? "+" : ""}{summaryStats.returnRate.toFixed(2)}%
+            <strong style={{ fontSize: 12, color: summaryStats.returnRate >= 0 ? UP_COLOR : DOWN_COLOR, fontWeight: 700 }}>
+              {summaryStats.returnRate >= 0 ? "+" : ""}
+              {summaryStats.returnRate.toFixed(2)}%
             </strong>
           </div>
           <div style={{ display: "grid", gap: 3, padding: "8px 12px", borderRight: "1px solid #392b3e" }}>
             <span style={{ color: "#a898a7", fontSize: 10 }}>기간 최고가</span>
-            <strong style={{ fontSize: 12, color: "#f7eef5", fontWeight: 700 }}>{formatPrice(summaryStats.high)}원</strong>
+            <strong style={{ fontSize: 12, color: "#f7eef5", fontWeight: 700 }}>
+              {formatPriceWithUnit(summaryStats.high, currency)}
+            </strong>
           </div>
           <div style={{ display: "grid", gap: 3, padding: "8px 12px", borderRight: "1px solid #392b3e" }}>
             <span style={{ color: "#a898a7", fontSize: 10 }}>기간 최저가</span>
-            <strong style={{ fontSize: 12, color: "#f7eef5", fontWeight: 700 }}>{formatPrice(summaryStats.low)}원</strong>
+            <strong style={{ fontSize: 12, color: "#f7eef5", fontWeight: 700 }}>
+              {formatPriceWithUnit(summaryStats.low, currency)}
+            </strong>
           </div>
           <div style={{ display: "grid", gap: 3, padding: "8px 12px" }}>
             <span style={{ color: "#a898a7", fontSize: 10 }}>평균 거래량</span>
-            <strong style={{ fontSize: 12, color: "#f7eef5", fontWeight: 700 }}>{formatVolume(summaryStats.avgVolume)}</strong>
+            <strong style={{ fontSize: 12, color: "#f7eef5", fontWeight: 700 }}>
+              {formatVolume(summaryStats.avgVolume)}
+            </strong>
           </div>
         </div>
       )}
 
-      {/* 3. 상단 정보 바 (시작, 고가, 저가, 종가, 거래량, 이동평균선 범례) */}
+      {/* 3. 상단 OHLC & 이동평균선 정보 바 */}
       <div
         style={{
           padding: "6px 14px",
@@ -930,23 +649,22 @@ function PriceChart({ ticker, range, onRangeChange, height = 370 }: PriceChartPr
           fontSize: 11.5,
         }}
       >
-        {/* OHLC 정보 */}
         {activePoint && (
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
             <span style={{ color: "#a898a7" }}>
               일시: <strong style={{ color: "#f7eef5" }}>{formatDateLabel(activePoint.date)}</strong>
             </span>
             <span>
-              시: <strong style={{ color: activeColor }}>{formatPrice(activePoint.open ?? activePoint.close)}</strong>
+              시: <strong style={{ color: activeColor }}>{formatPrice(activePoint.open ?? activePoint.close, currency)}</strong>
             </span>
             <span>
-              고: <strong style={{ color: activeColor }}>{formatPrice(activePoint.high ?? activePoint.close)}</strong>
+              고: <strong style={{ color: activeColor }}>{formatPrice(activePoint.high ?? activePoint.close, currency)}</strong>
             </span>
             <span>
-              저: <strong style={{ color: activeColor }}>{formatPrice(activePoint.low ?? activePoint.close)}</strong>
+              저: <strong style={{ color: activeColor }}>{formatPrice(activePoint.low ?? activePoint.close, currency)}</strong>
             </span>
             <span>
-              종: <strong style={{ color: activeColor }}>{formatPrice(activePoint.close)}</strong>
+              종: <strong style={{ color: activeColor }}>{formatPrice(activePoint.close, currency)}</strong>
             </span>
             {showVolume && activePoint.volume !== undefined && (
               <span style={{ color: "#a898a7" }}>
@@ -956,66 +674,63 @@ function PriceChart({ ticker, range, onRangeChange, height = 370 }: PriceChartPr
           </div>
         )}
 
-        {/* 이동평균선 수치 범례 (5: 보라, 20: 분홍, 60: 주황, 120: 보라) */}
         {showMA && (
           <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11 }}>
             <span style={{ color: "#a898a7" }}>이평선</span>
-            <span style={{ color: "#a78bfa", fontWeight: 600 }}>
-              5 {maData.ma5[activeIndex] ? formatPrice(Math.round(maData.ma5[activeIndex]!)) : "-"}
+            <span style={{ color: MA5_COLOR, fontWeight: 600 }}>
+              5 {maData.ma5[activeIndex] ? formatPrice(maData.ma5[activeIndex]!, currency) : "-"}
             </span>
-            <span style={{ color: "#f36fba", fontWeight: 600 }}>
-              20 {maData.ma20[activeIndex] ? formatPrice(Math.round(maData.ma20[activeIndex]!)) : "-"}
+            <span style={{ color: MA20_COLOR, fontWeight: 600 }}>
+              20 {maData.ma20[activeIndex] ? formatPrice(maData.ma20[activeIndex]!, currency) : "-"}
             </span>
-            <span style={{ color: "#d97706", fontWeight: 600 }}>
-              60 {maData.ma60[activeIndex] ? formatPrice(Math.round(maData.ma60[activeIndex]!)) : "-"}
+            <span style={{ color: MA60_COLOR, fontWeight: 600 }}>
+              60 {maData.ma60[activeIndex] ? formatPrice(maData.ma60[activeIndex]!, currency) : "-"}
             </span>
-            <span style={{ color: "#7c3aed", fontWeight: 600 }}>
-              120 {maData.ma120[activeIndex] ? formatPrice(Math.round(maData.ma120[activeIndex]!)) : "-"}
+            <span style={{ color: MA120_COLOR, fontWeight: 600 }}>
+              120 {maData.ma120[activeIndex] ? formatPrice(maData.ma120[activeIndex]!, currency) : "-"}
             </span>
           </div>
         )}
       </div>
 
-      {/* 4. 캔버스 영역 */}
-      <div style={{ flex: 1, position: "relative", minHeight: 0, overflow: "hidden" }}>
-        <canvas
-          ref={canvasRef}
-          style={{ width: "100%", height: "100%", display: "block", cursor: "crosshair" }}
-          onPointerMove={handlePointerMove}
-          onPointerLeave={handlePointerLeave}
-        />
-      </div>
+      {/* 4. TradingView lightweight-charts Canvas 영역 */}
+      <div
+        ref={chartHostRef}
+        style={{ flex: 1, position: "relative", minHeight: 0, width: "100%", overflow: "hidden" }}
+      />
 
-      {/* 5. 하단 범례 (Handoff 시안 준수) */}
+      {/* 5. 하단 범례 */}
       <div
         style={{
           display: "flex",
-          justifyContent: "flex-end",
+          justifyContent: "space-between",
           alignItems: "center",
-          gap: 16,
+          gap: 12,
           padding: "8px 14px 10px",
           color: "#a898a7",
           fontSize: 10,
           borderTop: "1px solid #392b3e",
           backgroundColor: "#1a141d",
+          flexWrap: "wrap",
         }}
       >
-        <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <i style={{ display: "inline-block", width: 14, height: 2, background: "#a78bfa", borderRadius: 1 }} />
-          5일 이동평균
-        </span>
-        <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <i style={{ display: "inline-block", width: 14, height: 2, background: "#f36fba", borderRadius: 1 }} />
-          20일 이동평균
-        </span>
-        <em style={{ color: activeUp ? "#e55755" : "#3976e8", fontStyle: "normal", fontWeight: 800 }}>
-          현재가 {formatPrice(activePoint?.close ?? 0)}원
-        </em>
+        <span style={{ opacity: 0.7 }}>Powered by TradingView Lightweight Charts</span>
+        <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+          <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <i style={{ display: "inline-block", width: 14, height: 2, background: MA5_COLOR, borderRadius: 1 }} />
+            5일 이동평균
+          </span>
+          <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <i style={{ display: "inline-block", width: 14, height: 2, background: MA20_COLOR, borderRadius: 1 }} />
+            20일 이동평균
+          </span>
+          <em style={{ color: activeUp ? UP_COLOR : DOWN_COLOR, fontStyle: "normal", fontWeight: 800 }}>
+            현재가 {formatPriceWithUnit(activePoint?.close ?? 0, currency)}
+          </em>
+        </div>
       </div>
     </div>
   );
-
-  return chartContent;
 }
 
 export default memo(PriceChart);
