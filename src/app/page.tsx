@@ -52,43 +52,89 @@ function marketBasisLabel(index: MarketIndex) {
   return `${marketSourceLabel(index.source)} · ${date.toLocaleTimeString("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit" })} 기준`;
 }
 
-// 코스피/코스닥 숫자를 먼저 보여주고 AI 코멘트는 별도 요청으로 뒤에 채운다.
+// 국내(코스피/코스닥) 지수를 먼저 받아 즉시 표시하고, 미국·아시아 지수와 AI 코멘트는 병렬로 뒤이어 채운다.
 function useMarketIndices() {
-  const [indices, setIndices] = useState<MarketIndex[] | null>(null);
+  const [indices, setIndices] = useState<MarketIndex[] | null>(() => {
+    if (typeof window === "undefined") return null;
+    try {
+      const cached = window.sessionStorage.getItem("nescio.market-indices-v1");
+      return cached ? (JSON.parse(cached) as MarketIndex[]) : null;
+    } catch {
+      return null;
+    }
+  });
   const [comment, setComment] = useState<string | null>(null);
   const [commentLoading, setCommentLoading] = useState(true);
+  const [overseasLoading, setOverseasLoading] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/market-indices?phase=indices")
-      .then(async (response) => {
-        const data = await response.json();
-        if (cancelled) return;
-        const nextIndices: MarketIndex[] = response.ok && Array.isArray(data.indices) ? data.indices : [];
-        setIndices(nextIndices);
-        if (nextIndices.length === 0) { setCommentLoading(false); return; }
-        try {
-          const commentResponse = await fetch("/api/market-indices?phase=comment");
-          const commentData = await commentResponse.json();
-          if (!cancelled) setComment(commentResponse.ok ? (commentData.comment ?? null) : null);
-        } catch {
-          if (!cancelled) setComment(null);
-        } finally {
-          if (!cancelled) setCommentLoading(false);
+    let latestDomestic: MarketIndex[] = [];
+    let latestOverseas: MarketIndex[] = [];
+
+    const mergeAndStore = () => {
+      const byName = new Map<string, MarketIndex>();
+      for (const item of [...latestDomestic, ...latestOverseas]) {
+        byName.set(item.name, item);
+      }
+      const next = [...byName.values()];
+      setIndices(next);
+      try {
+        if (next.length > 0) {
+          window.sessionStorage.setItem("nescio.market-indices-v1", JSON.stringify(next));
+        }
+      } catch {
+        // ignore
+      }
+    };
+
+    const domesticReq = fetch("/api/market-indices?phase=domestic")
+      .then(async (res) => {
+        const data = await res.json();
+        if (!cancelled && res.ok && Array.isArray(data.indices)) {
+          latestDomestic = data.indices;
+          mergeAndStore();
         }
       })
-      .catch(() => {
-        if (!cancelled) {
-          setIndices([]);
-          setCommentLoading(false);
+      .catch(() => {});
+
+    const overseasReq = fetch("/api/market-indices?phase=overseas")
+      .then(async (res) => {
+        const data = await res.json();
+        if (!cancelled && res.ok && Array.isArray(data.indices)) {
+          latestOverseas = data.indices;
+          mergeAndStore();
         }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setOverseasLoading(false);
       });
+
+    Promise.allSettled([domesticReq, overseasReq]).then(async () => {
+      if (cancelled) return;
+      if (latestDomestic.length === 0 && latestOverseas.length === 0) {
+        setIndices((prev) => prev ?? []);
+        setCommentLoading(false);
+        return;
+      }
+      try {
+        const commentResponse = await fetch("/api/market-indices?phase=comment");
+        const commentData = await commentResponse.json();
+        if (!cancelled) setComment(commentResponse.ok ? (commentData.comment ?? null) : null);
+      } catch {
+        if (!cancelled) setComment(null);
+      } finally {
+        if (!cancelled) setCommentLoading(false);
+      }
+    });
+
     return () => {
       cancelled = true;
     };
   }, []);
 
-  return { indices, comment, commentLoading };
+  return { indices, comment, commentLoading, overseasLoading };
 }
 
 function MarketSkeletonCards({ count }: { count: number }) {
@@ -124,7 +170,7 @@ function MarketSection({ title, description, items, loading, emptyMessage, skele
   </section>;
 }
 
-function MarketIndexOverview({ indices }: { indices: MarketIndex[] | null }) {
+function MarketIndexOverview({ indices, overseasLoading }: { indices: MarketIndex[] | null; overseasLoading: boolean }) {
   if (indices === null) {
     return (
       <section className="dashboard-index-area" aria-label="시장 지수 로딩 중">
@@ -160,9 +206,9 @@ function MarketIndexOverview({ indices }: { indices: MarketIndex[] | null }) {
   return (
     <section className="dashboard-index-area" aria-label="시장 지수">
       <MarketSection title="국내 시장" description="코스피 · 코스닥" items={domestic} loading={false} skeletonCount={2} emptyMessage="국내 시장 지수를 불러오지 못했어요." />
-      <MarketSection title="미국 시장" description="S&P 500 · 나스닥 · 다우존스" items={us} loading={false} skeletonCount={3} emptyMessage="미국 지수 데이터를 아직 받지 못했습니다. 잠시 후 다시 확인해 주세요." />
-      <MarketSection title="아시아 시장" description="일본 · 중국 · 대만" items={asia} loading={false} skeletonCount={4} emptyMessage="아시아 지수 데이터를 아직 받지 못했습니다. 잠시 후 다시 확인해 주세요." />
-      <MarketSection title="동남아시아 시장" description="싱가포르 · 베트남 · 인도네시아 · 태국 · 말레이시아" items={sea} loading={false} skeletonCount={5} emptyMessage="동남아시아 지수 데이터를 아직 받지 못했습니다. 잠시 후 다시 확인해 주세요." />
+      <MarketSection title="미국 시장" description="S&P 500 · 나스닥 · 다우존스" items={us} loading={us.length === 0 && overseasLoading} skeletonCount={3} emptyMessage="미국 지수 데이터를 아직 받지 못했습니다. 잠시 후 다시 확인해 주세요." />
+      <MarketSection title="아시아 시장" description="일본 · 중국 · 대만" items={asia} loading={asia.length === 0 && overseasLoading} skeletonCount={4} emptyMessage="아시아 지수 데이터를 아직 받지 못했습니다. 잠시 후 다시 확인해 주세요." />
+      <MarketSection title="동남아시아 시장" description="싱가포르 · 베트남 · 인도네시아 · 태국 · 말레이시아" items={sea} loading={sea.length === 0 && overseasLoading} skeletonCount={5} emptyMessage="동남아시아 지수 데이터를 아직 받지 못했습니다. 잠시 후 다시 확인해 주세요." />
     </section>
   );
 }
@@ -184,9 +230,17 @@ export default function HomePage() {
   const router = useRouter();
   const { onboarded, loading } = useOnboarded();
   const { watchlist, remove, loading: watchlistLoading } = useWatchlist();
-  const [items, setItems] = useState<SummaryItem[] | null>(null);
+  const [items, setItems] = useState<SummaryItem[] | null>(() => {
+    if (typeof window === "undefined") return null;
+    try {
+      const cached = window.sessionStorage.getItem("nescio.watchlist-summary-v1");
+      return cached ? (JSON.parse(cached) as SummaryItem[]) : null;
+    } catch {
+      return null;
+    }
+  });
   const [error, setError] = useState("");
-  const { indices, comment, commentLoading } = useMarketIndices();
+  const { indices, comment, commentLoading, overseasLoading } = useMarketIndices();
   const liveTickers = watchlist.map((stock) => stock.ticker);
   const livePrices = useLiveWatchlistPrices(liveTickers);
 
@@ -198,7 +252,6 @@ export default function HomePage() {
     if (watchlist.length === 0) return;
     let cancelled = false;
     (async () => {
-      setItems(null);
       setError("");
       try {
         const res = await fetch("/api/watchlist-summary", {
@@ -208,9 +261,16 @@ export default function HomePage() {
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "관심종목 요약을 불러오지 못했습니다.");
-        if (!cancelled) setItems(data.items);
+        if (!cancelled) {
+          setItems(data.items);
+          try {
+            window.sessionStorage.setItem("nescio.watchlist-summary-v1", JSON.stringify(data.items));
+          } catch {
+            // ignore
+          }
+        }
       } catch (err) {
-        if (!cancelled) setItems([]);
+        if (!cancelled) setItems((prev) => prev ?? []);
         if (!cancelled) setError(err instanceof Error ? err.message : "관심종목 요약을 불러오지 못했습니다.");
       }
     })();
@@ -244,7 +304,7 @@ export default function HomePage() {
 
       {error && <div className="error-box" style={{ marginBottom: 16 }}>{error}</div>}
 
-      <MarketIndexOverview indices={indices} />
+      <MarketIndexOverview indices={indices} overseasLoading={overseasLoading} />
       {indices !== null && indices.length > 0 && <MarketAiComment comment={comment} loading={commentLoading} />}
 
       {watchlistLoading ? (

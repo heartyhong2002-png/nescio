@@ -33,12 +33,16 @@ function dateString(offset: number) {
   return date.toISOString().slice(0, 10).replaceAll("-", "");
 }
 
+const MARKET_ROWS_CACHE = new Map<Market, { rows: KrxRow[]; expiresAt: number }>();
+const MARKET_ROWS_INFLIGHT = new Map<Market, Promise<KrxRow[]>>();
+const MARKET_ROWS_TTL_MS = 5 * 60_000;
+
 async function fetchRows(market: Market, basDd: string, key: string): Promise<KrxRow[]> {
   const svcPath = MARKET_SVC_PATH[market];
   if (!svcPath) return [];
   const response = await fetch(
     `${KRX_BASE_URL}/${svcPath}?AUTH_KEY=${encodeURIComponent(key)}&basDd=${basDd}`,
-    { cache: "no-store" },
+    { cache: "no-store", signal: AbortSignal.timeout(4500) },
   );
   if (!response.ok) throw new Error(`KRX ${market} 종목 API 오류 (${response.status})`);
   return ((await response.json()).OutBlock_1 ?? []) as KrxRow[];
@@ -55,14 +59,29 @@ export async function fetchLatestMarketRows(market: Market, key: string): Promis
 
 // KRX Open API는 서비스(시장/상품 유형)별로 별도 승인이 필요하다. 아직 승인 안 됐거나 경로 추정이
 // 틀린 시장의 호출은 401/404로 실패하는데, 그 한 시장 실패 때문에 다른 시장 조회까지 통째로
-// 죽으면 안 되니 조용히 건너뛴다.
+// 죽으면 안 되니 조용히 건너뛴다. 5분 TTL 캐시와 in-flight 중복 제거로 반복 호출 지연을 방지한다.
 async function fetchLatestMarketRowsSafe(market: Market, key: string): Promise<KrxRow[]> {
-  try {
-    return await fetchLatestMarketRows(market, key);
-  } catch (error) {
-    console.warn(`[krx] ${market} 조회 실패, 건너뜀:`, error instanceof Error ? error.message : error);
-    return [];
-  }
+  const cached = MARKET_ROWS_CACHE.get(market);
+  if (cached && cached.expiresAt > Date.now()) return cached.rows;
+  const inflight = MARKET_ROWS_INFLIGHT.get(market);
+  if (inflight) return inflight;
+
+  const promise = (async () => {
+    try {
+      const rows = await fetchLatestMarketRows(market, key);
+      MARKET_ROWS_CACHE.set(market, { rows, expiresAt: Date.now() + MARKET_ROWS_TTL_MS });
+      return rows;
+    } catch (error) {
+      console.warn(`[krx] ${market} 조회 실패, 건너뜀:`, error instanceof Error ? error.message : error);
+      MARKET_ROWS_CACHE.set(market, { rows: [], expiresAt: Date.now() + 60_000 });
+      return [];
+    } finally {
+      MARKET_ROWS_INFLIGHT.delete(market);
+    }
+  })();
+
+  MARKET_ROWS_INFLIGHT.set(market, promise);
+  return promise;
 }
 
 export async function listMarketStocks(market: Market, key: string): Promise<Stock[]> {

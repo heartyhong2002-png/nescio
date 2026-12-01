@@ -129,6 +129,24 @@ export async function fetchAsiaIndices(): Promise<MarketIndex[]> {
   return inFlight;
 }
 
+const DOMESTIC_YAHOO_INDEXES: Array<{ name: "코스피" | "코스닥"; ticker: string }> = [
+  { name: "코스피", ticker: "^KS11" },
+  { name: "코스닥", ticker: "^KQ11" },
+];
+
+/**
+ * KIS/KRX 국내지수 조회가 부분 실패(예: KRX 코스피 401로 코스닥만 반환)했을 때
+ * Yahoo Finance(^KS11, ^KQ11)로 누락된 국내 지수를 즉시 보완한다.
+ */
+export async function fetchDomesticIndicesYahooFallback(
+  missingNames: Array<"코스피" | "코스닥"> = ["코스피", "코스닥"],
+): Promise<MarketIndex[]> {
+  const targets = DOMESTIC_YAHOO_INDEXES.filter((entry) => missingNames.includes(entry.name));
+  if (targets.length === 0) return [];
+  const settled = await Promise.allSettled(targets.map(fetchIndex));
+  return settled.flatMap((result) => (result.status === "fulfilled" && result.value ? [result.value] : []));
+}
+
 async function fetchUsIndicesUncached(): Promise<MarketIndex[]> {
   // 1순위: KIS 공식 해외지수 TR(FHKST03030200), 누락·실패 지수만 Yahoo Finance 폴백
   const kisResults = await withTimeout(fetchUsIndicesKis(), "KIS 미국지수").catch(() => [] as MarketIndex[]);

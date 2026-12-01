@@ -13,19 +13,32 @@ import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { Price, Stock } from "@/lib/types";
 
 const NAVER_URL = "https://openapi.naver.com/v1/search/news.json";
+const NEWS_COUNT_CACHE = new Map<string, { count: number | null; expiresAt: number }>();
+const NEWS_COUNT_TTL_MS = 5 * 60_000;
 
 // Naver's `total` field is the all-time match count across its whole index (often
 // in the millions), not "today's articles" — so we fetch recent items and count how
 // many were actually published in the last 24h instead of trusting `total`.
 async function getNewsCount(query: string, clientId: string, clientSecret: string) {
-  const response = await fetch(`${NAVER_URL}?query=${encodeURIComponent(query)}&display=20&sort=date`, {
-    headers: { "X-Naver-Client-Id": clientId, "X-Naver-Client-Secret": clientSecret },
-    cache: "no-store",
-  });
-  if (!response.ok) return null;
-  const items = ((await response.json()).items ?? []) as { pubDate: string }[];
-  const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
-  return items.filter((item) => new Date(item.pubDate).getTime() >= dayAgo).length;
+  const key = query.trim().toLowerCase();
+  const cached = NEWS_COUNT_CACHE.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.count;
+
+  try {
+    const response = await fetch(`${NAVER_URL}?query=${encodeURIComponent(query)}&display=20&sort=date`, {
+      headers: { "X-Naver-Client-Id": clientId, "X-Naver-Client-Secret": clientSecret },
+      cache: "no-store",
+      signal: AbortSignal.timeout(2500),
+    });
+    if (!response.ok) return null;
+    const items = ((await response.json()).items ?? []) as { pubDate: string }[];
+    const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
+    const count = items.filter((item) => new Date(item.pubDate).getTime() >= dayAgo).length;
+    NEWS_COUNT_CACHE.set(key, { count, expiresAt: Date.now() + NEWS_COUNT_TTL_MS });
+    return count;
+  } catch {
+    return cached?.count ?? null;
+  }
 }
 
 // 관심종목 하나당 네이버 뉴스 API 호출이 1건씩 나간다. 요청 본문은 클라이언트(localStorage)가
