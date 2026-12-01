@@ -2,12 +2,17 @@ import type { NewsLanguage } from "./overseas-news-helpers";
 import type { NewsItem } from "./types";
 
 /**
- * 일본·중국·홍콩·대만 현지 언론사 직접 RSS / 공개 JSON 피드 수집기.
+ * 아시아 주요국(동북아 4개국 + 동남아 5개국) 현지 언론사 직접 RSS / 공개 JSON 피드 수집기.
  *
  * 애그리게이터(Google News)에 의존하지 않고 각국 주요 경제·증시 언론사에서 직접 속보를 수집한다.
  * - 일본(.T): NHK 경제, 동양경제(東洋経済), Yahoo!뉴스 경제, Nikkei Asia
  * - 대만(.TW/.TWO): 거형망(鉅亨網 cnyes 대만증시 API), 중앙사 재경(CNA), 자유시보 재경(LTN)
  * - 중국·홍콩(.SS/.SZ/.HK): 시나재경(新浪财经 Sina Finance API)
+ * - 싱가포르(.SI): Channel NewsAsia Business, The Straits Times Business
+ * - 베트남(.VN): CafeF, VnExpress Kinh doanh, Vietstock
+ * - 인도네시아(.JK): Kontan Investasi, CNBC Indonesia Market
+ * - 태국(.BK): Bangkok Post Business, Kaohoon(ข่าวหุ้น)
+ * - 말레이시아(.KL): Malay Mail Money
  *
  * 언론사 전체 피드는 3분 인메모리 캐시하여 여러 종목 조회 시 외부 서버 부하와 응답 지연을 줄인다.
  */
@@ -200,22 +205,31 @@ export function matchesLocalMediaArticle(
   item: Pick<NewsItem, "title" | "description">,
   keywords: { exactNames: string[]; tickerCode: string | null },
 ): boolean {
-  const haystack = `${item.title} ${item.description}`.toLowerCase();
+  const rawHaystack = `${item.title} ${item.description}`;
+  const haystack = rawHaystack.toLowerCase();
   for (const name of keywords.exactNames) {
     if (name && haystack.includes(name.toLowerCase())) return true;
   }
-  if (keywords.tickerCode && keywords.tickerCode.length >= 4) {
-    // 4~6자리 종목코드는 다른 숫자열의 일부로 오탐되지 않게 경계 매칭
-    const escaped = keywords.tickerCode.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    if (new RegExp(`(?:^|[^0-9])${escaped}(?:[^0-9]|$)`).test(haystack)) {
-      return true;
+  if (keywords.tickerCode) {
+    const code = keywords.tickerCode;
+    const escaped = code.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (code.length >= 4) {
+      // 4~6자리 종목코드는 다른 숫자열/단어의 일부로 오탐되지 않게 경계 매칭
+      if (new RegExp(`(?:^|[^a-z0-9])${escaped.toLowerCase()}(?:[^a-z0-9]|$)`).test(haystack)) {
+        return true;
+      }
+    } else if (/^[A-Z0-9]{3}$/.test(code)) {
+      // 베트남·태국 등 3자리 대문자 심볼(VIC, FPT, PTT 등)은 일반 영단어 오탐 방지를 위해 대문자 경계 매칭
+      if (new RegExp(`(?:^|[^A-Za-z0-9])${escaped}(?:[^A-Za-z0-9]|$)`).test(rawHaystack)) {
+        return true;
+      }
     }
   }
   return false;
 }
 
 /**
- * 티커의 시장(.T / .TW / .TWO / .SS / .SZ / .HK)에 맞는 현지 언론사 직접 피드를 병렬 조회하고,
+ * 티커의 시장(.T/.TW/.TWO/.SS/.SZ/.HK/.SI/.VN/.JK/.BK/.KL)에 맞는 현지 언론사 직접 피드를 병렬 조회하고,
  * 해당 종목과 관련된 최신 기사만 필터링하여 반환한다.
  */
 export async function getNewsFromLocalMedia(
@@ -244,6 +258,33 @@ export async function getNewsFromLocalMedia(
     ];
   } else if (suffix === ".SS" || suffix === ".SZ" || suffix === ".HK") {
     tasks = [fetchSinaFinanceCn()];
+  } else if (suffix === ".SI") {
+    tasks = [
+      fetchRssDirect(
+        "https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=6936",
+        "CNA Business",
+        "en",
+      ),
+      fetchRssDirect("https://www.straitstimes.com/news/business/rss.xml", "The Straits Times", "en"),
+    ];
+  } else if (suffix === ".VN") {
+    tasks = [
+      fetchRssDirect("https://cafef.vn/thi-truong-chung-khoan.rss", "CafeF", "vi"),
+      fetchRssDirect("https://vnexpress.net/rss/kinh-doanh.rss", "VnExpress", "vi"),
+      fetchRssDirect("https://vietstock.vn/830/chung-khoan/co-phieu.rss", "Vietstock", "vi"),
+    ];
+  } else if (suffix === ".JK") {
+    tasks = [
+      fetchRssDirect("https://investasi.kontan.co.id/rss", "Kontan", "id"),
+      fetchRssDirect("https://www.cnbcindonesia.com/market/rss", "CNBC Indonesia", "id"),
+    ];
+  } else if (suffix === ".BK") {
+    tasks = [
+      fetchRssDirect("https://www.bangkokpost.com/rss/data/business.xml", "Bangkok Post", "en"),
+      fetchRssDirect("https://www.kaohoon.com/feed", "Kaohoon(카오훈)", "th"),
+    ];
+  } else if (suffix === ".KL") {
+    tasks = [fetchRssDirect("https://www.malaymail.com/feed/rss/money", "Malay Mail", "en")];
   } else {
     return [];
   }

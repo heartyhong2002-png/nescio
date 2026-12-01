@@ -77,6 +77,8 @@
 ## 최신 인계 — 동남아 5개국 지수 · 환율(`VND(100)` 보완) · 6대 시그널 Peer 매핑 완성 (2026-11-30)
 
 ### 1. 변경 파일 목록 (비담당 파일 미접촉 확인: `news-translator.ts`, `news-preprocessor.ts`, `/api/analyze`, `src/app/page.tsx`)
+- **동남아 5개국 10대 현지 경제지 직접 피드 확장**: `src/lib/local-media-feeds.ts` (싱가포르 CNA/Straits Times, 베트남 CafeF/VnExpress/Vietstock, 인도네시아 Kontan/CNBC Indonesia, 태국 Bangkok Post/Kaohoon, 말레이시아 Malay Mail + 3자리 대문자 심볼 경계 매칭)
+- **베트남 현지 증권사 리포트 수집(신규)**: `src/lib/vndirect-reports.ts`, `src/app/api/stock/[ticker]/consensus/route.ts`, `src/lib/overseas-signals.ts`, `src/components/StockConsensusCard.tsx` (VNDIRECT finfo API, 천 동→VND 자동 환산, 30분 캐시·5초 타임아웃)
 - **동남아 동종업종(Peer) & 6대 시그널 보강**: `src/lib/overseas-signals-helpers.ts`
 - **동남아 누락 환율(`VND`) 교차 환산 보완**: `src/lib/exim.ts`
 - **단위 테스트 확장**: `tests/asia-local-primary.test.mjs`

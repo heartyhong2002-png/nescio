@@ -37,6 +37,13 @@ import {
   calcRsi14FromCloses,
   formatOverseasSignalsForPrompt,
 } from "../src/lib/overseas-signals-helpers.ts";
+import {
+  extractVndirectStockCode,
+  normalizeVndirectRating,
+  normalizeVndirectPriceToVnd,
+  mapVndirectReportRow,
+} from "../src/lib/vndirect-reports.ts";
+import { buildLocalMediaKeywords, matchesLocalMediaArticle } from "../src/lib/local-media-feeds.ts";
 
 test("extractEastmoneyStockCode는 중국 A주(.SS/.SZ)만 6자리 코드를 추출한다", () => {
   assert.equal(extractEastmoneyStockCode("600519.SS"), "600519");
@@ -309,4 +316,41 @@ test("selectOverseasPeerTickers, calcRsi14FromCloses, formatOverseasSignalsForPr
   assert.ok(selectOverseasPeerTickers("BBCA.JK", 4).includes("BBRI.JK"));
   assert.ok(selectOverseasPeerTickers("PTT.BK", 4).includes("ADVANC.BK"));
   assert.ok(selectOverseasPeerTickers("1155.KL", 4).includes("D05.SI"));
+});
+
+test("VNDIRECT 베트남 증권사 리포트 파싱 및 천 동(VND) 환산이 정확히 동작한다", () => {
+  assert.equal(extractVndirectStockCode("VIC.VN"), "VIC");
+  assert.equal(extractVndirectStockCode("fpt.vn"), "FPT");
+  assert.equal(extractVndirectStockCode("D05.SI"), null);
+
+  assert.equal(normalizeVndirectRating("BUY"), "매수");
+  assert.equal(normalizeVndirectRating("HOLD"), "중립");
+  assert.equal(normalizeVndirectRating("SELL"), "매도");
+
+  assert.equal(normalizeVndirectPriceToVnd(117), 117000);
+  assert.equal(normalizeVndirectPriceToVnd(76.7), 76700);
+  assert.equal(normalizeVndirectPriceToVnd(146800), 146800);
+
+  const mapped = mapVndirectReportRow({
+    code: "VCB",
+    firm: "Maybank IBG",
+    type: "HOLD",
+    reportDate: "2026-11-24",
+    source: "BLOOMBERG",
+    analyst: "Trong Thanh Quan",
+    reportPrice: 52.1,
+    targetPrice: 57,
+  });
+  assert.ok(mapped);
+  assert.equal(mapped.brokerName, "Maybank IBG");
+  assert.equal(mapped.opinion, "중립");
+  assert.equal(mapped.targetPrice, 57000);
+  assert.equal(mapped.writeDate, "2026-11-24");
+  assert.equal(mapped.attachUrl, "https://dstock.vndirect.com.vn/tong-quan/VCB");
+});
+
+test("동남아 3자리 대문자 심볼(VIC 등)은 오탐 없이 경계 매칭된다", () => {
+  const kw = buildLocalMediaKeywords("VIC.VN", "Vingroup", "Vingroup Vietnam");
+  assert.equal(matchesLocalMediaArticle({ title: "Cổ phiếu VIC tăng mạnh", description: "" }, kw), true);
+  assert.equal(matchesLocalMediaArticle({ title: "Customer service revenue grows", description: "victory" }, kw), false);
 });

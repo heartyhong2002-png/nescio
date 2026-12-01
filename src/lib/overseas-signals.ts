@@ -15,6 +15,7 @@ import { calcRsi14FromCloses, formatOverseasSignalsForPrompt, selectOverseasPeer
 import { fetchTdnetDisclosures } from "./tdnet-disclosures";
 import { fetchTwseDividend } from "./twse-dividend";
 import { fetchTwseMonthlyRevenue, formatTwdRevenueKorean } from "./twse-monthly-revenue";
+import { fetchVndirectReports } from "./vndirect-reports";
 
 export { calcRsi14FromCloses, formatOverseasSignalsForPrompt, selectOverseasPeerTickers };
 
@@ -191,6 +192,7 @@ export async function fetchOverseasMultiSignals(ticker: string): Promise<StockMu
       tdnetItems,
       cnAnns,
       cnReports,
+      vnReports,
       twRev,
       twDiv,
     ] = await Promise.all([
@@ -201,9 +203,11 @@ export async function fetchOverseasMultiSignals(ticker: string): Promise<StockMu
       fetchTdnetDisclosures(normalized, 5).catch(() => []),
       fetchCnAnnouncements(normalized, 5).catch(() => []),
       fetchEastmoneyReports(normalized, 5).catch(() => []),
+      fetchVndirectReports(normalized, 5).catch(() => []),
       fetchTwseMonthlyRevenue(normalized).catch(() => null),
       fetchTwseDividend(normalized).catch(() => null),
     ]);
+    const localBrokerReports = cnReports.length > 0 ? cnReports : vnReports;
 
     // 1. 글로벌 기관·내부자 수급 및 거래량 강도
     const holders = summaryRes?.majorHoldersBreakdown as Record<string, unknown> | undefined;
@@ -317,7 +321,7 @@ export async function fetchOverseasMultiSignals(ticker: string): Promise<StockMu
     });
 
     const analystCount = finiteNum(fd?.numberOfAnalystOpinions);
-    const reportCount = cnReports.length > 0 ? cnReports.length : Math.round(analystCount ?? 0);
+    const reportCount = localBrokerReports.length > 0 ? localBrokerReports.length : Math.round(analystCount ?? 0);
 
     // 4. 동종 업종(Peer) & 글로벌 매크로
     const validPeerRates = peers.map((p) => p.changeRate).filter((r): r is number => r !== null);
@@ -407,7 +411,7 @@ export async function fetchOverseasMultiSignals(ticker: string): Promise<StockMu
         upsidePercent,
         recommScore,
         reportCount,
-        latestReports: cnReports.map((r) => ({
+        latestReports: localBrokerReports.map((r) => ({
           broker: r.brokerName,
           title: r.title,
           targetPrice: r.targetPrice,

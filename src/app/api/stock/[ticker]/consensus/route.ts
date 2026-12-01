@@ -15,6 +15,7 @@ import { fetchEastmoneyReports } from "@/lib/eastmoney-reports";
 import { fetchTdnetDisclosures } from "@/lib/tdnet-disclosures";
 import { fetchTwseDividend } from "@/lib/twse-dividend";
 import { fetchTwseMonthlyRevenue } from "@/lib/twse-monthly-revenue";
+import { fetchVndirectReports } from "@/lib/vndirect-reports";
 import { inferCurrencyFromTicker, isOverseasTicker, normalizeOverseasTicker } from "@/lib/overseas-stocks";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 
@@ -86,16 +87,18 @@ async function fetchOverseasConsensus(ticker: string): Promise<StockConsensus> {
   // 거래소 거래 통화 기준(예: 0700.HK는 재무보고 통화가 CNY이지만 주가·목표가는 HKD)
   const currency = inferCurrencyFromTicker(normalized);
 
-  // Yahoo 글로벌 컨센서스 + 중국 리포트/공시 + 대만 월매출/배당 + 일본 적시공시(TDnet) 병렬 수집
-  const [summaryRes, localReports, cnAnnouncements, twseMonthlyRevenue, twseDividend, tdnetDisclosures] =
+  // Yahoo 글로벌 컨센서스 + 중국 리포트/공시 + 베트남 리포트(VNDIRECT) + 대만 월매출/배당 + 일본 적시공시(TDnet) 병렬 수집
+  const [summaryRes, cnReports, vnReports, cnAnnouncements, twseMonthlyRevenue, twseDividend, tdnetDisclosures] =
     await Promise.all([
       fetchYahooOverseasSummary(normalized),
       fetchEastmoneyReports(normalized, 5).catch((): AnalystReport[] => []),
+      fetchVndirectReports(normalized, 5).catch((): AnalystReport[] => []),
       fetchCnAnnouncements(normalized, 5).catch(() => []),
       fetchTwseMonthlyRevenue(normalized).catch(() => null),
       fetchTwseDividend(normalized).catch(() => null),
       fetchTdnetDisclosures(normalized, 5).catch(() => []),
     ]);
+  const localReports = cnReports.length > 0 ? cnReports : vnReports;
 
   const fd = summaryRes?.financialData as Record<string, unknown> | undefined;
   const recTrend = summaryRes?.recommendationTrend as { trend?: Array<Record<string, unknown>> } | undefined;
@@ -169,7 +172,7 @@ export async function GET(request: Request, context: { params: Promise<{ ticker:
     // 해외 상장 종목(.T/.SS/.SZ/.HK/.TW/.TWO)은 Yahoo Finance quoteSummary 기반 글로벌 컨센서스를 제공한다.
     if (isOverseasTicker(ticker)) {
       const normalized = normalizeOverseasTicker(ticker);
-      const cacheKey = `consensus:overseas:${normalized}:v4`;
+      const cacheKey = `consensus:overseas:${normalized}:v5`;
       const now = Date.now();
       const cached = cache.get(cacheKey);
       if (cached && cached.expiry > now) {

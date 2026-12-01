@@ -350,7 +350,11 @@ export const StockConsensusCard = memo(function StockConsensusCard({ ticker }: {
             )}
             <p className="stock-consensus-disclaimer">
               글로벌 애널리스트 목표가와 의견 분포는 Yahoo Finance 공개 집계 데이터
-              {reports.length > 0 || cnAnnouncements.length > 0 ? " 및 중국 현지 증권사·기업 공식 공시(Eastmoney)" : ""}
+              {reports.length > 0 || cnAnnouncements.length > 0
+                ? overseasSummary?.currency === "VND"
+                  ? " 및 베트남 현지 증권사(VNDIRECT) 공개 리포트"
+                  : " 및 중국 현지 증권사·기업 공식 공시(Eastmoney)"
+                : ""}
               {twseRevenue || twseDividend ? " · 대만증권거래소(TWSE) 공식 공시" : ""}
               {tdnetDisclosures.length > 0 ? " · 도쿄증권거래소(TDnet) 공식 적시공시" : ""}
               이며 Nescio의 의견이나 매매 권유가 아닙니다.
