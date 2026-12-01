@@ -1,3 +1,26 @@
+# Handoff notes (2026-12-01) — 미국 증시 UI 통합 · E2E 스모크 검증 및 최종 배포 점검
+
+## 최신 인계 — 미국 증시(NASDAQ·NYSE·AMEX) 통합 QA 및 프로덕션 검증 완료 (2026-12-01)
+
+### 1. 통합 UI 및 시장 코멘트 보강
+- **홈 미국 3대 지수 섹션 (`src/app/page.tsx`)**: 국내(2) + **미국(3: 🇺🇸 S&P 500 · 나스닥 · 다우존스)** + 동북아(4) + 동남아(5) 총 14개 지수 섹션을 통합했습니다.
+- **홈 AI 시장 코멘트 (`src/lib/market-comment.ts`)**: `Yahoo` 출처 표기(`Yahoo Finance`) 및 미국·아시아 장세 흐름이 코스피·코스닥 코멘트와 자연스럽게 연결되도록 프롬프트를 보강했습니다.
+- **종목 상세 해외 6대 시그널 노출 (`src/app/stock/[ticker]/page.tsx`)**: 해외/미국 종목(`NVDA`, `BRK.B` 등)에서도 국내 전용 안내 대신 `StockMultiSignalCard`와 `StockConsensusCard`(월가 IB 의견 이력 + 목표가)가 함께 렌더링되도록 통합했습니다.
+- **관심종목 탐색 (`src/app/watchlist/add/page.tsx`)**: `미국 · 아시아` 탭 라벨 정비, 기본 국가를 `🇺🇸 미국`으로 배치, 검색 안내에 미국 티커 예시(`NVDA`, `AAPL`, `BRK.B`) 추가 및 `sessionStorage` 캐시 키(`nescio.stocks-cache-v5`)를 갱신했습니다.
+
+### 2. 프로덕션 E2E 스모크 테스트 (`npm run build && npm run start` on `:3199`)
+- `GET /api/market-indices?phase=indices`: HTTP `200`, 14개 지수(`코스피, 코스닥, S&P500, 나스닥, 다우존스, 니케이225, 상해종합, 심천종합, 대만가권, 스트레이츠타임스, 베트남VN30, 자카르타종합, SET지수, KLCI`) 전체 정상 수신.
+- `GET /api/market-indices?phase=comment`: HTTP `200`, 국내·미국(나스닥·S&P)·아시아 흐름 반영 코멘트 생성 확인.
+- `GET /api/stocks?q=엔비디아|PLTR|Palantir`: 모두 HTTP `200` 정상 매칭(`NVDA`, `PLTR` 등).
+- 미국 대표 5종목 (`AAPL`, `NVDA`, `TSLA`, `BRK.B`, `SPY`) 대상 `price-summary` / `price-history(1개월)` / `valuation` / `consensus` / `signals` 전 엔드포인트 **HTTP 200 응답 (500/502 0건)** 확인.
+- 페이지 SSR(`/`, `/stock/NVDA`, `/stock/BRK.B`) 정상 렌더링(HTTP 200) 및 비로그인 `/watchlist/add` 로그인 리다이렉트(HTTP 307) 확인.
+- 4대 품질 게이트(`npm test` 57건, `npx tsc --noEmit`, `npm run lint`, `npm run build`) 에러·경고 0건 통과.
+
+### 3. 비고 (워킹 트리 보존)
+- 인증·보안 관련 로컬 미커밋 변경(`src/app/my/security/page.tsx`, `src/app/onboarding/login/page.tsx`, `src/lib/auth-context.tsx`, `src/lib/storage.ts`)은 기존 작업분으로 보존했습니다.
+
+---
+
 # Handoff notes (2026-11-30) — 범아시아 10개국 통합 QA · E2E 스모크 검증 및 뉴스 번역 분리
 
 ## 최신 인계 — 범아시아 10개국 품질·배포 최종 점검 완료 (2026-11-30)

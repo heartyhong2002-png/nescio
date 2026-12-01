@@ -21,8 +21,15 @@ function referenceFromChangeRate(price: number, changeRate: number) {
 
 type MarketUiIndex = MarketIndex & { country: string; shortLabel: string; flag?: string };
 
+const US_ORDER = ["S&P500", "나스닥", "다우존스"] as const;
 const ASIA_ORDER = ["니케이225", "상해종합", "심천종합", "대만가권"] as const;
 const SEA_ORDER = ["스트레이츠타임스", "베트남VN30", "자카르타종합", "SET지수", "KLCI"] as const;
+
+const US_META: Record<(typeof US_ORDER)[number], { country: string; shortLabel: string; flag: string }> = {
+  "S&P500": { country: "미국", shortLabel: "S&P 500", flag: "🇺🇸" },
+  나스닥: { country: "미국", shortLabel: "NASDAQ", flag: "🇺🇸" },
+  다우존스: { country: "미국", shortLabel: "DOW", flag: "🇺🇸" },
+};
 
 const SEA_META: Record<(typeof SEA_ORDER)[number], { country: string; shortLabel: string; flag: string }> = {
   스트레이츠타임스: { country: "싱가포르", shortLabel: "STI", flag: "🇸🇬" },
@@ -106,9 +113,11 @@ function MarketSection({ title, description, items, loading, emptyMessage, skele
   const id =
     title === "국내 시장"
       ? "dashboard-domestic-market"
-      : title === "동남아시아 시장"
-        ? "dashboard-sea-market"
-        : "dashboard-asia-market";
+      : title === "미국 시장"
+        ? "dashboard-us-market"
+        : title === "동남아시아 시장"
+          ? "dashboard-sea-market"
+          : "dashboard-asia-market";
   return <section className="dashboard-market-group" aria-labelledby={id} aria-busy={loading}>
     <div className="dashboard-market-group-head"><div><h2 id={id}>{title}</h2><p>{description}</p></div>{loading && <span role="status">불러오는 중</span>}</div>
     {loading ? <MarketSkeletonCards count={skeletonCount} /> : items.length > 0 ? <div className="dashboard-index-strip">{items.map((item) => <MarketIndexCard index={item} key={item.name} />)}</div> : <div className="dashboard-index-empty" role="status">{emptyMessage}</div>}
@@ -120,12 +129,20 @@ function MarketIndexOverview({ indices }: { indices: MarketIndex[] | null }) {
     return (
       <section className="dashboard-index-area" aria-label="시장 지수 로딩 중">
         <MarketSection title="국내 시장" description="코스피 · 코스닥" items={[]} loading skeletonCount={2} emptyMessage="국내 시장 정보가 없어요." />
+        <MarketSection title="미국 시장" description="S&P 500 · 나스닥 · 다우존스" items={[]} loading skeletonCount={3} emptyMessage="미국 시장 정보가 없어요." />
         <MarketSection title="아시아 시장" description="일본 · 중국 · 대만" items={[]} loading skeletonCount={4} emptyMessage="아시아 시장 정보가 없어요." />
         <MarketSection title="동남아시아 시장" description="싱가포르 · 베트남 · 인도네시아 · 태국 · 말레이시아" items={[]} loading skeletonCount={5} emptyMessage="동남아시아 시장 정보가 없어요." />
       </section>
     );
   }
   const domestic = indices.filter((index) => index.name === "코스피" || index.name === "코스닥").map((index) => ({ ...index, country: "대한민국", shortLabel: index.name === "코스피" ? "KOSPI" : "KOSDAQ", flag: "🇰🇷" }));
+  const usByName = new Map(indices.filter((index) => US_ORDER.includes(index.name as (typeof US_ORDER)[number])).map((index) => [index.name, index]));
+  const us = US_ORDER.map((name) => usByName.get(name))
+    .filter((item): item is MarketIndex => Boolean(item))
+    .map((item) => ({
+      ...item,
+      ...US_META[item.name as (typeof US_ORDER)[number]],
+    }));
   const asiaByName = new Map(indices.filter((index) => ASIA_ORDER.includes(index.name as (typeof ASIA_ORDER)[number])).map((index) => [index.name, index]));
   const asia = ASIA_ORDER.map((name) => asiaByName.get(name)).filter((item): item is MarketIndex => Boolean(item)).map((item) => ({
     ...item,
@@ -143,6 +160,7 @@ function MarketIndexOverview({ indices }: { indices: MarketIndex[] | null }) {
   return (
     <section className="dashboard-index-area" aria-label="시장 지수">
       <MarketSection title="국내 시장" description="코스피 · 코스닥" items={domestic} loading={false} skeletonCount={2} emptyMessage="국내 시장 지수를 불러오지 못했어요." />
+      <MarketSection title="미국 시장" description="S&P 500 · 나스닥 · 다우존스" items={us} loading={false} skeletonCount={3} emptyMessage="미국 지수 데이터를 아직 받지 못했습니다. 잠시 후 다시 확인해 주세요." />
       <MarketSection title="아시아 시장" description="일본 · 중국 · 대만" items={asia} loading={false} skeletonCount={4} emptyMessage="아시아 지수 데이터를 아직 받지 못했습니다. 잠시 후 다시 확인해 주세요." />
       <MarketSection title="동남아시아 시장" description="싱가포르 · 베트남 · 인도네시아 · 태국 · 말레이시아" items={sea} loading={false} skeletonCount={5} emptyMessage="동남아시아 지수 데이터를 아직 받지 못했습니다. 잠시 후 다시 확인해 주세요." />
     </section>

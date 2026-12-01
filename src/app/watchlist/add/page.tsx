@@ -21,13 +21,13 @@ function WatchlistAddContent() {
 
   const [tab, setTab] = useState<"recommend" | "sector" | "asia">("recommend");
   const [watchlistCountry, setWatchlistCountry] = useState<CountryCode>("ALL");
-  const [browseCountry, setBrowseCountry] = useState<"SEA" | Exclude<CountryCode, "ALL" | "KR">>("SEA");
+  const [browseCountry, setBrowseCountry] = useState<"SEA" | Exclude<CountryCode, "ALL" | "KR">>("US");
   const [query, setQuery] = useState("");
   const [newListings, setNewListings] = useState<Stock[]>([]);
   const [allStocks, setAllStocks] = useState<Stock[]>(() => {
     if (typeof window === "undefined") return [];
     try {
-      const cached = window.sessionStorage.getItem("nescio.stocks-cache-v4");
+      const cached = window.sessionStorage.getItem("nescio.stocks-cache-v5");
       return cached ? JSON.parse(cached) : [];
     } catch {
       return [];
@@ -50,7 +50,7 @@ function WatchlistAddContent() {
           setNewListings(data.newListings);
         }
         try {
-          window.sessionStorage.setItem("nescio.stocks-cache-v4", JSON.stringify(data.stocks));
+          window.sessionStorage.setItem("nescio.stocks-cache-v5", JSON.stringify(data.stocks));
         } catch {
           // ignore
         }
@@ -223,7 +223,7 @@ function WatchlistAddContent() {
 
       <div className="search-field" style={{ marginBottom: 16 }}>
         🔍
-        <input placeholder="종목명 · 티커 검색 (예: 삼성전자, 도요타, TSMC, 0700.HK...)" value={query} onChange={(event) => setQuery(event.target.value)} />
+        <input placeholder="종목명 · 티커 검색 (예: 엔비디아, 애플, NVDA, 삼성전자, TSMC...)" value={query} onChange={(event) => setQuery(event.target.value)} />
         {searching && (
           <button className="btn-ghost" onClick={() => setQuery("")}>
             취소
@@ -313,7 +313,7 @@ function WatchlistAddContent() {
           </div>
           {searchResults.length === 0 ? (
             <div className="placeholder-box" style={{ padding: 20 }}>
-              {remoteSearching ? "해외 종목까지 실시간 검색 중이에요…" : "찾는 종목이 없어요. 티커(예: 7203.T, 0700.HK)로도 검색해 보세요."}
+              {remoteSearching ? "미국·아시아 해외 종목까지 실시간 검색 중이에요…" : "찾는 종목이 없어요. 티커(예: NVDA, AAPL, BRK.B, 7203.T)로도 검색해 보세요."}
             </div>
           ) : (
             <div className="list-panel">
@@ -399,7 +399,7 @@ function WatchlistAddContent() {
               섹터 · 테마
             </button>
             <button className={`tab ${tab === "asia" ? "active" : ""}`} onClick={() => setTab("asia")}>
-              동남아 · 아시아
+              미국 · 아시아
             </button>
           </div>
 
@@ -430,7 +430,7 @@ function WatchlistAddContent() {
           ) : tab === "asia" ? (
             <>
               <p className="muted" style={{ fontSize: 13, marginBottom: 12 }}>
-                싱가포르·베트남·인도네시아·태국·말레이시아 및 아시아 대표 종목을 국가별로 담아보세요.
+                미국(NASDAQ·NYSE·AMEX) 및 동북아·동남아 대표 종목을 국가별로 담아보세요.
               </p>
               <div className="country-filter-row" role="tablist" aria-label="해외 국가별 종목 보기" style={{ marginBottom: 14 }}>
                 <button

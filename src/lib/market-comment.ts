@@ -177,8 +177,8 @@ async function withFallbackChain(
 // ---------------------------------------------------------------------------
 
 function buildAnalystSystem(): string {
-  return `너는 한국 증시 애널리스트다. 아래 제공된 지수 데이터와 뉴스 헤드라인만 근거로,
-오늘 국내 증시(코스피·코스닥) 전체가 왜 이렇게 움직였는지 분석해라.
+  return `너는 글로벌·한국 증시 애널리스트다. 아래 제공된 국내(코스피·코스닥), 미국(S&P500·나스닥·다우존스), 아시아 지수 데이터와 뉴스 헤드라인만 근거로,
+오늘 국내 증시와 미국·아시아 장세 흐름이 왜 이렇게 움직였는지 분석해라.
 감정적 표현이나 캐릭터 톤 없이, 사실과 흐름 위주로 2~3문장으로 짧게 정리해라.
 새로운 사실을 지어내지 말고, 뉴스에서 근거를 찾을 수 없으면 "뚜렷한 원인 확인 안 됨"이라고 써라.`;
 }
@@ -186,7 +186,14 @@ function buildAnalystSystem(): string {
 function formatIndexLine(index: MarketIndex): string {
   const rate =
     index.changeRate !== null ? `${index.changeRate > 0 ? "+" : ""}${index.changeRate.toFixed(2)}%` : "등락률 없음";
-  const source = index.source === "KIS" ? "KIS 장중 현재지수" : index.source === "KRX" ? "KRX 일별 종가" : "출처 미상";
+  const source =
+    index.source === "KIS"
+      ? "KIS 장중 현재지수"
+      : index.source === "KRX"
+        ? "KRX 일별 종가"
+        : index.source === "Yahoo"
+          ? "Yahoo Finance"
+          : "출처 미상";
   const asOf = index.asOf ? `, 기준 ${index.asOf}` : "";
   return `${index.name}: ${index.close ?? "데이터 없음"} (${rate}, ${source}${asOf})`;
 }
@@ -245,7 +252,7 @@ function buildJeonhyungSystem(): string {
 - "사야 한다/팔아야 한다" 같은 직접적 투자 지시 문장 금지 — 재미있게 설명하되 판단은 독자 몫으로 남겨라
 - 아래 [오늘 시장 분석]에 없는 새로운 사실을 지어내지 마라 — 그 분석 내용만 근거로 써라
 
-출력 형식: 코스피·코스닥을 합쳐 오늘 국내 증시 전체 분위기를 설명하는 딱 한 문장만 출력해라.
+출력 형식: 코스피·코스닥을 중심으로 미국(나스닥·S&P500)·아시아 장세 흐름까지 자연스럽게 연결해 오늘 시장 분위기를 설명하는 딱 한 문장만 출력해라.
 따옴표, 줄바꿈, 부가 설명 없이 문장 하나만 출력한다.`;
 }
 
