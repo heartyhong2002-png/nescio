@@ -74,6 +74,54 @@ function cleanString(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
+const CN_BROKER_KO_MAP: Record<string, string> = {
+  中信证券: "중신증권",
+  中金公司: "중국국제금융(CICC)",
+  国泰君安: "국태군안증권",
+  国泰海通: "국태해통증권",
+  海通证券: "해통증권",
+  华泰证券: "화태증권",
+  招商证券: "초상증권",
+  广发证券: "광발증권",
+  申万宏源: "신만굉원증권",
+  银河证券: "중국은하증권",
+  中国银河: "중국은하증권",
+  兴业证券: "흥업증권",
+  中邮证券: "중우증권",
+  太平洋: "태평양증권",
+  太平洋证券: "태평양증권",
+  东方证券: "동방증권",
+  民生证券: "민생증권",
+  天风证券: "천풍증권",
+  国信证券: "국신증권",
+  平安证券: "평안증권",
+  光大证券: "광대증권",
+  东吴证券: "동오증권",
+  长江证券: "장강증권",
+  国金证券: "국금증권",
+  方正证券: "방정증권",
+  开源证券: "개원증권",
+  西南证券: "서남증권",
+  浙商证券: "절상증권",
+  华创证券: "화창증권",
+  国盛证券: "국성증권",
+  中信建投: "중신건투증권",
+};
+
+/**
+ * 중국 주요 증권사 한자명을 한국어 병기 형태로 정규화한다(예: "中邮证券" -> "중우증권(中邮证券)").
+ */
+export function normalizeChineseBrokerName(rawName: string): string {
+  const trimmed = rawName.trim();
+  if (!trimmed) return "중국 현지 증권사";
+  for (const [cn, ko] of Object.entries(CN_BROKER_KO_MAP)) {
+    if (trimmed === cn || trimmed.startsWith(cn)) {
+      return `${ko}(${cn})`;
+    }
+  }
+  return trimmed;
+}
+
 /**
  * Eastmoney 개별 리포트 행을 Nescio 표준 AnalystReport 구조로 변환한다.
  */
@@ -82,7 +130,8 @@ export function mapEastmoneyReportRow(row: EastmoneyRawReport): AnalystReport | 
   if (!title) return null;
 
   const infoCode = cleanString(row.infoCode);
-  const brokerName = cleanString(row.orgSName) || cleanString(row.orgName) || "중국 현지 증권사";
+  const rawBroker = cleanString(row.orgSName) || cleanString(row.orgName);
+  const brokerName = normalizeChineseBrokerName(rawBroker);
   const publishDateRaw = cleanString(row.publishDate);
   const writeDate = /^\d{4}-\d{2}-\d{2}/.test(publishDateRaw) ? publishDateRaw.slice(0, 10) : "";
   const opinion = normalizeChineseRating(cleanString(row.emRatingName) || cleanString(row.sRatingName));

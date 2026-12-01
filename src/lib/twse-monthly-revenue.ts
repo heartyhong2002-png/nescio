@@ -7,6 +7,7 @@ const TWSE_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6시간 (월간 공시 데이�
 let cachedMap: Map<string, TwseMonthlyRevenue> | null = null;
 let cacheExpiresAt = 0;
 let inFlightLoad: Promise<Map<string, TwseMonthlyRevenue>> | null = null;
+const translatedNoteCache = new Map<string, { note: string; expiresAt: number }>();
 
 /**
  * 대만 거래소 상장 티커(2330.TW 등)에서 4~6자리 종목코드를 추출한다.
@@ -168,15 +169,58 @@ async function loadTwseMonthlyRevenueMap(): Promise<Map<string, TwseMonthlyReven
   return inFlightLoad;
 }
 
+async function translateTwseNote(rev: TwseMonthlyRevenue): Promise<string | null> {
+  if (!rev.note) return null;
+  const cacheKey = `${rev.companyCode}:${rev.yearMonth}:${rev.note}`;
+  const now = Date.now();
+  const hit = translatedNoteCache.get(cacheKey);
+  if (hit && hit.expiresAt > now) return hit.note;
+
+  try {
+    const { translateOverseasNewsTitles } = await import("./news-translator");
+    const translated = await translateOverseasNewsTitles(
+      [
+        {
+          title: rev.note,
+          description: "",
+          link: "",
+          pubDate: rev.reportDate ?? rev.yearMonth,
+          source: "TWSE",
+        },
+      ],
+      { maxItems: 1 },
+    );
+    const koNote = translated[0]?.translatedTitle?.trim();
+    if (koNote && koNote !== rev.note) {
+      translatedNoteCache.set(cacheKey, { note: koNote, expiresAt: now + TWSE_CACHE_TTL_MS });
+      return koNote;
+    }
+  } catch {
+    // 번역 실패 시 원문 유지
+  }
+  return rev.note;
+}
+
 /**
  * 대만 TWSE 상장 종목(.TW)의 공식 최신 월별 매출 공시를 조회한다.
  * 전체 상장사 테이블을 6시간 인메모리 캐싱하여 빠른 O(1) 조회를 제공한다.
  */
-export async function fetchTwseMonthlyRevenue(ticker: string): Promise<TwseMonthlyRevenue | null> {
+export async function fetchTwseMonthlyRevenue(
+  ticker: string,
+  options?: { translateNote?: boolean },
+): Promise<TwseMonthlyRevenue | null> {
   const code = extractTwseStockCode(ticker);
   if (!code) return null;
   const map = await loadTwseMonthlyRevenueMap();
-  return map.get(code) ?? null;
+  const rev = map.get(code) ?? null;
+  if (!rev) return null;
+
+  const translateNote = options?.translateNote ?? true;
+  if (translateNote && rev.note) {
+    const translated = await translateTwseNote(rev);
+    return { ...rev, note: translated };
+  }
+  return rev;
 }
 
 function formatSignedPercent(value: number | null): string {

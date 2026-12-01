@@ -3,12 +3,22 @@
 import { memo, useEffect, useState } from "react";
 import type { StockConsensus } from "@/lib/consensus-types";
 import { formatPriceWithUnit, isOverseasStockTicker, isUsStockTicker } from "@/lib/format";
-import { formatTwdRevenueKorean } from "@/lib/twse-monthly-revenue";
 
 type ConsensusState = { ticker: string; data: StockConsensus | null; error: boolean };
 
 function won(value: number) {
   return `${value.toLocaleString("ko-KR")}원`;
+}
+
+function formatTwdRevenueKorean(thousandTwd: number): string {
+  const twd = thousandTwd * 1_000;
+  if (twd >= 100_000_000) {
+    return `${(twd / 100_000_000).toLocaleString("ko-KR", { maximumFractionDigits: 1 })}억 TWD`;
+  }
+  if (twd >= 10_000) {
+    return `${Math.round(twd / 10_000).toLocaleString("ko-KR")}만 TWD`;
+  }
+  return `${Math.round(twd).toLocaleString("ko-KR")} TWD`;
 }
 
 function recommendationLabel(key: string | null | undefined): string {

@@ -33,11 +33,22 @@ function cleanText(value: string): string {
   return value
     .replace(/<[^>]+>/g, " ")
     .replace(/&quot;/g, '"')
-    .replace(/&amp;/g, "&")
+    .replace(/&apos;/g, "'")
+    .replace(/&#x27;/gi, "'")
     .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&")
     .replace(/&nbsp;/g, " ")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
+    .replace(/&#(\d+);/g, (_, dec) => {
+      const code = Number(dec);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : " ";
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+      const code = parseInt(hex, 16);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : " ";
+    })
+    .normalize("NFKC")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -205,8 +216,9 @@ export function buildLocalMediaKeywords(
 export function matchesLocalMediaArticle(
   item: Pick<NewsItem, "title" | "description">,
   keywords: { exactNames: string[]; tickerCode: string | null },
+  options?: { titleOnly?: boolean },
 ): boolean {
-  const rawHaystack = `${item.title} ${item.description}`;
+  const rawHaystack = options?.titleOnly ? item.title : `${item.title} ${item.description}`;
   const haystack = rawHaystack.toLowerCase();
   for (const name of keywords.exactNames) {
     if (name && haystack.includes(name.toLowerCase())) return true;
@@ -219,8 +231,8 @@ export function matchesLocalMediaArticle(
       if (new RegExp(`(?:^|[^a-z0-9])${escaped.toLowerCase()}(?:[^a-z0-9]|$)`).test(haystack)) {
         return true;
       }
-    } else if (/^[A-Z0-9]{3}$/.test(code)) {
-      // 베트남·태국 등 3자리 대문자 심볼(VIC, FPT, PTT 등)은 일반 영단어 오탐 방지를 위해 대문자 경계 매칭
+    } else if (/^[A-Z0-9]{2,3}$/.test(code)) {
+      // 2~3자리 대문자 심볼(VIC, FPT, PTT, GM 등)은 일반 영단어 오탐 방지를 위해 대문자 경계 매칭
       if (new RegExp(`(?:^|[^A-Za-z0-9])${escaped}(?:[^A-Za-z0-9]|$)`).test(rawHaystack)) {
         return true;
       }
@@ -297,7 +309,7 @@ export async function getNewsFromLocalMedia(
     };
     const broadMatched = broadSettled
       .flatMap((r) => (r.status === "fulfilled" ? r.value : []))
-      .filter((item) => matchesLocalMediaArticle(item, usKeywords));
+      .filter((item) => matchesLocalMediaArticle(item, usKeywords, { titleOnly: true }));
 
     const seen = new Set<string>();
     const combined: NewsItem[] = [];

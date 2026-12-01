@@ -80,7 +80,7 @@ test("mapEastmoneyReportRow는 Eastmoney 리포트 행을 AnalystReport로 정�
 
   assert.ok(mapped);
   assert.equal(mapped.nid, "AP202611191831864270");
-  assert.equal(mapped.brokerName, "中邮证券");
+  assert.equal(mapped.brokerName, "중우증권(中邮证券)");
   assert.equal(mapped.writeDate, "2026-11-19");
   assert.equal(mapped.opinion, "매수");
   assert.equal(mapped.targetPrice, 1850.5);
@@ -343,17 +343,35 @@ test("VNDIRECT 베트남 증권사 리포트 파싱 및 천 동(VND) 환산이 �
     targetPrice: 57,
   });
   assert.ok(mapped);
-  assert.equal(mapped.brokerName, "Maybank IBG");
+  assert.equal(mapped.brokerName, "메이뱅크증권(Maybank IBG)");
   assert.equal(mapped.opinion, "중립");
   assert.equal(mapped.targetPrice, 57000);
   assert.equal(mapped.writeDate, "2026-11-24");
   assert.equal(mapped.attachUrl, "https://dstock.vndirect.com.vn/tong-quan/VCB");
 });
 
-test("동남아 3자리 대문자 심볼(VIC 등)은 오탐 없이 경계 매칭된다", () => {
+test("동남아 3자리 대문자 심볼(VIC 등) 및 미국 종합 피드 titleOnly 필터가 오탐 없이 동작한다", () => {
   const kw = buildLocalMediaKeywords("VIC.VN", "Vingroup", "Vingroup Vietnam");
   assert.equal(matchesLocalMediaArticle({ title: "Cổ phiếu VIC tăng mạnh", description: "" }, kw), true);
   assert.equal(matchesLocalMediaArticle({ title: "Customer service revenue grows", description: "victory" }, kw), false);
+
+  const aaplKw = { exactNames: ["Apple"], tickerCode: "AAPL" };
+  assert.equal(
+    matchesLocalMediaArticle(
+      { title: "Jaguar owner Tata Sons' board backs IPO plan", description: "competes with Apple in some areas" },
+      aaplKw,
+      { titleOnly: true },
+    ),
+    false,
+  );
+  assert.equal(
+    matchesLocalMediaArticle(
+      { title: "Apple shares rise on AI chip demand", description: "" },
+      aaplKw,
+      { titleOnly: true },
+    ),
+    true,
+  );
 });
 
 test("SEC EDGAR 미국 티커 정규화, 8-K/10-K/10-Q 분류 및 공시 URL 생성이 정확히 동작한다", () => {

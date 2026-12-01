@@ -139,7 +139,8 @@
 - **미국 3대 지수 & API 연동**: `src/lib/overseas-indices.ts`, `src/app/api/market-indices/route.ts`
 - **미국 대표주 33종 · 실시간 검색 · 시세/차트/밸류에이션(`toYahooTicker`)**: `src/lib/overseas-stocks.ts`, `src/app/api/stocks/route.ts`
 - **미국 6대 시그널 Peer 매핑 및 심볼 변환 + SEC EDGAR 공시**: `src/lib/overseas-signals.ts`, `src/lib/overseas-signals-helpers.ts`, `src/lib/sec-edgar.ts` (미국 SEC 공식 `8-K`/`10-K`/`10-Q`/`6-K`/`20-F` 공시 수집 및 원문 링크 연결)
-- **미국 현지 경제지 직접 RSS 피드**: `src/lib/local-media-feeds.ts`, `src/lib/news-sources.ts` (Yahoo Finance 종목 RSS, Seeking Alpha 종목 RSS, CNBC Top/Investing, MarketWatch)
+- **미국 현지 경제지 직접 RSS 피드 & 정제**: `src/lib/local-media-feeds.ts`, `src/lib/news-sources.ts` (Yahoo Finance 종목 RSS, Seeking Alpha 종목 RSS, CNBC Top/Investing, MarketWatch + `&apos;`·숫자/16진수 HTML 엔티티 디코딩 + 종합 피드 `titleOnly` 정밀 매칭)
+- **해외 1차 공시·리포트 한글 정제 보강**: `src/lib/twse-monthly-revenue.ts`(대만 TWSE 공식 비고 `備註` 한국어 번역·6시간 캐시), `src/lib/eastmoney-reports.ts`(중국 주요 증권사 30여곳 한글 병기), `src/lib/vndirect-reports.ts`(베트남 주요 증권사 및 집계 출처 한글화)
 - **단위 테스트 확장**: `tests/overseas-stocks.test.mjs`, `tests/asia-local-primary.test.mjs`
 
 ### 2. 주요 계약 변경 및 구현 내용 (100% 하위 호환)

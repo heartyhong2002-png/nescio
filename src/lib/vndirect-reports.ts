@@ -52,13 +52,29 @@ function cleanString(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
+const VN_BROKER_KO_MAP: Record<string, string> = {
+  VND: "VNDIRECT증권",
+  VCS: "Vietcap증권(VCS)",
+  SSI: "SSI증권",
+  HSC: "HSC증권",
+  VCBS: "VCBS증권",
+  MBS: "MB증권(MBS)",
+  BVSC: "바오비엣증권(BVSC)",
+  "MAYBANK IBG": "메이뱅크증권(Maybank IBG)",
+};
+
+export function normalizeVndirectBrokerName(rawFirm: string): string {
+  const trimmed = rawFirm.trim();
+  if (!trimmed) return "베트남 현지 증권사";
+  return VN_BROKER_KO_MAP[trimmed.toUpperCase()] ?? trimmed;
+}
+
 /**
  * VNDIRECT 개별 리서치 투자의견 행을 Nescio 표준 AnalystReport로 변환한다.
  */
 export function mapVndirectReportRow(row: VndirectRawRecommendation, fallbackCode = ""): AnalystReport | null {
   const code = cleanString(row.code).toUpperCase() || fallbackCode.toUpperCase();
-  const firmRaw = cleanString(row.firm);
-  const brokerName = firmRaw === "VND" ? "VNDIRECT" : firmRaw || "베트남 현지 증권사";
+  const brokerName = normalizeVndirectBrokerName(cleanString(row.firm));
   const opinion = normalizeVndirectRating(cleanString(row.type));
   const reportDateRaw = cleanString(row.reportDate);
   const writeDate = /^\d{4}-\d{2}-\d{2}/.test(reportDateRaw) ? reportDateRaw.slice(0, 10) : "";
@@ -74,15 +90,17 @@ export function mapVndirectReportRow(row: VndirectRawRecommendation, fallbackCod
 
   const contentParts: string[] = [];
   if (reportPrice !== null) {
-    contentParts.push(`리포트 발간 당시 주가 ${reportPrice.toLocaleString("ko-KR")} VND`);
+    contentParts.push(`발간 당시 주가 ${reportPrice.toLocaleString("ko-KR")} VND`);
   }
   const analyst = cleanString(row.analyst);
   if (analyst) {
     contentParts.push(`애널리스트: ${analyst}`);
   }
-  const source = cleanString(row.source);
-  if (source) {
-    contentParts.push(`집계: ${source}`);
+  const sourceRaw = cleanString(row.source).toUpperCase();
+  if (sourceRaw) {
+    const sourceLabel =
+      sourceRaw === "BLOOMBERG" ? "블룸버그 집계" : sourceRaw === "VNDIRECT" ? "VNDIRECT 리서치" : sourceRaw;
+    contentParts.push(`출처: ${sourceLabel}`);
   }
 
   return {
