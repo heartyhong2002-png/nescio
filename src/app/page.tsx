@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import AppShell from "@/components/AppShell";
 import DashboardIntradayChart from "@/components/DashboardIntradayChart";
+import { DailyQuizCard, MorningBriefingCard, UpcomingCalendarCard } from "@/components/HomeContentWidgets";
 import { LiveSparkline } from "@/components/LiveSparkline";
 import { changeArrow, changeEmoji, changeDirection, formatCurrencyLabel, formatPrice, formatPriceWithUnit } from "@/lib/format";
 import { useOnboarded, useWatchlist } from "@/lib/storage";
@@ -338,15 +339,23 @@ export default function HomePage() {
       <MarketIndexOverview indices={indices} domesticLoading={domesticLoading} overseasLoading={overseasLoading} />
       {indices !== null && indices.length > 0 && <MarketAiComment comment={comment} loading={commentLoading} />}
 
+      <MorningBriefingCard tickers={liveTickers} />
+
       {watchlistLoading ? (
         <div className="dashboard-loading-grid">
           <div className="skeleton" style={{ height: 210, borderRadius: 18 }} />
           <div className="skeleton" style={{ height: 210, borderRadius: 18 }} />
         </div>
       ) : watchlist.length === 0 ? (
-        <Link href="/watchlist/add" className="placeholder-box" style={{ padding: 36, fontSize: 14 }}>
-          아직 담은 종목이 없어요. 눌러서 관심종목을 담아보세요.
-        </Link>
+        <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+          <Link href="/watchlist/add" className="placeholder-box" style={{ padding: 36, fontSize: 14 }}>
+            아직 담은 종목이 없어요. 눌러서 관심종목을 담아보세요.
+          </Link>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 16 }}>
+            <UpcomingCalendarCard tickers={liveTickers} />
+            <DailyQuizCard />
+          </div>
+        </div>
       ) : (
         <div className="dashboard-grid">
           <div className="dashboard-primary">
@@ -452,7 +461,7 @@ export default function HomePage() {
             </div>
           </div>
 
-          <aside className="dashboard-aside">
+          <aside className="dashboard-aside" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             <div className="dashboard-summary-card">
               <div className="dashboard-kicker">MARKET SNAPSHOT</div>
               <h2>오늘의 요약</h2>
@@ -469,10 +478,21 @@ export default function HomePage() {
                 }
                 last
               />
-              <Link href="/watchlist/add" className="dashboard-add-stock">
-                종목 더 담기
-              </Link>
+              <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 4 }}>
+                <Link href="/watchlist/add" className="dashboard-add-stock">
+                  종목 더 담기
+                </Link>
+                <Link
+                  href="/compare"
+                  className="btn btn-outline"
+                  style={{ width: "100%", justifyContent: "center", fontSize: 12.5, padding: "9px 12px" }}
+                >
+                  ⚖️ 종목 비교 · 비중 진단
+                </Link>
+              </div>
             </div>
+            <UpcomingCalendarCard tickers={liveTickers} />
+            <DailyQuizCard />
           </aside>
         </div>
       )}

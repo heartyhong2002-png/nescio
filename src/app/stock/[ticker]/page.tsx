@@ -8,9 +8,11 @@ import BriefingErrorState from "@/components/BriefingErrorState";
 import { BriefingFeedbackBar } from "@/components/BriefingFeedbackBar";
 import { CauseCardButton } from "@/components/CauseCard";
 import CauseDetailView from "@/components/CauseDetailView";
+import { GlossaryText } from "@/components/GlossaryText";
 import PriceChart from "@/components/PriceChart";
 import { StockConsensusCard } from "@/components/StockConsensusCard";
 import { StockMultiSignalCard } from "@/components/StockMultiSignalCard";
+import { ValueChainCard } from "@/components/ValueChainCard";
 import {
   COUNTRY_FILTERS,
   changeArrow,
@@ -101,13 +103,22 @@ function StockBriefingContent() {
       <div className="stock-intelligence">
       <div className="back-row stock-back-row">
         <Link href="/">← 브리핑 목록</Link>
-        <button
-          className={inWatchlist ? undefined : "muted"}
-          disabled={watchlistLoading}
-          onClick={() => toggle({ name: displayName, ticker, market: summary?.stock.market ?? "KOSPI" })}
-        >
-          {watchlistLoading ? "관심종목 확인 중…" : inWatchlist ? "★ 관심종목에 담김" : "☆ 관심종목 담기"}
-        </button>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+          <Link
+            href={`/compare?tickers=${encodeURIComponent(ticker)}`}
+            className="muted"
+            style={{ fontSize: 12.5, textDecoration: "none" }}
+          >
+            ⚖️ 다른 종목과 비교
+          </Link>
+          <button
+            className={inWatchlist ? undefined : "muted"}
+            disabled={watchlistLoading}
+            onClick={() => toggle({ name: displayName, ticker, market: summary?.stock.market ?? "KOSPI" })}
+          >
+            {watchlistLoading ? "관심종목 확인 중…" : inWatchlist ? "★ 관심종목에 담김" : "☆ 관심종목 담기"}
+          </button>
+        </div>
       </div>
 
       {watchlist.length > 0 && (
@@ -255,7 +266,7 @@ function StockBriefingContent() {
                   AI가 정리해줬어요
                 </div>
                 <div style={{ fontSize: 12.5, lineHeight: 1.65, whiteSpace: "pre-line" }}>
-                  {analysis.briefing.aiComment}
+                  <GlossaryText text={analysis.briefing.aiComment} />
                 </div>
                 <BriefingFeedbackBar
                   key={`${ticker}-${analysis.generatedAt}`}
@@ -265,6 +276,9 @@ function StockBriefingContent() {
                 />
               </div>
             )}
+
+            {/* 글로벌 밸류체인 · 관련 종목 */}
+            <ValueChainCard ticker={ticker} />
 
             {/* 6대 다차원 종목 분석 시그널 (국내: 수급·공시·컨센서스 / 해외: 글로벌 기관수급·공시·피어·리스크) */}
             <StockMultiSignalCard ticker={ticker} />
@@ -350,7 +364,9 @@ const StockHeader = memo(function StockHeader({
           <div className="eyebrow" style={{ marginBottom: 6 }}>
             오늘 한 줄
           </div>
-          <div style={{ fontSize: 15, fontWeight: 500, lineHeight: 1.6 }}>{oneLiner}</div>
+          <div style={{ fontSize: 15, fontWeight: 500, lineHeight: 1.6 }}>
+            <GlossaryText text={oneLiner} />
+          </div>
         </div>
       )}
     </>
@@ -463,7 +479,9 @@ const MetricsRow = memo(function MetricsRow({ stock, price }: { stock: Stock; pr
       <div className="grid-cards cols-4" style={{ gap: 10, marginBottom: interpretation ? 14 : 24 }}>
         {metrics.map(({ label, value }) => (
           <div key={label} className="metric-tile">
-            <div className="metric-label">{label}</div>
+            <div className="metric-label">
+              <GlossaryText text={label} />
+            </div>
             <div className="metric-value">{value}</div>
           </div>
         ))}
@@ -487,11 +505,14 @@ const MetricsRow = memo(function MetricsRow({ stock, price }: { stock: Stock; pr
               return (
                 <div key={key}>
                   <div style={{ fontSize: 12.5, lineHeight: 1.65 }}>
-                    <b>{label}</b> · {note.meaning}
+                    <b>
+                      <GlossaryText text={label} />
+                    </b>{" "}
+                    · <GlossaryText text={note.meaning} />
                   </div>
                   {note.interpretation && (
                     <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.65, marginTop: 3 }}>
-                      {note.interpretation}
+                      <GlossaryText text={note.interpretation} />
                     </div>
                   )}
                 </div>

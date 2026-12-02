@@ -11,16 +11,18 @@ import BottomNav from "./BottomNav";
 const INTELLIGENCE_NAV = [
   { href: "/", label: "브리핑", icon: "grid" },
   { href: "/stock", label: "종목 분석", icon: "chart" },
+  { href: "/compare", label: "종목 비교", icon: "compare" },
   { href: "/watchlist/add", label: "관심종목", icon: "star" },
   { href: "/ipo", label: "공모주", icon: "calendar" },
   { href: "/exchange-rates", label: "글로벌", icon: "globe" },
-  { href: "/alerts", label: "알림", icon: "bell" },
+  { href: "/alerts", label: "알림·일정", icon: "bell" },
 ] as const;
 
 function WorkspaceIcon({ name }: { name: (typeof INTELLIGENCE_NAV)[number]["icon"] }) {
   const paths = {
     grid: <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>,
     chart: <><path d="M4 19V9M10 19V5M16 19v-7M22 19H2" /></>,
+    compare: <><path d="M8 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3" /><path d="M16 3h3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-3" /><path d="M12 20V4" /></>,
     star: <path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9L12 3Z" />,
     calendar: <><rect x="3" y="5" width="18" height="16" rx="3" /><path d="M8 3v4M16 3v4M3 10h18" /></>,
     globe: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18" /></>,

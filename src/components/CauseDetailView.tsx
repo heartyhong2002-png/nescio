@@ -1,5 +1,6 @@
 import { EVIDENCE_BADGE_META } from "@/lib/briefing-verifier";
 import { Analysis, Cause } from "@/lib/types";
+import { GlossaryText } from "./GlossaryText";
 
 const LANGUAGE_BADGES: Record<string, string> = {
   ja: "일본 현지",
@@ -45,7 +46,9 @@ export default function CauseDetailView({ analysis, cause }: { analysis: Analysi
           <div className="eyebrow" style={{ marginBottom: 6 }}>
             한 줄로 말하면
           </div>
-          <div style={{ fontSize: 14, fontWeight: 500, lineHeight: 1.6 }}>{cause.conclusion}</div>
+          <div style={{ fontSize: 14, fontWeight: 500, lineHeight: 1.6 }}>
+            <GlossaryText text={cause.conclusion} />
+          </div>
         </div>
       )}
 
@@ -64,7 +67,7 @@ export default function CauseDetailView({ analysis, cause }: { analysis: Analysi
                 <div className="timeline-body">
                   <div style={{ fontSize: 13, fontWeight: 500 }}>{step.title}</div>
                   <div className="muted" style={{ fontSize: 12, lineHeight: 1.55, marginTop: 4 }}>
-                    {step.desc}
+                    <GlossaryText text={step.desc} />
                   </div>
                 </div>
               </div>

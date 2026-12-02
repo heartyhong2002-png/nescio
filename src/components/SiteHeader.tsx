@@ -6,10 +6,11 @@ import { useAuth } from "@/lib/storage";
 
 const NAV = [
   { href: "/", label: "브리핑" },
+  { href: "/compare", label: "종목 비교" },
   { href: "/watchlist/add", label: "관심종목 담기" },
   { href: "/ipo", label: "공모주" },
   { href: "/exchange-rates", label: "글로벌" },
-  { href: "/alerts", label: "알림" },
+  { href: "/alerts", label: "알림·일정" },
   { href: "/my", label: "마이" },
 ];
 

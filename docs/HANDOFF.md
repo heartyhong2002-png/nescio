@@ -1,3 +1,38 @@
+# Handoff notes (2026-12-02) — 5대 신규 콘텐츠 기능 통합 UI · 프로덕션 E2E 스모크 검증 완료
+
+## 최신 인계 — 5대 콘텐츠 UI 통합 및 프로덕션 E2E 마감 (2026-12-02)
+
+### 1. 통합 UI 연결 내역
+- **홈 (`/`, `src/app/page.tsx`, `src/components/HomeContentWidgets.tsx`)**:
+  - `MorningBriefingCard`: `GET /api/morning-briefing?tickers=...` 연동(직접 응답 및 래핑 응답 모두 안전 처리), 밤사이 1분 모닝 브리핑 + 시장 분위기 배지 + `<GlossaryText />` 적용.
+  - `UpcomingCalendarCard`: `GET /api/calendar?tickers=...` 연동, 다가오는 주요 일정 상위 4건 + D-Day 배지 + `/alerts` 전체 일정 링크.
+  - `DailyQuizCard`: `getDailyQuiz()` 기반 매일 1문제 4지선다 투자 퀴즈 + 정답·해설 인터랙션.
+  - 요약 카드에 `/compare` ("종목 비교 · 비중 진단") 바로가기 추가.
+- **종목 상세 (`/stock/[ticker]`, `src/app/stock/[ticker]/page.tsx`, `src/components/ValueChainCard.tsx`, `src/components/CauseDetailView.tsx`)**:
+  - `ValueChainCard`: `GET /api/stock/[ticker]/value-chain` 연동, 글로벌 밸류체인 테마·관련 종목 실시간 등락 카드 + `/compare?tickers=...` 원클릭 비교 버튼.
+  - 상단 액션바에 `"⚖️ 다른 종목과 비교"` 링크 추가.
+  - `oneLiner`, `aiComment`, `MetricsRow`(PER·PBR·배당수익률·시가총액 및 AI 지표 해설), `CauseDetailView`(결론·타임라인 설명)에 `<GlossaryText />` 인라인 용어 툴팁 적용.
+- **종목 비교 & 관심종목 쏠림 진단 (`/compare`, `src/app/compare/page.tsx` 신설)**:
+  - `<Suspense>` 래핑 + 프리셋·관심종목 칩·실시간 종목 검색(`/api/stocks?q=...`)으로 최대 3종목 선택.
+  - `GET /api/compare?tickers=...` 나란히 비교표(현재가·1개월/1년 수익률·PER·PBR·배당수익률·컨센서스 목표가 괴리율) + `POST /api/compare/analyze` (`mode: "compare"`) AI 비교평 + `POST /api/compare/analyze` (`mode: "balance"`) 관심종목 국가·섹터 쏠림 진단.
+  - `AppShell.tsx`, `SiteHeader.tsx`, `BottomNav.tsx` 전역 내비게이션에 `/compare` ("종목 비교" / "비교") 추가.
+- **알림 · 경제 일정 (`/alerts`, `src/app/alerts/page.tsx`)**:
+  - 기존 관심종목 뉴스 알림 아래에 `GET /api/calendar?tickers=...` 기반 풀 캘린더(`전체` / `거시경제` / `실적 발표` / `배당락` 카테고리 필터 + D-Day 배지 + 종목 상세 링크) 통합.
+
+### 2. 프로덕션 E2E 스모크 테스트 (`npm run build && npm run start` on `:3199`)
+- 페이지: `/` (`200`), `/compare` (`200`), `/alerts` (`307` → `/onboarding/login` 보호 경로 정상), `/stock/NVDA` (`200`), `/stock/005930` (`200`).
+- 신규 API (500/502 **0건**):
+  - `GET /api/stock/NVDA/value-chain`: `200` (글로벌 AI 반도체 공급망, 6종목)
+  - `GET /api/stock/005930/value-chain`: `200` (글로벌 AI 반도체 공급망, 6종목)
+  - `GET /api/calendar?tickers=NVDA,AAPL,005930`: `200` (15건)
+  - `GET /api/compare?tickers=NVDA,005930`: `200` (2종목)
+  - `POST /api/compare/analyze` (`compare`): `200` (헤드라인·요약·포인트 정상)
+  - `POST /api/compare/analyze` (`balance`): `200` (국가·섹터 비중 및 60% 초과 쏠림 경고 정상)
+  - `GET /api/morning-briefing?tickers=NVDA,005930`: `200` (시장 분위기·3대 체크포인트·개인화 노트 정상)
+- E2E 중 발견·수정 사항: `/api/morning-briefing`이 최상위 JSON으로 `MorningBriefing`을 직접 반환함을 확인해 `HomeContentWidgets.tsx`의 응답 파싱을 수정 및 재검증.
+
+---
+
 # Handoff notes (2026-12-02) — 종목 비교/쏠림 진단 AI · 밤사이 모닝 브리핑 · 초보자 용어 사전/툴팁 & 오늘의 퀴즈
 
 ## 최신 인계 — AI 해설·교육 콘텐츠 3종 API 및 컴포넌트 구축 완료 (2026-12-02)
