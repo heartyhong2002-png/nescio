@@ -1,4 +1,4 @@
-import type { Market, Stock } from "./types";
+import type { Market, MarketIndex, Stock } from "./types";
 
 /**
  * 네이버 금융 모바일 실시간 시세 API 클라이언트.
@@ -106,6 +106,65 @@ export function mapNaverAutocompleteItems(items: NaverAcItem[]): Stock[] {
  * 네이버 증권 자동완성 API 기반 국내 전 종목(KOSPI·KOSDAQ·KONEX·ETF·ETN) 실시간 검색.
  * KRX Open API에서 특정 시장(예: KOSDAQ)이 401 미승인 상태여도 모든 국내 상장사를 0.1초 내에 검색한다.
  */
+type NaverIndexPayload = {
+  closePrice?: string;
+  fluctuationsRatio?: string;
+  compareToPreviousPrice?: { code?: string };
+  localTradedAt?: string;
+};
+
+export function parseNaverIndexResponse(
+  name: "코스피" | "코스닥",
+  json: NaverIndexPayload | null | undefined,
+): MarketIndex | null {
+  if (!json) return null;
+  const close = Number(String(json.closePrice ?? "").replace(/,/g, ""));
+  if (!Number.isFinite(close) || close <= 0) return null;
+
+  const rawRatio = Number(String(json.fluctuationsRatio ?? "").replace(/,/g, ""));
+  let changeRate = Number.isFinite(rawRatio) ? rawRatio : 0;
+  const compareCode = json.compareToPreviousPrice?.code;
+  if (compareCode === "3") {
+    changeRate = 0;
+  } else if ((compareCode === "4" || compareCode === "5") && changeRate > 0) {
+    changeRate = -changeRate;
+  }
+
+  return {
+    name,
+    close,
+    changeRate,
+    asOf: typeof json.localTradedAt === "string" && json.localTradedAt ? json.localTradedAt : new Date().toISOString(),
+    source: "Naver",
+  };
+}
+
+const NAVER_DOMESTIC_INDEXES: Array<{ name: "코스피" | "코스닥"; code: "KOSPI" | "KOSDAQ" }> = [
+  { name: "코스피", code: "KOSPI" },
+  { name: "코스닥", code: "KOSDAQ" },
+];
+
+export async function fetchNaverDomesticIndices(): Promise<MarketIndex[]> {
+  const settled = await Promise.allSettled(
+    NAVER_DOMESTIC_INDEXES.map(async ({ name, code }) => {
+      const res = await fetch(`https://m.stock.naver.com/api/index/${code}/basic`, {
+        headers: {
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+          Accept: "application/json, text/plain, */*",
+        },
+        signal: AbortSignal.timeout(3_500),
+        cache: "no-store",
+      });
+      if (!res.ok) return null;
+      const json = (await res.json()) as NaverIndexPayload;
+      return parseNaverIndexResponse(name, json);
+    }),
+  );
+
+  return settled.flatMap((result) => (result.status === "fulfilled" && result.value ? [result.value] : []));
+}
+
 export async function searchDomesticStocksNaver(query: string): Promise<Stock[]> {
   const trimmed = query.trim();
   if (!trimmed) return [];

@@ -234,7 +234,7 @@ const HEADLINE_INDEX_NAME: Record<"KOSPI" | "KOSDAQ", "코스피" | "코스닥">
 async function fetchIndexRows(series: "KOSPI" | "KOSDAQ", basDd: string, key: string): Promise<KrxIndexRow[]> {
   const response = await fetch(
     `${KRX_BASE_URL}/${INDEX_SVC_PATH[series]}?AUTH_KEY=${encodeURIComponent(key)}&basDd=${basDd}`,
-    { cache: "no-store" },
+    { cache: "no-store", signal: AbortSignal.timeout(3_000) },
   );
   if (!response.ok) throw new Error(`KRX ${series} 지수 API 오류 (${response.status})`);
   return ((await response.json()).OutBlock_1 ?? []) as KrxIndexRow[];
