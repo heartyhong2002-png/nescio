@@ -163,10 +163,6 @@ export default function LoginPage() {
   return (
     <main className="page">
       <div className="flow flow-center">
-        <div className="back-row" style={{ width: "100%" }}>
-          <Link href="/onboarding">← 뒤로</Link>
-        </div>
-
         <div className="title-lg" style={{ margin: "16px 0 8px", alignSelf: "flex-start" }}>
           {title}
         </div>

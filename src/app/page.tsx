@@ -8,7 +8,7 @@ import DashboardIntradayChart from "@/components/DashboardIntradayChart";
 import { DailyQuizCard, MorningBriefingCard, UpcomingCalendarCard } from "@/components/HomeContentWidgets";
 import { LiveSparkline } from "@/components/LiveSparkline";
 import { changeArrow, changeEmoji, changeDirection, formatCurrencyLabel, formatPrice, formatPriceWithUnit } from "@/lib/format";
-import { useOnboarded, useWatchlist } from "@/lib/storage";
+import { useAuth, useOnboarded, useWatchlist } from "@/lib/storage";
 import { Currency, MarketIndex, Stock } from "@/lib/types";
 import { useLiveWatchlistPrices } from "@/lib/use-live-prices";
 
@@ -260,6 +260,7 @@ function MarketAiComment({ comment, loading }: { comment: string | null; loading
 
 export default function HomePage() {
   const router = useRouter();
+  const { user, loading: authLoading } = useAuth();
   const { onboarded, loading } = useOnboarded();
   const { watchlist, remove, loading: watchlistLoading } = useWatchlist();
   const [items, setItems] = useState<SummaryItem[] | null>(() => {
@@ -277,8 +278,15 @@ export default function HomePage() {
   const livePrices = useLiveWatchlistPrices(liveTickers);
 
   useEffect(() => {
-    if (!loading && !onboarded) router.replace("/onboarding");
-  }, [loading, onboarded, router]);
+    if (authLoading) return;
+    if (!user) {
+      router.replace("/onboarding/login");
+      return;
+    }
+    if (!loading && !onboarded) {
+      router.replace("/onboarding/persona");
+    }
+  }, [authLoading, user, loading, onboarded, router]);
 
   useEffect(() => {
     if (watchlist.length === 0) return;

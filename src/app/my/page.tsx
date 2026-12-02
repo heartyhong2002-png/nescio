@@ -17,7 +17,7 @@ export default function MyPage() {
 
   async function handleLogout() {
     await signOut();
-    router.push("/onboarding");
+    router.push("/onboarding/login");
   }
 
   async function handleDeleteAccount() {
@@ -35,7 +35,7 @@ export default function MyPage() {
       // 무해하다(삭제된 계정의 토큰은 다음 요청부터 어차피 서버에서 거부되어 로그아웃
       // 상태로 취급됨).
       await signOut();
-      router.push("/onboarding");
+      router.push("/onboarding/login");
     } catch {
       setDeleteError("네트워크 오류로 탈퇴하지 못했어요. 다시 시도해주세요.");
       setDeleting(false);
