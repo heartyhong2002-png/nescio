@@ -129,6 +129,65 @@
 
 ---
 
+# Handoff notes (2026-12-02) — 글로벌 밸류체인 · 실적/배당/FOMC 캘린더 · 다중 종목 비교 API 구축
+
+## 최신 인계 — 5대 신규 콘텐츠 백엔드 API 3종 완성 (2026-12-02)
+
+### 1. 변경/신규 파일 목록 (비담당 AI 브리핑·UI 페이지 파일 미접촉 확인)
+- **글로벌 밸류체인 맵**: `src/lib/value-chain.ts`, `src/app/api/stock/[ticker]/value-chain/route.ts`
+- **실적·배당락·FOMC 캘린더**: `src/lib/calendar-events.ts`, `src/app/api/calendar/route.ts`
+- **다중 종목 비교 집계**: `src/lib/compare-data.ts`, `src/app/api/compare/route.ts`
+- **단위 테스트**: `tests/content-data-apis.test.mjs`
+
+### 2. 신규 API 스펙 요약 (UI·브리핑 세션 연동용)
+
+#### ① `GET /api/stock/[ticker]/value-chain`
+- **지원 범위**: AI 반도체(`NVDA`), 모바일·빅테크(`AAPL`), 전기차·배터리(`TSLA`), 글로벌 이커머스(`AMZN`), 글로벌·아세안 금융(`JPM`) 등 5대 클러스터. 앵커뿐 아니라 구성 종목(`2330.TW`, `000660`, `005930`, `300750.SZ` 등)으로 호출해도 역방향 연결 노드를 자동 산출(최대 6개, 5분 캐시, 부분 시세 실패 시 `null` 유지). 미등록 종목은 `related: []` HTTP 200 반환.
+- **응답 JSON**:
+  ```ts
+  {
+    ticker: string;
+    themeLabel: string | null;
+    related: Array<{
+      ticker: string; name: string; market: Market; relationLabel: string;
+      close: number | null; changeRate: number | null; currency: Currency;
+    }>;
+  }
+  ```
+
+#### ② `GET /api/calendar?tickers=NVDA,AAPL,005930`
+- **동작**: `MACRO_EVENTS_2026_2027`(2026.12~2027.06 FOMC·미국 CPI·한국은행 금통위) + 종목별 `calendarEvents`(`earningsDate`, `exDividendDate`, `earningsAverage`, 6시간 캐시, 국내 `.KS` 및 해외 `toYahooTicker` 지원)를 오늘(KST) 기준 `dDay >= 0` 오름차순으로 병합·정렬합니다.
+- **응답 JSON**:
+  ```ts
+  {
+    baseDate: string; // YYYY-MM-DD (KST)
+    events: Array<{
+      id: string; date: string; dDay: number;
+      category: "macro" | "earnings" | "dividend";
+      title: string; subtitle: string; ticker?: string;
+      importance?: "high" | "medium"; epsEstimate?: number | null;
+    }>;
+  }
+  ```
+
+#### ③ `GET /api/compare?tickers=005930,NVDA,2330.TW`
+- **동작**: 최대 3개 티커(국내·해외 혼합 가능)의 기본 정보, 시세(`Price`), 밸류에이션(`PER/PBR/배당수익률`), `return1m`/`return1y`, 애널리스트 평균 목표가·상승여력을 병렬 집계(3분 캐시, `Promise.allSettled` 격리).
+- **응답 JSON**:
+  ```ts
+  {
+    tickers: string[];
+    items: Array<{
+      ticker: string; name: string; market: Market; currency: Currency;
+      price: Price; valuation: Valuation | null;
+      return1m: number | null; return1y: number | null;
+      consensus: { averageTargetPrice: number | null; upsidePercent: number | null; analystCount: number | null };
+      error: string | null;
+    }>;
+  }
+  ```
+
+---
+
 # Handoff notes (2026-12-01) — 미국 증시(NASDAQ · NYSE · AMEX) 시세 · 검색 · 차트 · 3대 지수 · 6대 시그널 구축
 
 ## 최신 인계 — 미국 증시 데이터·시세·검색·3대 지수 파이프라인 완성 (2026-12-01)
