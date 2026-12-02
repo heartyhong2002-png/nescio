@@ -14,6 +14,7 @@ import {
   normalizeOverseasChartQuotes,
   normalizeOverseasQuoteToPrice,
   normalizeOverseasTicker,
+  resolveKoreanOverseasAliasQueries,
   toYahooTicker,
 } from "../src/lib/overseas-stocks.ts";
 import {
@@ -214,4 +215,12 @@ test("normalizeOverseasQuoteToPrice and normalizeOverseasChartQuotes defend agai
   assert.equal(daily.length, 2);
   assert.equal(daily[0].date, "20261120");
   assert.equal(daily[1].date, "20261127");
+});
+
+test("resolveKoreanOverseasAliasQueries translates Korean nicknames and whitespace-variants accurately", () => {
+  assert.deepEqual(resolveKoreanOverseasAliasQueries("구글"), ["Alphabet"]);
+  assert.deepEqual(resolveKoreanOverseasAliasQueries("버크셔해서웨이"), ["Berkshire Hathaway"]);
+  assert.deepEqual(resolveKoreanOverseasAliasQueries("에이에스엠엘"), ["ASML"]);
+  assert.deepEqual(resolveKoreanOverseasAliasQueries("유니클로"), ["Fast Retailing"]);
+  assert.deepEqual(resolveKoreanOverseasAliasQueries("아"), []);
 });

@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mapNaverAutocompleteItems, parseNaverIndexResponse } from "../src/lib/naver-stock.ts";
+import {
+  mapNaverAutocompleteItems,
+  mapNaverOverseasAutocompleteItems,
+  parseNaverIndexResponse,
+} from "../src/lib/naver-stock.ts";
 
 test("mapNaverAutocompleteItems maps KOSDAQ/KOSPI/ETF domestic stocks and excludes non-KOR or malformed entries", () => {
   const mapped = mapNaverAutocompleteItems([
@@ -50,4 +54,26 @@ test("parseNaverIndexResponse parses rising, falling, flat, and invalid domestic
 
   assert.equal(parseNaverIndexResponse("코스피", { closePrice: "0" }), null);
   assert.equal(parseNaverIndexResponse("코스피", null), null);
+});
+
+test("mapNaverOverseasAutocompleteItems maps US, Japan, China, HK, Vietnam Korean search items and skips CNY duplicates", () => {
+  const mapped = mapNaverOverseasAutocompleteItems([
+    { code: "005930", name: "삼성전자", typeCode: "KOSPI", nationCode: "KOR" },
+    { code: "SBUX", reutersCode: "SBUX.O", name: "스타벅스", typeCode: "NASDAQ", nationCode: "USA" },
+    { code: "BRK B", reutersCode: "BRKb", name: "버크셔 해서웨이 Class B", typeCode: "NYSE", nationCode: "USA" },
+    { code: "7267", reutersCode: "7267.T", name: "혼다자동차", typeCode: "TOKYO", nationCode: "JPN" },
+    { code: "600519", reutersCode: "600519.SS", name: "귀주모태주", typeCode: "SHANGHAI", nationCode: "CHN" },
+    { code: "00700", reutersCode: "0700.HK", name: "텐센트", typeCode: "HONG_KONG", nationCode: "HKG" },
+    { code: "80700", reutersCode: "80700.HK", name: "텐센트 (CNY)", typeCode: "HONG_KONG", nationCode: "HKG" },
+    { code: "VNM", reutersCode: "VNM.HM", name: "비나밀크", typeCode: "HOCHIMINH", nationCode: "VNM" },
+  ]);
+
+  assert.deepEqual(mapped, [
+    { ticker: "SBUX", name: "스타벅스", market: "NASDAQ" },
+    { ticker: "BRK.B", name: "버크셔 해서웨이 Class B", market: "NYSE" },
+    { ticker: "7267.T", name: "혼다자동차", market: "TSE" },
+    { ticker: "600519.SS", name: "귀주모태주", market: "SSE" },
+    { ticker: "0700.HK", name: "텐센트", market: "HKEX" },
+    { ticker: "VNM.VN", name: "비나밀크", market: "HOSE" },
+  ]);
 });

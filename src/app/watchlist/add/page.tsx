@@ -108,10 +108,12 @@ function WatchlistAddContent() {
   const searchResults = useMemo(() => {
     const trimmed = query.trim();
     if (!trimmed) return [];
-    const lower = trimmed.toLowerCase();
+    const compact = trimmed.toLowerCase().replace(/\s+/g, "");
     const merged = new Map<string, Stock>();
     for (const stock of allStocks) {
-      if (stock.name.toLowerCase().includes(lower) || stock.ticker.toLowerCase().includes(lower)) {
+      const compactName = stock.name.toLowerCase().replace(/\s+/g, "");
+      const compactTicker = stock.ticker.toLowerCase().replace(/\s+/g, "");
+      if (compactName.includes(compact) || compactTicker.includes(compact)) {
         merged.set(stock.ticker, stock);
       }
     }

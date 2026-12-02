@@ -498,8 +498,106 @@ const US_EXCHANGE_MAP: Record<string, "NASDAQ" | "NYSE" | "AMEX"> = {
   AMS: "AMEX",
 };
 
+// 한글 검색어(띄어쓰기/별칭 포함)를 영문 Yahoo 검색어로 확장해 한국어 검색 누락을 막는다.
+const KOREAN_OVERSEAS_ALIASES: ReadonlyArray<{ ko: string[]; yahoo: string }> = [
+  { ko: ["구글", "알파벳"], yahoo: "Alphabet" },
+  { ko: ["페북", "페이스북", "메타"], yahoo: "Meta Platforms" },
+  { ko: ["마소", "마이크로소프트"], yahoo: "Microsoft" },
+  { ko: ["애플"], yahoo: "Apple" },
+  { ko: ["엔비디아"], yahoo: "NVIDIA" },
+  { ko: ["아마존"], yahoo: "Amazon" },
+  { ko: ["테슬라"], yahoo: "Tesla" },
+  { ko: ["넷플릭스"], yahoo: "Netflix" },
+  { ko: ["브로드컴"], yahoo: "Broadcom" },
+  { ko: ["팔란티어"], yahoo: "Palantir" },
+  { ko: ["아이온큐"], yahoo: "IonQ" },
+  { ko: ["슈퍼마이크로"], yahoo: "Super Micro Computer" },
+  { ko: ["에이에스엠엘"], yahoo: "ASML" },
+  { ko: ["버크셔", "버크셔해서웨이"], yahoo: "Berkshire Hathaway" },
+  { ko: ["스타벅스"], yahoo: "Starbucks" },
+  { ko: ["코스트코"], yahoo: "Costco" },
+  { ko: ["일라이릴리"], yahoo: "Eli Lilly" },
+  { ko: ["유나이티드헬스"], yahoo: "UnitedHealth" },
+  { ko: ["노보노디스크"], yahoo: "Novo Nordisk" },
+  { ko: ["화이자"], yahoo: "Pfizer" },
+  { ko: ["모더나"], yahoo: "Moderna" },
+  { ko: ["존슨앤존슨", "존슨앤드존슨"], yahoo: "Johnson & Johnson" },
+  { ko: ["나이키"], yahoo: "Nike" },
+  { ko: ["디즈니", "월트디즈니"], yahoo: "Walt Disney" },
+  { ko: ["월마트"], yahoo: "Walmart" },
+  { ko: ["코카콜라"], yahoo: "Coca-Cola" },
+  { ko: ["펩시", "펩시코"], yahoo: "PepsiCo" },
+  { ko: ["맥도날드"], yahoo: "McDonald" },
+  { ko: ["리얼티인컴"], yahoo: "Realty Income" },
+  { ko: ["비자"], yahoo: "Visa" },
+  { ko: ["마스터카드"], yahoo: "Mastercard" },
+  { ko: ["골드만삭스"], yahoo: "Goldman Sachs" },
+  { ko: ["제이피모건", "jp모건"], yahoo: "JPMorgan Chase" },
+  { ko: ["뱅크오브아메리카"], yahoo: "Bank of America" },
+  { ko: ["록히드마틴"], yahoo: "Lockheed Martin" },
+  { ko: ["보잉"], yahoo: "Boeing" },
+  { ko: ["캐터필러"], yahoo: "Caterpillar" },
+  { ko: ["엑슨모빌"], yahoo: "Exxon Mobil" },
+  { ko: ["셰브론"], yahoo: "Chevron" },
+  { ko: ["어도비"], yahoo: "Adobe" },
+  { ko: ["세일즈포스"], yahoo: "Salesforce" },
+  { ko: ["오라클"], yahoo: "Oracle" },
+  { ko: ["스노우플레이크"], yahoo: "Snowflake" },
+  { ko: ["크라우드스트라이크"], yahoo: "CrowdStrike" },
+  { ko: ["우버"], yahoo: "Uber" },
+  { ko: ["에어비앤비"], yahoo: "Airbnb" },
+  { ko: ["스포티파이"], yahoo: "Spotify" },
+  { ko: ["쇼피파이"], yahoo: "Shopify" },
+  { ko: ["코인베이스"], yahoo: "Coinbase" },
+  { ko: ["로블록스"], yahoo: "Roblox" },
+  { ko: ["쿠팡"], yahoo: "Coupang" },
+  { ko: ["리비안"], yahoo: "Rivian" },
+  { ko: ["도요타", "토요타"], yahoo: "Toyota Motor" },
+  { ko: ["혼다"], yahoo: "Honda Motor" },
+  { ko: ["소니"], yahoo: "Sony Group" },
+  { ko: ["닌텐도"], yahoo: "Nintendo" },
+  { ko: ["유니클로", "패스트리테일링"], yahoo: "Fast Retailing" },
+  { ko: ["도쿄일렉트론"], yahoo: "Tokyo Electron" },
+  { ko: ["키엔스"], yahoo: "Keyence" },
+  { ko: ["미쓰비시"], yahoo: "Mitsubishi UFJ" },
+  { ko: ["마오타이", "귀주모태주"], yahoo: "Kweichow Moutai" },
+  { ko: ["비야디"], yahoo: "BYD" },
+  { ko: ["닝더스다이"], yahoo: "CATL" },
+  { ko: ["텐센트"], yahoo: "Tencent" },
+  { ko: ["알리바바"], yahoo: "Alibaba" },
+  { ko: ["샤오미"], yahoo: "Xiaomi" },
+  { ko: ["대만반도체"], yahoo: "TSMC" },
+  { ko: ["폭스콘", "홍하이"], yahoo: "Hon Hai Precision" },
+  { ko: ["싱가포르항공"], yahoo: "Singapore Airlines" },
+  { ko: ["싱텔"], yahoo: "Singtel" },
+  { ko: ["비나밀크"], yahoo: "Vinamilk" },
+  { ko: ["빈그룹"], yahoo: "Vingroup" },
+  { ko: ["태국석유"], yahoo: "PTT" },
+  { ko: ["메이뱅크"], yahoo: "Maybank" },
+];
+
+function compactText(value: string): string {
+  return value.toLowerCase().replace(/\s+/g, "");
+}
+
+function hasHangul(value: string): boolean {
+  return /[가-힣]/.test(value);
+}
+
+export function resolveKoreanOverseasAliasQueries(query: string): string[] {
+  const compact = compactText(query);
+  if (compact.length < 2) return [];
+  const matches: string[] = [];
+  for (const entry of KOREAN_OVERSEAS_ALIASES) {
+    if (entry.ko.some((term) => compact.includes(term) || term.includes(compact))) {
+      matches.push(entry.yahoo);
+    }
+  }
+  return [...new Set(matches)].slice(0, 2);
+}
+
 /**
- * Yahoo Finance 실시간 검색 + 큐레이션 대표주 매칭.
+ * 한국어 별칭 + 네이버 해외 자동완성 + Yahoo Finance 실시간 검색 + 큐레이션 대표주를 결합한다.
  * 미국(NASDAQ/NYSE/AMEX) 및 아시아(일본·중국·홍콩·대만·동남아 5개국) EQUITY/ETF 종목을 반환한다.
  */
 export async function searchOverseasStocks(query: string): Promise<Stock[]> {
@@ -507,9 +605,17 @@ export async function searchOverseasStocks(query: string): Promise<Stock[]> {
   if (!trimmed) return [];
 
   const lower = trimmed.toLowerCase();
-  const localMatches = OVERSEAS_FEATURED_STOCKS.filter(
-    (s) => s.ticker.toLowerCase().includes(lower) || s.name.toLowerCase().includes(lower),
-  );
+  const compactQuery = compactText(trimmed);
+  const aliasQueries = resolveKoreanOverseasAliasQueries(trimmed);
+
+  const localMatches = OVERSEAS_FEATURED_STOCKS.filter((s) => {
+    const compactName = compactText(s.name);
+    const compactTicker = compactText(s.ticker);
+    if (compactName.includes(compactQuery) || compactTicker.includes(compactQuery)) {
+      return true;
+    }
+    return aliasQueries.some((en) => s.name.toLowerCase().includes(en.toLowerCase()));
+  });
 
   return cached(`overseas-search:${lower}`, SEARCH_CACHE_TTL_MS, async () => {
     const merged = new Map<string, Stock>();
@@ -517,12 +623,28 @@ export async function searchOverseasStocks(query: string): Promise<Stock[]> {
       merged.set(item.ticker, item);
     }
 
-    try {
-      const result = await withTimeout(
-        yahooFinance.search(trimmed, { quotesCount: 15, newsCount: 0 }),
-        `해외 종목 검색(${trimmed})`,
-      );
-      const quotes = Array.isArray(result?.quotes) ? result.quotes : [];
+    const yahooQuery = aliasQueries[0] ?? (!hasHangul(trimmed) ? trimmed : null);
+
+    const [naverResult, yahooResult] = await Promise.allSettled([
+      import("./naver-stock").then(({ searchOverseasStocksNaver }) => searchOverseasStocksNaver(trimmed)),
+      yahooQuery
+        ? withTimeout(
+            yahooFinance.search(yahooQuery, { quotesCount: 15, newsCount: 0 }),
+            `해외 종목 검색(${yahooQuery})`,
+          )
+        : Promise.resolve(null),
+    ]);
+
+    if (naverResult.status === "fulfilled") {
+      for (const stock of naverResult.value) {
+        if (!merged.has(stock.ticker)) {
+          merged.set(stock.ticker, stock);
+        }
+      }
+    }
+
+    if (yahooResult.status === "fulfilled" && yahooResult.value) {
+      const quotes = Array.isArray(yahooResult.value?.quotes) ? yahooResult.value.quotes : [];
       for (const raw of quotes) {
         const q = raw as {
           symbol?: string;
@@ -549,10 +671,10 @@ export async function searchOverseasStocks(query: string): Promise<Stock[]> {
         const name = (q.shortname || q.longname || ticker).trim();
         merged.set(ticker, { ticker, name, market });
       }
-    } catch (error) {
+    } else if (yahooResult.status === "rejected") {
       console.warn(
-        `[overseas-stocks] 검색 실패(${trimmed}):`,
-        error instanceof Error ? error.message : error,
+        `[overseas-stocks] 검색 실패(${yahooQuery ?? trimmed}):`,
+        yahooResult.reason instanceof Error ? yahooResult.reason.message : yahooResult.reason,
       );
     }
 
