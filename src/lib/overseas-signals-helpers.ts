@@ -128,13 +128,14 @@ export function formatOverseasSignalsForPrompt(s: StockMultiSignals): string {
         : "최근 주요 공시 없음"
     }`,
     `3. 글로벌 컨센서스: ${
-      s.consensus.avgTargetPrice !== null
+      s.consensus.summary ||
+      (s.consensus.avgTargetPrice !== null
         ? `평균 목표가 ${formatCurrencyValue(s.consensus.avgTargetPrice, s.currency)} (${
             s.consensus.upsidePercent !== null
               ? `현재가 대비 ${s.consensus.upsidePercent > 0 ? "+" : ""}${s.consensus.upsidePercent}%`
               : ""
           }, 평점 ${s.consensus.recommScore ?? "—"}/5.0)`
-        : "목표가 미집계"
+        : "목표가 미집계")
     }`,
     `4. 기술적 위치: ${s.technicals.summary}`,
     `5. 동종 업종(Peer): ${s.sectorAndMacro.summary}${

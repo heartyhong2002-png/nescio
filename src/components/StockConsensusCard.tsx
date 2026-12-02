@@ -378,7 +378,9 @@ export const StockConsensusCard = memo(function StockConsensusCard({ ticker }: {
               {reports.length > 0 || cnAnnouncements.length > 0
                 ? overseasSummary?.currency === "VND"
                   ? " 및 베트남 현지 증권사(VNDIRECT) 공개 리포트"
-                  : " 및 중국 현지 증권사·기업 공식 공시(Eastmoney)"
+                  : overseasSummary?.currency === "USD"
+                    ? " 및 미국 월가 IB 투자의견·목표가 변경 이력"
+                    : " 및 중국 현지 증권사·기업 공식 공시(Eastmoney)"
                 : ""}
               {twseRevenue || twseDividend ? " · 대만증권거래소(TWSE) 공식 공시" : ""}
               {tdnetDisclosures.length > 0 ? " · 도쿄증권거래소(TDnet) 공식 적시공시" : ""}

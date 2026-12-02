@@ -45,6 +45,13 @@ import {
 } from "../src/lib/vndirect-reports.ts";
 import { buildLocalMediaKeywords, matchesLocalMediaArticle } from "../src/lib/local-media-feeds.ts";
 import { extractUsSecTicker, describeSecFiling, buildSecFilingUrl } from "../src/lib/sec-edgar.ts";
+import {
+  isUsResearchTicker,
+  normalizeUsBrokerName,
+  normalizeUsGrade,
+  mapUsUpgradeRow,
+  formatUsResearchSummaryLine,
+} from "../src/lib/us-wallstreet-reports.ts";
 
 test("extractEastmoneyStockCode는 중국 A주(.SS/.SZ)만 6자리 코드를 추출한다", () => {
   assert.equal(extractEastmoneyStockCode("600519.SS"), "600519");
@@ -396,4 +403,52 @@ test("SEC EDGAR 미국 티커 정규화, 8-K/10-K/10-Q 분류 및 공시 URL 생
     buildSecFilingUrl("0000320193", "0000320193-26-000026", "aapl-20260926.htm"),
     "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm",
   );
+});
+
+test("미국 월가 IB 리서치 파싱, 증권사 한글화 및 실적 서프라이즈 요약이 정확히 동작한다", () => {
+  assert.equal(isUsResearchTicker("NVDA"), true);
+  assert.equal(isUsResearchTicker("BRK.B"), true);
+  assert.equal(isUsResearchTicker("2330.TW"), false);
+  assert.equal(isUsResearchTicker("005930"), false);
+
+  assert.equal(normalizeUsBrokerName("JP Morgan"), "JP모건(JP Morgan)");
+  assert.equal(normalizeUsBrokerName("Goldman Sachs"), "골드만삭스(Goldman Sachs)");
+  assert.equal(normalizeUsGrade("Overweight"), "매수");
+  assert.equal(normalizeUsGrade("Equal-Weight"), "중립");
+  assert.equal(normalizeUsGrade("Underperform"), "매도");
+
+  const mapped = mapUsUpgradeRow(
+    {
+      epochGradeDate: "2026-11-04T09:04:41.000Z",
+      firm: "Bernstein",
+      toGrade: "Buy",
+      fromGrade: "Buy",
+      action: "main",
+      priceTargetAction: "Raises",
+      currentPriceTarget: 380,
+      priorPriceTarget: 370,
+    },
+    "AAPL",
+  );
+  assert.ok(mapped);
+  assert.equal(mapped.brokerName, "번스타인(Bernstein)");
+  assert.equal(mapped.opinion, "매수");
+  assert.equal(mapped.targetPrice, 380);
+  assert.equal(mapped.prevTargetPrice, 370);
+  assert.equal(mapped.writeDate, "2026-11-04");
+  assert.match(mapped.title, /목표가 상향/);
+  assert.match(mapped.content, /\$370 → \$380/);
+
+  const summary = formatUsResearchSummaryLine({
+    reports: [mapped],
+    latestSurprise: { quarter: "2026-09", epsActual: 2.1, epsEstimate: 1.98, surprisePercent: 6.1 },
+    revenueGrowthPercent: 11.7,
+    earningsGrowthPercent: 14.1,
+    grossMarginPercent: 48.8,
+    operatingMarginPercent: 33.0,
+  });
+  assert.match(summary, /EPS \$2\.1 vs 예상 \$1\.98 \(\+6\.1% 서프라이즈\)/);
+  assert.match(summary, /매출 성장률 \+11\.7%/);
+  assert.match(summary, /영업이익률 33%/);
+  assert.match(summary, /번스타인\(Bernstein\)/);
 });

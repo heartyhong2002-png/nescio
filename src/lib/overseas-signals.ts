@@ -18,6 +18,7 @@ import { fetchSecEdgarFilings } from "./sec-edgar";
 import { fetchTdnetDisclosures } from "./tdnet-disclosures";
 import { fetchTwseDividend } from "./twse-dividend";
 import { fetchTwseMonthlyRevenue, formatTwdRevenueKorean } from "./twse-monthly-revenue";
+import { fetchUsWallStreetResearch, formatUsResearchSummaryLine } from "./us-wallstreet-reports";
 import { fetchVndirectReports } from "./vndirect-reports";
 
 export { calcRsi14FromCloses, formatOverseasSignalsForPrompt, selectOverseasPeerTickers };
@@ -200,6 +201,7 @@ export async function fetchOverseasMultiSignals(ticker: string): Promise<StockMu
       cnAnns,
       cnReports,
       vnReports,
+      usResearch,
       twRev,
       twDiv,
       secFilings,
@@ -212,11 +214,18 @@ export async function fetchOverseasMultiSignals(ticker: string): Promise<StockMu
       fetchCnAnnouncements(normalized, 5).catch(() => []),
       fetchEastmoneyReports(normalized, 5).catch(() => []),
       fetchVndirectReports(normalized, 5).catch(() => []),
+      fetchUsWallStreetResearch(normalized, 6).catch(() => null),
       fetchTwseMonthlyRevenue(normalized).catch(() => null),
       fetchTwseDividend(normalized).catch(() => null),
       fetchSecEdgarFilings(normalized, 5).catch(() => []),
     ]);
-    const localBrokerReports = cnReports.length > 0 ? cnReports : vnReports;
+    const localBrokerReports =
+      cnReports.length > 0
+        ? cnReports
+        : vnReports.length > 0
+          ? vnReports
+          : (usResearch?.reports ?? []);
+    const usThinkTankNote = usResearch ? formatUsResearchSummaryLine(usResearch) : "";
 
     // 1. 글로벌 기관·내부자 수급 및 거래량 강도
     const holders = summaryRes?.majorHoldersBreakdown as Record<string, unknown> | undefined;
@@ -440,8 +449,8 @@ export async function fetchOverseasMultiSignals(ticker: string): Promise<StockMu
         })),
         summary:
           avgTargetPrice !== null
-            ? `평균 목표가 ${formatPriceWithUnit(avgTargetPrice, currency)}${upsidePercent !== null ? ` (괴리율 ${upsidePercent > 0 ? "+" : ""}${upsidePercent}%)` : ""}`
-            : "집계된 목표가가 없습니다.",
+            ? `평균 목표가 ${formatPriceWithUnit(avgTargetPrice, currency)}${upsidePercent !== null ? ` (괴리율 ${upsidePercent > 0 ? "+" : ""}${upsidePercent}%)` : ""}${usThinkTankNote ? ` · ${usThinkTankNote}` : ""}`
+            : usThinkTankNote || "집계된 목표가가 없습니다.",
       },
       technicals,
       sectorAndMacro: {
