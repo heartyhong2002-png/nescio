@@ -1,3 +1,35 @@
+# Handoff notes (2026-12-02) — 종목 비교/쏠림 진단 AI · 밤사이 모닝 브리핑 · 초보자 용어 사전/툴팁 & 오늘의 퀴즈
+
+## 최신 인계 — AI 해설·교육 콘텐츠 3종 API 및 컴포넌트 구축 완료 (2026-12-02)
+
+### 1. 신규 생성 파일 목록 (타 세션 담당 파일 및 기존 UI 페이지 미접촉 확인)
+- **종목 맞대결 비교 & 관심종목 쏠림 진단 AI**: `src/lib/compare-analyzer.ts`, `src/app/api/compare/analyze/route.ts`
+- **밤사이 글로벌 모닝 브리핑**: `src/lib/morning-briefing.ts`, `src/app/api/morning-briefing/route.ts`
+- **초보자 용어 사전 · 본문 툴팁 · 오늘의 투자 퀴즈**: `src/lib/glossary.ts`, `src/components/GlossaryText.tsx`
+- **단위 테스트**: `tests/content-ai-features.test.mjs`
+
+### 2. API 및 컴포넌트 사용법 (통합 UI 세션 인계용)
+1. **종목 비교 & 쏠림 진단 (`POST /api/compare/analyze`)**:
+   - **종목 비교 모드**: `{ mode: "compare", stocks: CompareStockInput[] }` (2~3개 종목의 `name`, `ticker`, `market`, `currency`, `currentPrice`, `per`, `pbr`, `dividendYield`, `targetUpsidePercent`) → `{ comparison: { headline, summary, highlights[], generatedAt, source } }` 반환.
+   - **쏠림 진단 모드**: `{ mode: "balance", watchlist: Stock[] }` → `{ balance: { totalCount, countryBreakdown[], sectorBreakdown[], isConcentrated, concentrationAlert, advice[], generatedAt, source } }` 반환 (국가 또는 섹터 비중 60% 이상 시 경고).
+   - **폴백/캐시**: `resolveGroqModel()` → `resolveGeminiModel()` → 무중단 룰베이스 폴백 + 30분 인메모리 캐시.
+2. **밤사이 글로벌 모닝 브리핑 (`GET /api/morning-briefing`)**:
+   - 선택 쿼리 `?tickers=NVDA,005930` (최대 5개) 전달 시 관심종목 직전 등락 개인화 포인트(`personalizedNote`) 포함.
+   - 응답(`MorningBriefing`): `{ greetingTitle, marketMood: "bullish" | "bearish" | "mixed", bulletPoints: [미국증시, 환율·매크로, 한국·아시아 체크포인트], personalizedNote?, generatedAt, source }`.
+   - **폴백/캐시**: 30분 캐시 + `resolveGroqModel()` → `resolveGeminiModel()` → 룰베이스 폴백 (외부 API 장애 시에도 500 미반환).
+3. **초보자 용어 사전 · 툴팁 · 오늘의 퀴즈 (`src/lib/glossary.ts`, `src/components/GlossaryText.tsx`)**:
+   - `GLOSSARY_ENTRIES`: 핵심 금융·공시·매크로 용어 **40개** 수록 (`PER`, `PBR`, `EPS`, `ROE`, `의무보유확약`, `8-K`, `10-K`, `10-Q`, `TDnet`, `DART`, `VIX`, `FOMC`, `CPI`, `엔캐리 트레이드` 등).
+   - `<GlossaryText text={briefingText} />`: 본문 내 용어를 점선 밑줄 버튼으로 강조, 클릭 시 다크 테마 팝오버로 쉬운 설명과 예시 표시 (`SUPER` 등 영문 단어 내부 오탐 방지).
+   - `getDailyQuiz(dateStr?)`: **16개** 4지선다 투자 퀴즈를 날짜(KST 기준)별로 매일 1문제씩 결정론적 순환 반환.
+
+### 3. 검증 결과 (2026-12-02)
+- `npm test`: **67/67 통과** (`tests/content-ai-features.test.mjs` 5개 스위트 포함)
+- `npm run lint`: **0 errors** 통과
+- `npx tsc --noEmit`: **0 errors** 통과
+- `npm run build`: Next.js 16.3.7 프로덕션 빌드 성공 (`/api/compare/analyze`, `/api/morning-briefing` 라우트 등록 확인)
+
+---
+
 # Handoff notes (2026-12-01) — 미국 증시 UI 통합 · E2E 스모크 검증 및 최종 배포 점검
 
 ## 최신 인계 — 미국 증시(NASDAQ·NYSE·AMEX) 통합 QA 및 프로덕션 검증 완료 (2026-12-01)
