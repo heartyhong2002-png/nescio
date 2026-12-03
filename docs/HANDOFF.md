@@ -201,6 +201,9 @@
 ## 최신 인계 — 5대 신규 콘텐츠 백엔드 API 3종 완성 (2026-12-02)
 
 ### 1. 변경/신규 파일 목록 (비담당 AI 브리핑·UI 페이지 파일 미접촉 확인)
+- **글로벌 메이저 종합·경제 언론 대폭 확장**: `src/lib/local-media-feeds.ts`, `src/lib/overseas-news-helpers.ts`, `src/lib/news-sources.ts`
+  - **직접 RSS/Atom 피드 확장(실측 `200 OK`)**: 미국(WSJ Markets/Business, Bloomberg, NYT, NPR, Fox Business, ABC News, CBS MoneyWatch, NBC News, TechCrunch, The Verge), 일본(NHK 종합, 아사히신문 경제/종합, 마이니치신문, 지지통신, ITmedia), 홍콩/중국(SCMP Business), 대만(UDN 경제일보/연합보, PTS 공시), 동남아 5개국(CNA News, Tuổi Trẻ, Dân Trí, Detik Finance, Tempo Bisnis, Matichon, Free Malaysia Today) 추가 및 Atom `<entry>` 파싱 지원.
+  - **메이저 언론 `site:` 정밀 타겟팅(`extractMajorMediaSiteConfig`)**: 직접 RSS 미제공 메이저 매체(일본 요미우리·닛케이·로이터JP, 미국 CNN·Reuters, 대만 공상시보, 인니 Kompas, 말련 The Star/NST 등)를 종목별 Google News 로케일 피드로 정밀 수집.
 - **미국 월가 IB 리서치 & 실적 서프라이즈 싱크탱크**: `src/lib/us-wallstreet-reports.ts`, `src/lib/overseas-signals.ts`, `src/lib/overseas-signals-helpers.ts` (Yahoo `upgradeDowngradeHistory` · `earningsHistory` · `financialData` 연동, 월가 20여 개 IB 한글화, 최근 분기 EPS 서프라이즈·매출성장률·영업이익률을 6대 시그널 및 AI 브리핑 근거로 주입)
 - **글로벌 밸류체인 맵**: `src/lib/value-chain.ts`, `src/app/api/stock/[ticker]/value-chain/route.ts`
 - **실적·배당락·FOMC 캘린더**: `src/lib/calendar-events.ts`, `src/app/api/calendar/route.ts`

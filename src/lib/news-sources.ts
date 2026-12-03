@@ -6,6 +6,7 @@ import {
   extractEnglishSearchName,
   extractKoreanSearchName,
   extractLocalNewsConfig,
+  extractMajorMediaSiteConfig,
   LOCAL_NAME_MAP,
   type NewsLanguage,
 } from "./overseas-news-helpers";
@@ -313,6 +314,9 @@ export async function getNewsMultiSource(
   const localNewsConfig = overseas
     ? extractLocalNewsConfig(name, normalizedTicker, englishName)
     : null;
+  const majorMediaSiteConfig = overseas
+    ? extractMajorMediaSiteConfig(name, normalizedTicker, englishName)
+    : null;
 
   const taskEntries: Array<{ label: string; promise: Promise<NewsItem[]> }> = overseas
     ? [
@@ -336,6 +340,23 @@ export async function getNewsMultiSource(
                   { hl: localNewsConfig.hl, gl: localNewsConfig.gl, ceid: localNewsConfig.ceid },
                   localNewsConfig.language,
                   10,
+                ),
+              },
+            ]
+          : []),
+        ...(majorMediaSiteConfig
+          ? [
+              {
+                label: majorMediaSiteConfig.label,
+                promise: getNewsFromGoogleNewsWithLocale(
+                  majorMediaSiteConfig.query,
+                  {
+                    hl: majorMediaSiteConfig.hl,
+                    gl: majorMediaSiteConfig.gl,
+                    ceid: majorMediaSiteConfig.ceid,
+                  },
+                  majorMediaSiteConfig.language,
+                  8,
                 ),
               },
             ]

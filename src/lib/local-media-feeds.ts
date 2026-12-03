@@ -54,7 +54,9 @@ function cleanText(value: string): string {
 }
 
 function parseRssXml(xml: string, source: string, language: NewsLanguage): NewsItem[] {
-  const blocks = xml.match(/<item[\s\S]*?<\/item>/g) ?? [];
+  const rssBlocks = xml.match(/<item[\s\S]*?<\/item>/g) ?? [];
+  const atomBlocks = rssBlocks.length === 0 ? (xml.match(/<entry[\s\S]*?<\/entry>/g) ?? []) : [];
+  const blocks = rssBlocks.length > 0 ? rssBlocks : atomBlocks;
   const items: NewsItem[] = [];
   for (const raw of blocks) {
     const pick = (tag: string) => {
@@ -64,9 +66,13 @@ function parseRssXml(xml: string, source: string, language: NewsLanguage): NewsI
       return plain ? plain[1] : "";
     };
     const title = cleanText(pick("title"));
-    const link = pick("link").trim();
-    const pubDate = pick("pubDate").trim();
-    const description = cleanText(pick("description")) || title;
+    let link = pick("link").trim();
+    if (!link) {
+      const atomLink = raw.match(/<link[^>]+href=["']([^"']+)["']/i);
+      if (atomLink) link = atomLink[1].trim();
+    }
+    const pubDate = (pick("pubDate") || pick("dc:date") || pick("updated") || pick("published")).trim();
+    const description = cleanText(pick("description") || pick("summary") || pick("content")) || title;
     if (title && link) {
       items.push({ title, description, link, pubDate, source, language });
     }
@@ -277,6 +283,10 @@ export async function getNewsFromLocalMedia(
         ),
       ]),
       Promise.allSettled([
+        fetchRssDirect("https://feeds.content.dowjones.io/public/rss/RSSMarketsMain", "WSJ Markets", "en"),
+        fetchRssDirect("https://feeds.content.dowjones.io/public/rss/WSJcomUSBusiness", "WSJ Business", "en"),
+        fetchRssDirect("https://feeds.bloomberg.com/markets/news.rss", "Bloomberg", "en"),
+        fetchRssDirect("https://rss.nytimes.com/services/xml/rss/nyt/Business.xml", "New York Times", "en"),
         fetchRssDirect(
           "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=100003114",
           "CNBC",
@@ -288,6 +298,14 @@ export async function getNewsFromLocalMedia(
           "en",
         ),
         fetchRssDirect("https://feeds.content.dowjones.io/public/rss/mw_topstories", "MarketWatch", "en"),
+        fetchRssDirect("https://feeds.npr.org/1006/rss.xml", "NPR Business", "en"),
+        fetchRssDirect("https://feeds.npr.org/1001/rss.xml", "NPR News", "en"),
+        fetchRssDirect("https://moxie.foxbusiness.com/google-publisher/latest.xml", "Fox Business", "en"),
+        fetchRssDirect("https://abcnews.go.com/abcnews/topstories", "ABC News", "en"),
+        fetchRssDirect("https://www.cbsnews.com/latest/rss/moneywatch", "CBS MoneyWatch", "en"),
+        fetchRssDirect("https://feeds.nbcnews.com/nbcnews/public/business", "NBC News", "en"),
+        fetchRssDirect("https://techcrunch.com/feed/", "TechCrunch", "en"),
+        fetchRssDirect("https://www.theverge.com/rss/index.xml", "The Verge", "en"),
       ]),
     ]);
 
@@ -313,12 +331,12 @@ export async function getNewsFromLocalMedia(
 
     const seen = new Set<string>();
     const combined: NewsItem[] = [];
-    for (const item of [...broadMatched.slice(0, 4), ...targeted.slice(0, 6)]) {
+    for (const item of [...broadMatched.slice(0, 6), ...targeted.slice(0, 6)]) {
       const key = item.title.toLowerCase();
       if (seen.has(key)) continue;
       seen.add(key);
       combined.push(item);
-      if (combined.length >= 8) break;
+      if (combined.length >= 10) break;
     }
     return combined;
   }
@@ -331,18 +349,30 @@ export async function getNewsFromLocalMedia(
   if (suffix === ".T") {
     tasks = [
       fetchRssDirect("https://www3.nhk.or.jp/rss/news/cat5.xml", "NHK 경제", "ja"),
+      fetchRssDirect("https://www3.nhk.or.jp/rss/news/cat0.xml", "NHK 종합", "ja"),
+      fetchRssDirect("https://www.asahi.com/rss/asahi/business.rdf", "朝日新聞(아사히 경제)", "ja"),
+      fetchRssDirect("https://www.asahi.com/rss/asahi/newsheadlines.rdf", "朝日新聞(아사히 종합)", "ja"),
+      fetchRssDirect("https://mainichi.jp/rss/etc/mainichi-flash.rss", "毎日新聞(마이니치)", "ja"),
+      fetchRssDirect("https://www.jiji.com/rss/ranking.rdf", "時事通信(지지통신)", "ja"),
       fetchRssDirect("https://toyokeizai.net/list/feed/rss", "東洋経済(동양경제)", "ja"),
+      fetchRssDirect("https://rss.itmedia.co.jp/rss/2.0/business.xml", "ITmedia 비즈니스", "ja"),
       fetchRssDirect("https://news.yahoo.co.jp/rss/topics/business.xml", "Yahoo!ニュース", "ja"),
       fetchRssDirect("https://asia.nikkei.com/rss/feed/nar", "Nikkei Asia", "en"),
     ];
   } else if (suffix === ".TW" || suffix === ".TWO") {
     tasks = [
       fetchCnyesTwStock(),
+      fetchRssDirect("https://money.udn.com/rssfeed/news/1001/5591?ch=money", "經濟日報(UDN)", "zh-TW"),
+      fetchRssDirect("https://udn.com/rssfeed/news/2/6638?ch=news", "聯合報(UDN)", "zh-TW"),
       fetchRssDirect("https://feeds.feedburner.com/rsscna/finance", "中央社(CNA)", "zh-TW"),
       fetchRssDirect("https://news.ltn.com.tw/rss/business.xml", "自由時報(LTN)", "zh-TW"),
+      fetchRssDirect("https://news.pts.org.tw/xml/newsfeed.xml", "公視(PTS)", "zh-TW"),
     ];
   } else if (suffix === ".SS" || suffix === ".SZ" || suffix === ".HK") {
-    tasks = [fetchSinaFinanceCn()];
+    tasks = [
+      fetchSinaFinanceCn(),
+      fetchRssDirect("https://www.scmp.com/rss/92/feed", "SCMP Business", "en"),
+    ];
   } else if (suffix === ".SI") {
     tasks = [
       fetchRssDirect(
@@ -350,6 +380,7 @@ export async function getNewsFromLocalMedia(
         "CNA Business",
         "en",
       ),
+      fetchRssDirect("https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml", "CNA News", "en"),
       fetchRssDirect("https://www.straitstimes.com/news/business/rss.xml", "The Straits Times", "en"),
     ];
   } else if (suffix === ".VN") {
@@ -357,19 +388,27 @@ export async function getNewsFromLocalMedia(
       fetchRssDirect("https://cafef.vn/thi-truong-chung-khoan.rss", "CafeF", "vi"),
       fetchRssDirect("https://vnexpress.net/rss/kinh-doanh.rss", "VnExpress", "vi"),
       fetchRssDirect("https://vietstock.vn/830/chung-khoan/co-phieu.rss", "Vietstock", "vi"),
+      fetchRssDirect("https://tuoitre.vn/rss/kinh-doanh.rss", "Tuổi Trẻ(뚜오이쩨)", "vi"),
+      fetchRssDirect("https://dantri.com.vn/rss/kinh-doanh.rss", "Dân Trí(단찌)", "vi"),
     ];
   } else if (suffix === ".JK") {
     tasks = [
       fetchRssDirect("https://investasi.kontan.co.id/rss", "Kontan", "id"),
       fetchRssDirect("https://www.cnbcindonesia.com/market/rss", "CNBC Indonesia", "id"),
+      fetchRssDirect("https://finance.detik.com/rss", "Detik Finance", "id"),
+      fetchRssDirect("https://rss.tempo.co/bisnis", "Tempo Bisnis", "id"),
     ];
   } else if (suffix === ".BK") {
     tasks = [
       fetchRssDirect("https://www.bangkokpost.com/rss/data/business.xml", "Bangkok Post", "en"),
       fetchRssDirect("https://www.kaohoon.com/feed", "Kaohoon(카오훈)", "th"),
+      fetchRssDirect("https://www.matichon.co.th/feed", "Matichon(마티촌)", "th"),
     ];
   } else if (suffix === ".KL") {
-    tasks = [fetchRssDirect("https://www.malaymail.com/feed/rss/money", "Malay Mail", "en")];
+    tasks = [
+      fetchRssDirect("https://www.malaymail.com/feed/rss/money", "Malay Mail", "en"),
+      fetchRssDirect("https://www.freemalaysiatoday.com/feed/", "Free Malaysia Today", "en"),
+    ];
   } else {
     return [];
   }
@@ -378,5 +417,5 @@ export async function getNewsFromLocalMedia(
   const allItems = settled.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
   const keywords = buildLocalMediaKeywords(normalized, localName, englishName);
 
-  return allItems.filter((item) => matchesLocalMediaArticle(item, keywords)).slice(0, 8);
+  return allItems.filter((item) => matchesLocalMediaArticle(item, keywords)).slice(0, 10);
 }

@@ -329,3 +329,57 @@ export function extractLocalNewsConfig(
   const query = fallbackName ? `${fallbackName} OR ${code}` : code;
   return { ...locale, query };
 }
+
+/**
+ * 직접 RSS가 없는 메이저 언론사(일본 요미우리·닛케이·로이터JP, 미국 CNN·Reuters, 대만 공상시보 등)를
+ * 종목별로 정밀 타겟팅하기 위한 Google News site: 필터 설정을 반환한다.
+ */
+export function extractMajorMediaSiteConfig(
+  name: string,
+  ticker?: string,
+  shortName?: string,
+): LocalNewsLocaleConfig | null {
+  const base = extractLocalNewsConfig(name, ticker, shortName);
+  if (!base || !ticker) return null;
+  const normalized = ticker.trim().toUpperCase();
+
+  let sitesQuery = "";
+  let label = "메이저 언론 지정";
+  if (/^[A-Z]{1,5}(\.[A-Z])?$/.test(normalized)) {
+    sitesQuery =
+      "(site:cnn.com OR site:reuters.com OR site:wsj.com OR site:bloomberg.com OR site:nytimes.com OR site:apnews.com)";
+    label = "미국 메이저 언론(CNN/Reuters/WSJ)";
+  } else if (normalized.endsWith(".T")) {
+    sitesQuery =
+      "(site:yomiuri.co.jp OR site:nikkei.com OR site:asahi.com OR site:mainichi.jp OR site:jp.reuters.com)";
+    label = "일본 메이저 언론(요미우리/닛케이/아사히/마이니치)";
+  } else if (normalized.endsWith(".TW") || normalized.endsWith(".TWO")) {
+    sitesQuery = "(site:money.udn.com OR site:ctee.com.tw OR site:udn.com OR site:cna.com.tw)";
+    label = "대만 메이저 언론(경제일보/공상시보)";
+  } else if (normalized.endsWith(".SS") || normalized.endsWith(".SZ") || normalized.endsWith(".HK")) {
+    sitesQuery = "(site:scmp.com OR site:caixin.com OR site:yicai.com OR site:cls.cn)";
+    label = "중화권 메이저 언론(SCMP/차이신/이차이)";
+  } else if (normalized.endsWith(".SI")) {
+    sitesQuery = "(site:straitstimes.com OR site:channelnewsasia.com OR site:businesstimes.com.sg)";
+    label = "싱가포르 메이저 언론(ST/CNA/BT)";
+  } else if (normalized.endsWith(".VN")) {
+    sitesQuery = "(site:vnexpress.net OR site:tuoitre.vn OR site:cafef.vn OR site:vietnamnews.vn)";
+    label = "베트남 메이저 언론(VnExpress/TuoiTre)";
+  } else if (normalized.endsWith(".JK")) {
+    sitesQuery = "(site:kompas.com OR site:kontan.co.id OR site:cnbcindonesia.com OR site:thejakartapost.com)";
+    label = "인니 메이저 언론(Kompas/Kontan)";
+  } else if (normalized.endsWith(".BK")) {
+    sitesQuery = "(site:bangkokpost.com OR site:nationthailand.com OR site:kaohoon.com)";
+    label = "태국 메이저 언론(BangkokPost/Nation)";
+  } else if (normalized.endsWith(".KL")) {
+    sitesQuery = "(site:thestar.com.my OR site:nst.com.my OR site:theedgemalaysia.com)";
+    label = "말련 메이저 언론(TheStar/NST/TheEdge)";
+  }
+
+  if (!sitesQuery) return null;
+  return {
+    ...base,
+    query: `${sitesQuery} (${base.query})`,
+    label,
+  };
+}

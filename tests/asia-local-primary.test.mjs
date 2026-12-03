@@ -52,6 +52,7 @@ import {
   mapUsUpgradeRow,
   formatUsResearchSummaryLine,
 } from "../src/lib/us-wallstreet-reports.ts";
+import { extractMajorMediaSiteConfig } from "../src/lib/overseas-news-helpers.ts";
 
 test("extractEastmoneyStockCode는 중국 A주(.SS/.SZ)만 6자리 코드를 추출한다", () => {
   assert.equal(extractEastmoneyStockCode("600519.SS"), "600519");
@@ -451,4 +452,23 @@ test("미국 월가 IB 리서치 파싱, 증권사 한글화 및 실적 서프�
   assert.match(summary, /매출 성장률 \+11\.7%/);
   assert.match(summary, /영업이익률 33%/);
   assert.match(summary, /번스타인\(Bernstein\)/);
+});
+
+test("extractMajorMediaSiteConfig는 국가별 메이저 언론사 site: 타겟 쿼리를 정확히 생성한다", () => {
+  const us = extractMajorMediaSiteConfig("애플 (Apple)", "AAPL");
+  assert.ok(us);
+  assert.match(us.query, /site:cnn\.com/);
+  assert.match(us.query, /site:wsj\.com/);
+
+  const jp = extractMajorMediaSiteConfig("도요타자동차 (Toyota)", "7203.T");
+  assert.ok(jp);
+  assert.match(jp.query, /site:yomiuri\.co\.jp/);
+  assert.match(jp.query, /site:nikkei\.com/);
+  assert.match(jp.query, /site:asahi\.com/);
+  assert.match(jp.query, /site:mainichi\.jp/);
+
+  const tw = extractMajorMediaSiteConfig("TSMC", "2330.TW");
+  assert.ok(tw);
+  assert.match(tw.query, /site:money\.udn\.com/);
+  assert.match(tw.query, /site:ctee\.com\.tw/);
 });
