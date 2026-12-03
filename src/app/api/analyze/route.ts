@@ -282,12 +282,12 @@ function callGroq(
 async function callGemini(
   system: string,
   prompt: string,
-  opts: { temperature: number; json?: boolean },
+  opts: { temperature: number; json?: boolean; modelOverride?: string },
 ): Promise<string> {
   const apiKey = serverEnv("GEMINI_API_KEY");
   if (!apiKey) throw new Error("GEMINI_API_KEY를 .env에 설정하세요. (발급: https://aistudio.google.com/apikey)");
   // Gemini 2.5 Flash는 신규 사용자에게 더 이상 제공되지 않아 최신 Flash 모델을 쓴다.
-  const model = resolveGeminiModel();
+  const model = opts.modelOverride || resolveGeminiModel();
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), LLM_REQUEST_TIMEOUT_MS);
@@ -653,13 +653,16 @@ async function rewritePlain(
   const prompt = buildRewritePrompt(name, ticker, rawAnalysis, news);
 
   const content = await withFallbackChain("2단계 쩐형 재작성", [
-    { name: "Groq", hasKey: !!serverEnv("GROQ_API_KEY"), call: () => callGroq(system, prompt, 0.6, { json: true, maxTokens: 1500 }) },
+    { name: "Groq", hasKey: !!serverEnv("GROQ_API_KEY"), call: () => callGroq(system, prompt, 0.6, { json: true, maxTokens: 2000 }) },
     { name: "Gemini", hasKey: !!serverEnv("GEMINI_API_KEY"), call: () => callGemini(system, prompt, { temperature: 0.6, json: true }) },
+    { name: "Gemini-Lite", hasKey: !!serverEnv("GEMINI_API_KEY"), call: () => callGemini(system, prompt, { temperature: 0.6, json: true, modelOverride: "gemini-3.5-flash-lite" }) },
+    { name: "NVIDIA", hasKey: !!serverEnv("NVIDIA_API_KEY"), call: () => callNvidia(system, prompt, 0.6, { json: true, maxTokens: 2000 }) },
   ]);
 
+  const cleanedContent = content.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
   let raw: unknown;
   try {
-    raw = JSON.parse(content);
+    raw = JSON.parse(cleanedContent);
   } catch {
     throw new Error(`재작성 응답이 JSON이 아닙니다: ${(content ?? "").slice(0, 300)}`);
   }
@@ -925,12 +928,19 @@ async function generateAnalysis(userId: string, name: string, ticker: string, to
   };
 }
 
+function isRuleBasedFallbackBriefing(briefing: Briefing | undefined | null): boolean {
+  if (!briefing) return true;
+  if (briefing.provenance?.fallbackUsed) return true;
+  return typeof briefing.oneLiner === "string" && briefing.oneLiner.includes("조회된 기준 시세가");
+}
+
 function refreshInBackground(userId: string, name: string, ticker: string, tone: Tone, cacheKey: string) {
   const active = BACKGROUND_REFRESHES.get(cacheKey);
   if (active) return active;
 
   const refresh = generateAnalysis(userId, name, ticker, tone)
     .then(async (data) => {
+      if (isRuleBasedFallbackBriefing(data.briefing)) return;
       ANALYSIS_CACHE.set(cacheKey, { data, expiresAt: Date.now() + ANALYSIS_CACHE_TTL_MS, state: "fresh" });
       await saveAnalysisForUser(userId, ticker, name, data);
     })
@@ -967,7 +977,7 @@ export async function POST(request: Request) {
 
     if (!forceRefresh) {
       const cachedEntry = ANALYSIS_CACHE.get(cacheKey);
-      if (cachedEntry && cachedEntry.expiresAt > Date.now()) {
+      if (cachedEntry && cachedEntry.expiresAt > Date.now() && !isRuleBasedFallbackBriefing(cachedEntry.data.briefing)) {
         if (cachedEntry.state === "stale") after(() => refreshInBackground(auth.user.id, name, tickerKey, tone, cacheKey));
         return cachedResponse(cachedEntry.data, `memory-${cachedEntry.state}`);
       }
@@ -980,7 +990,7 @@ export async function POST(request: Request) {
           "영속 캐시 조회",
           null,
         );
-        if (persistent) {
+        if (persistent && !isRuleBasedFallbackBriefing(persistent.briefing)) {
           const ageMs = Date.now() - new Date(persistent.generatedAt).getTime();
           if (ageMs <= ANALYSIS_STALE_TTL_MS) {
             const state = ageMs <= ANALYSIS_CACHE_TTL_MS ? "fresh" : "stale";
@@ -1019,17 +1029,19 @@ export async function POST(request: Request) {
     const responseData = await generation.finally(() => {
       if (!forceRefresh) IN_FLIGHT_ANALYSES.delete(cacheKey);
     });
-    ANALYSIS_CACHE.set(cacheKey, {
-      data: responseData,
-      expiresAt: Date.now() + ANALYSIS_CACHE_TTL_MS,
-      state: "fresh",
-    });
-    after(() =>
-      saveAnalysisForUser(auth.user.id, tickerKey, name, responseData).catch((error) => {
-        console.warn("[analyze] 영속 캐시 저장 실패:", error);
-      }),
-    );
-    return cachedResponse(responseData, "generated");
+    if (!isRuleBasedFallbackBriefing(responseData.briefing)) {
+      ANALYSIS_CACHE.set(cacheKey, {
+        data: responseData,
+        expiresAt: Date.now() + ANALYSIS_CACHE_TTL_MS,
+        state: "fresh",
+      });
+      after(() =>
+        saveAnalysisForUser(auth.user.id, tickerKey, name, responseData).catch((error) => {
+          console.warn("[analyze] 영속 캐시 저장 실패:", error);
+        }),
+      );
+    }
+    return cachedResponse(responseData, isRuleBasedFallbackBriefing(responseData.briefing) ? "fallback" : "generated");
   } catch (error) {
     const message = error instanceof Error ? error.message : "분석 중 오류가 발생했습니다.";
     return NextResponse.json({ error: message }, { status: 500 });
