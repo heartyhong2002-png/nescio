@@ -1,3 +1,16 @@
+# Handoff notes (2026-12-03) — 기업 개요 · 수익 모델 · 주력 제품 카드 추가
+
+## 최신 인계 — 종목 상세 기업 개요(`/api/stock/[ticker]/profile`) 추가 (2026-12-03)
+
+- **백엔드 (`src/lib/company-profile.ts`, `src/lib/company-profile-helpers.ts`, `src/app/api/stock/[ticker]/profile/route.ts`)**:
+  - 국내(`.KS`/`.KQ`) 및 글로벌(미국·일본·대만·중국/홍콩·동남아) 전 종목에 대해 Yahoo Finance `quoteSummary(assetProfile, price)`로 사업 개요·업종·본사·CEO·임직원 수·공식 홈페이지를 조회(24시간 캐시 + 인플라이트 중복 제거).
+  - Groq → Gemini 폴백으로 초보자 눈높이의 한국어 `oneLiner`(뭐 하는 회사인지), `revenueModel`(어떻게 돈을 버는지), `flagshipProducts`(주력 제품·서비스), `businessSegments`(주요 사업부문) JSON 생성 및 LLM 미가용 시 규칙 기반 폴백 제공.
+- **프론트엔드 (`src/components/CompanyProfileCard.tsx`, `src/app/stock/[ticker]/page.tsx`)**:
+  - 종목 상세 페이지에서 `AI가 정리해줬어요` 바로 아래(`ValueChainCard` 상단)에 `CompanyProfileCard` 비동기 연동 및 `<GlossaryText />` / `safeExternalUrl()` 적용.
+- **테스트 (`tests/company-profile.test.mjs`)**: 티커별 Yahoo 심볼 후보 생성, 섹터/본사 한글화, 규칙 기반 폴백 단위 테스트 추가.
+
+---
+
 # Handoff notes (2026-12-03) — Nescio 전수 보안 감사 및 하드닝 완료
 
 ## 최신 인계 — 보안 감사 및 하드닝 (2026-12-03)

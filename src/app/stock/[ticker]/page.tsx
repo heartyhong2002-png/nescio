@@ -8,6 +8,7 @@ import BriefingErrorState from "@/components/BriefingErrorState";
 import { BriefingFeedbackBar } from "@/components/BriefingFeedbackBar";
 import { CauseCardButton } from "@/components/CauseCard";
 import CauseDetailView from "@/components/CauseDetailView";
+import { CompanyProfileCard } from "@/components/CompanyProfileCard";
 import { GlossaryText } from "@/components/GlossaryText";
 import PriceChart from "@/components/PriceChart";
 import { StockConsensusCard } from "@/components/StockConsensusCard";
@@ -276,6 +277,9 @@ function StockBriefingContent() {
                 />
               </div>
             )}
+
+            {/* 기업 개요 · 수익 모델 · 주력 제품 */}
+            <CompanyProfileCard ticker={ticker} name={displayName} />
 
             {/* 글로벌 밸류체인 · 관련 종목 */}
             <ValueChainCard ticker={ticker} />
