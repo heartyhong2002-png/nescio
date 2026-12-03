@@ -1,3 +1,9 @@
+export type CompanyProductDetail = {
+  name: string;
+  category?: string;
+  description: string;
+};
+
 export type CompanyProfileData = {
   ticker: string;
   name: string;
@@ -6,11 +12,13 @@ export type CompanyProfileData = {
   oneLiner: string;
   revenueModel: string;
   flagshipProducts: string[];
+  productDetails: CompanyProductDetail[];
   businessSegments: string[];
   ceo: string | null;
   headquarters: string | null;
   employees: number | null;
   website: string | null;
+  sources?: string[];
   source: "yahoo+ai" | "yahoo+rule" | "fallback";
 };
 
@@ -25,6 +33,13 @@ export type RawYahooCompanyProfile = {
   country?: string | null;
   fullTimeEmployees?: number | null;
   ceo?: string | null;
+};
+
+export type WikipediaCompanyContext = {
+  lang: "ko" | "en";
+  title: string;
+  extract: string;
+  infoboxProducts: string[];
 };
 
 const SECTOR_KO_MAP: Record<string, string> = {
@@ -115,9 +130,124 @@ export function buildCompanyProfileYahooCandidates(ticker: string): string[] {
   return [upper];
 }
 
+export function stripCorporateLegalSuffix(name: string): string {
+  return name
+    .replace(/\(주\)|주식회사|（주）/g, "")
+    .replace(/,?\s*\b(?:Co\.,?\s*Ltd\.?|Corp(?:oration)?\.?|Inc\.?|Ltd\.?|Limited|PLC|plc|N\.V\.|S\.A\.|Holdings?|Group|Joint\s+Stock\s+Company|Public\s+Company\s+Limited)\b\.?/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function buildWikiSearchQueries(
+  ticker: string,
+  displayName?: string | null,
+  englishName?: string | null,
+): { ko: string[]; en: string[] } {
+  const koSet = new Set<string>();
+  const enSet = new Set<string>();
+
+  const cleanKo = displayName ? stripCorporateLegalSuffix(displayName) : "";
+  const cleanEn = englishName ? stripCorporateLegalSuffix(englishName) : "";
+
+  if (cleanKo && /[가-힣]/.test(cleanKo)) {
+    koSet.add(`${cleanKo} (기업)`);
+    koSet.add(cleanKo);
+  }
+  if (cleanEn && cleanEn.toUpperCase() !== ticker.toUpperCase()) {
+    koSet.add(cleanEn);
+  }
+
+  if (englishName && englishName.trim()) {
+    enSet.add(englishName.trim());
+  }
+  if (cleanEn) {
+    enSet.add(cleanEn);
+  }
+  if (cleanKo && !/[가-힣]/.test(cleanKo) && cleanKo.toUpperCase() !== ticker.toUpperCase()) {
+    enSet.add(cleanKo);
+  }
+
+  return {
+    ko: [...koSet].slice(0, 3),
+    en: [...enSet].slice(0, 3),
+  };
+}
+
+export function isLikelyCorporateExtract(lang: "ko" | "en", extract: string): boolean {
+  const head = extract.slice(0, 500).trim();
+  if (!head) return false;
+  if (lang === "ko") {
+    return /(기업|회사|법인|주식회사|제조|플랫폼|서비스업|반도체|게임|비디오 게임|금융|은행|자동차|제약|바이오|유통|통신|포털|IT|테크|상장|지주회사|자회사)/.test(
+      head,
+    );
+  }
+  return /(company|corporation|multinational|conglomerate|designs|manufactures|develops|provides|provider|operates|headquartered|franchise|subsidiaries|enterprise|Inc\.|Co\.|Ltd\.)/i.test(
+    head,
+  );
+}
+
+export function cleanWikitextBlock(raw: string): string {
+  let text = raw
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<ref[^>]*>[\s\S]*?<\/ref>/gi, "")
+    .replace(/<ref[^>]*\/>/gi, "")
+    .replace(/<br\s*\/?>/gi, ", ");
+
+  for (let i = 0; i < 3; i++) {
+    text = text.replace(
+      /\{\{\s*(?:ublist|flatlist|plainlist|unbulleted list|hlist|nowrap|lang|llang)\s*\|([^{}]+)\}\}/gi,
+      "$1",
+    );
+  }
+
+  return text
+    .replace(/\{\{\*\}\}/g, ", ")
+    .replace(/\{\{[^}]*\}\}/g, " ")
+    .replace(/\[\[[^|\]]+\|([^\]]+)\]\]/g, "$1")
+    .replace(/\[\[([^\]]+)\]\]/g, "$1")
+    .replace(/^\s*\*\s*/gm, ", ")
+    .replace(/\|/g, ", ")
+    .replace(/\s+/g, " ")
+    .replace(/(?:,\s*){2,}/g, ", ")
+    .replace(/^[,\s]+|[,\s]+$/g, "")
+    .trim();
+}
+
+export function extractInfoboxProducts(wikitext: string): string[] {
+  if (!wikitext) return [];
+  const fields: string[] = [];
+  const lines = wikitext.split(/\r?\n/);
+
+  for (let i = 0; i < lines.length; i++) {
+    const match = lines[i].match(
+      /^\|\s*(products|services|brands|franchises|대표\s*제품|주요\s*제품|주요\s*서비스|제품|서비스)\s*=\s*(.*)$/i,
+    );
+    if (!match) continue;
+
+    let buf = match[2];
+    let braceDepth = (buf.match(/\{\{/g) || []).length - (buf.match(/\}\}/g) || []).length;
+
+    while (
+      i + 1 < lines.length &&
+      (braceDepth > 0 || /^\s*\*/.test(lines[i + 1]) || !/^\s*[|}]/.test(lines[i + 1]))
+    ) {
+      if (/^\s*\|[^=]+=/.test(lines[i + 1]) && braceDepth <= 0) break;
+      i++;
+      buf += ` ${lines[i]}`;
+      braceDepth += (lines[i].match(/\{\{/g) || []).length - (lines[i].match(/\}\}/g) || []).length;
+      if (lines[i].trim() === "}}" && braceDepth <= 0) break;
+    }
+
+    const cleaned = cleanWikitextBlock(buf);
+    if (cleaned && cleaned.length > 1 && !/^Complete list/i.test(cleaned)) {
+      fields.push(`${match[1]}: ${cleaned}`);
+    }
+  }
+
+  return fields.slice(0, 6);
+}
+
 function extractEnglishProductsFromSummary(summary: string): string[] {
-  // "offers ..." / "products include ..." / "operates through ... segments" 등의 구문에서
-  // 대문자로 시작하는 주요 제품·브랜드명을 가볍게 추출한다.
   const candidates = new Set<string>();
   const matches = summary.match(/\b[A-Z][A-Za-z0-9+&-]{2,}(?:\s+[A-Z][A-Za-z0-9+&-]{1,}){0,2}\b/g) ?? [];
   const stopWords = new Set([
@@ -156,6 +286,7 @@ export function buildRuleBasedCompanyProfile(
   ticker: string,
   displayName: string,
   raw: RawYahooCompanyProfile | null,
+  wikis: WikipediaCompanyContext[] = [],
 ): CompanyProfileData {
   const name = (displayName || raw?.name || ticker).trim();
   const sectorKo = translateSectorToKorean(raw?.sector);
@@ -164,16 +295,46 @@ export function buildRuleBasedCompanyProfile(
   const hq = raw ? formatHeadquarters(raw) : null;
   const summary = raw?.longBusinessSummary?.trim() ?? "";
 
-  const oneLiner = raw
-    ? `${name}은(는) ${sectorDesc} 분야에서 핵심 제품과 서비스를 공급하는 기업입니다.`
-    : `${name}(${ticker})의 공개 사업 개요 데이터를 불러오는 중이거나 제한적입니다.`;
+  const koWiki = wikis.find((w) => w.lang === "ko");
+  const enWiki = wikis.find((w) => w.lang === "en");
+
+  const firstKoSentence = koWiki?.extract
+    ? koWiki.extract
+        .split(/(?<=[.?!다요])\s+/)
+        .slice(0, 2)
+        .join(" ")
+        .trim()
+    : "";
+
+  const oneLiner = firstKoSentence
+    ? firstKoSentence
+    : raw
+      ? `${name}은(는) ${sectorDesc} 분야에서 핵심 제품과 서비스를 공급하는 기업입니다.`
+      : `${name}(${ticker})의 공개 사업 개요 데이터를 불러오는 중이거나 제한적입니다.`;
 
   const revenueModel = summary
     ? `${sectorDesc} 영역에서 주력 제품 판매 및 관련 서비스·솔루션 공급을 통해 매출을 창출합니다. 세부 사업 비중과 실적은 공시 및 컨센서스 지표에서 함께 확인할 수 있습니다.`
     : `${name}의 세부 수익 구조 정보가 아직 충분히 집계되지 않았습니다. 아래 밸류체인·시그널 카드에서 연관 산업과 재무 흐름을 함께 살펴보세요.`;
 
-  const extracted = summary ? extractEnglishProductsFromSummary(summary) : [];
-  const flagshipProducts = extracted.length > 0 ? extracted : industry ? [industry] : [];
+  const infoboxItems = wikis
+    .flatMap((w) => w.infoboxProducts)
+    .flatMap((line) => line.replace(/^[^:]+:\s*/, "").split(/,\s*/))
+    .map((item) => item.trim())
+    .filter((item) => item.length >= 2 && item.length <= 36 && item !== "등");
+
+  const extractedEn = extractEnglishProductsFromSummary(`${enWiki?.extract ?? ""} ${summary}`.trim());
+  const combinedProducts = [...new Set([...infoboxItems, ...extractedEn])].slice(0, 6);
+  const flagshipProducts = combinedProducts.length > 0 ? combinedProducts : industry ? [industry] : [];
+
+  const productDetails: CompanyProductDetail[] = flagshipProducts.map((item) => ({
+    name: item,
+    category: sectorKo ?? undefined,
+    description: `${name}이(가) 공급·서비스하는 주요 제품 또는 사업 영역입니다.`,
+  }));
+
+  const sources: string[] = [];
+  if (raw) sources.push("Yahoo Finance");
+  if (wikis.length > 0) sources.push("Wikipedia");
 
   return {
     ticker: ticker.toUpperCase(),
@@ -183,11 +344,13 @@ export function buildRuleBasedCompanyProfile(
     oneLiner,
     revenueModel,
     flagshipProducts,
+    productDetails,
     businessSegments: sectorKo ? [sectorKo] : [],
     ceo: raw?.ceo?.trim() || null,
     headquarters: hq,
     employees: typeof raw?.fullTimeEmployees === "number" && raw.fullTimeEmployees > 0 ? raw.fullTimeEmployees : null,
     website: raw?.website?.trim() || null,
+    sources,
     source: raw ? "yahoo+rule" : "fallback",
   };
 }

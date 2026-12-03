@@ -3,7 +3,11 @@ import test from "node:test";
 import {
   buildCompanyProfileYahooCandidates,
   buildRuleBasedCompanyProfile,
+  buildWikiSearchQueries,
+  cleanWikitextBlock,
+  extractInfoboxProducts,
   formatHeadquarters,
+  isLikelyCorporateExtract,
   translateSectorToKorean,
 } from "../src/lib/company-profile-helpers.ts";
 
@@ -23,27 +27,57 @@ test("translateSectorToKorean and formatHeadquarters format metadata cleanly", (
   assert.equal(formatHeadquarters({ city: "Suwon", country: "South Korea" }), "대한민국 Suwon");
 });
 
-test("buildRuleBasedCompanyProfile creates safe Korean fallback with products and metadata", () => {
-  const profile = buildRuleBasedCompanyProfile("AAPL", "애플", {
-    sector: "Technology",
-    industry: "Consumer Electronics",
-    longBusinessSummary:
-      "Apple Inc. designs, manufactures, and markets smartphones, personal computers, and wearables including iPhone, Mac, and Apple Watch.",
-    website: "https://www.apple.com",
-    city: "Cupertino",
-    country: "United States",
-    fullTimeEmployees: 167000,
-    ceo: "Tim Cook",
-  });
+test("buildWikiSearchQueries, isLikelyCorporateExtract, and extractInfoboxProducts parse Wikipedia safely", () => {
+  const queries = buildWikiSearchQueries("9697.T", "캡콤", "Capcom Co., Ltd.");
+  assert.ok(queries.ko.includes("캡콤 (기업)"));
+  assert.ok(queries.ko.includes("Capcom"));
+  assert.ok(queries.en.includes("Capcom Co., Ltd."));
 
-  assert.equal(profile.ticker, "AAPL");
-  assert.equal(profile.name, "애플");
-  assert.equal(profile.sector, "IT·테크");
-  assert.equal(profile.headquarters, "미국 Cupertino");
-  assert.equal(profile.ceo, "Tim Cook");
-  assert.equal(profile.employees, 167000);
-  assert.equal(profile.source, "yahoo+rule");
-  assert.ok(profile.oneLiner.includes("애플"));
-  assert.ok(profile.revenueModel.length > 10);
-  assert.ok(profile.flagshipProducts.length > 0);
+  assert.equal(isLikelyCorporateExtract("ko", "주식회사 캡콤은 일본의 비디오 게임 회사이다."), true);
+  assert.equal(isLikelyCorporateExtract("ko", "카카오는 아오오과 식물의 열매이다."), false);
+  assert.equal(isLikelyCorporateExtract("en", "Capcom Co., Ltd. is a Japanese video game company based in Osaka."), true);
+
+  const sampleInfobox = [
+    "| name = Nvidia",
+    "| products = {{ublist | [[GeForce]] | [[CUDA]] | [[Nvidia RTX|RTX]] }}",
+    "| services = {{flatlist | * [[GeForce Now]]\n* DGX Cloud }}",
+    "| revenue = $100B",
+  ].join("\n");
+  const fields = extractInfoboxProducts(sampleInfobox);
+  assert.equal(fields.length, 2);
+  assert.ok(fields[0].includes("GeForce"));
+  assert.ok(fields[0].includes("CUDA"));
+  assert.ok(cleanWikitextBlock("[[Resident Evil]] {{ublist|[[Monster Hunter]]}}").includes("Monster Hunter"));
+});
+
+test("buildRuleBasedCompanyProfile merges Yahoo and Wikipedia product details cleanly", () => {
+  const profile = buildRuleBasedCompanyProfile(
+    "9697.T",
+    "캡콤",
+    {
+      sector: "Communication Services",
+      industry: "Electronic Gaming & Multimedia",
+      longBusinessSummary: "Capcom Co., Ltd. develops and distributes home video game software.",
+      website: "https://www.capcom.co.jp",
+      city: "Osaka",
+      country: "Japan",
+      fullTimeEmployees: 3500,
+    },
+    [
+      {
+        lang: "ko",
+        title: "캡콤",
+        extract: "주식회사 캡콤은 일본의 비디오 게임 회사이다. 상업적으로 가장 성공한 작품으로는 레지던트 이블(바이오하자드), 몬스터 헌터, 스트리트 파이터 등이 있다.",
+        infoboxProducts: ["대표 제품: 바이오하자드, 몬스터 헌터"],
+      },
+    ],
+  );
+
+  assert.equal(profile.ticker, "9697.T");
+  assert.equal(profile.name, "캡콤");
+  assert.equal(profile.headquarters, "일본 Osaka");
+  assert.ok(profile.oneLiner.includes("비디오 게임 회사"));
+  assert.ok(profile.flagshipProducts.includes("바이오하자드"));
+  assert.ok(profile.productDetails.some((p) => p.name === "바이오하자드"));
+  assert.deepEqual(profile.sources, ["Yahoo Finance", "Wikipedia"]);
 });
