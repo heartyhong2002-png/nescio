@@ -50,17 +50,7 @@ export const MorningBriefingCard = memo(function MorningBriefingCard({ tickers }
   const mood = briefing ? MOOD_META[briefing.marketMood] : MOOD_META.mixed;
 
   return (
-    <section
-      className="card"
-      aria-label="밤사이 1분 모닝 브리핑"
-      style={{
-        marginBottom: 20,
-        padding: "16px 18px",
-        borderRadius: 16,
-        border: "1px solid rgba(167, 139, 250, 0.25)",
-        background: "linear-gradient(135deg, rgba(38, 25, 56, 0.9), rgba(24, 17, 34, 0.92))",
-      }}
-    >
+    <section className="card intel-card intel-card--briefing" aria-label="밤사이 1분 모닝 브리핑">
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 10, flexWrap: "wrap" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <span style={{ fontSize: 10, fontWeight: 800, letterSpacing: "0.06em", color: "#d6b7f7" }}>
@@ -163,7 +153,7 @@ export const UpcomingCalendarCard = memo(function UpcomingCalendarCard({ tickers
           <div className="dashboard-kicker">CALENDAR</div>
           <h3 style={{ margin: "4px 0 0", fontSize: 15, fontWeight: 700 }}>다가오는 주요 일정</h3>
         </div>
-        <Link href="/alerts" style={{ fontSize: 11.5, color: "#fd83bf", fontWeight: 700 }}>
+        <Link href="/alerts" className="intel-card-link">
           전체 →
         </Link>
       </div>

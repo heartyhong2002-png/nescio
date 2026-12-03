@@ -344,17 +344,7 @@ function ComparePageContent() {
         {compareError && <div className="error-box" style={{ marginBottom: 16 }}>{compareError}</div>}
 
         {/* 종목 비교 테이블 */}
-        <section
-          className="card"
-          style={{
-            padding: "16px 18px",
-            borderRadius: 16,
-            border: "1px solid var(--line)",
-            background: "var(--surface)",
-            marginBottom: 18,
-            overflowX: "auto",
-          }}
-        >
+        <section className="card intel-card intel-card--compact" style={{ marginTop: 0 }}>
           <div className="eyebrow" style={{ marginBottom: 10 }}>SIDE-BY-SIDE COMPARISON</div>
           {compareLoading ? (
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -364,7 +354,8 @@ function ComparePageContent() {
           ) : items.length === 0 ? (
             <div className="muted" style={{ fontSize: 13 }}>위에서 비교할 종목을 2~3개 선택해 주세요.</div>
           ) : (
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, minWidth: 520 }}>
+            <div className="compare-table-wrap">
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, minWidth: 520 }}>
               <thead>
                 <tr style={{ borderBottom: "1px solid var(--line)" }}>
                   <th style={{ textAlign: "left", padding: "10px 8px", color: "var(--muted)", fontWeight: 600 }}>지표</th>
@@ -451,6 +442,7 @@ function ComparePageContent() {
                 ))}
               </tbody>
             </table>
+            </div>
           )}
         </section>
 

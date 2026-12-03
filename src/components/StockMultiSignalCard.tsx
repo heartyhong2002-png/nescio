@@ -72,27 +72,10 @@ export const StockMultiSignalCard = memo(function StockMultiSignalCard({ ticker 
 
   return (
     <section
-      className="card"
-      style={{
-        marginTop: 18,
-        marginBottom: 18,
-        padding: "18px 20px",
-        borderRadius: 16,
-        border: "1px solid var(--line)",
-        background: "var(--surface)",
-      }}
+      className="card intel-card"
       aria-label="6대 다차원 종목 분석 시그널"
     >
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "flex-start",
-          gap: 12,
-          flexWrap: "wrap",
-          marginBottom: 14,
-        }}
-      >
+      <div className="intel-card-head" style={{ marginBottom: 14 }}>
         <div>
           <div className="eyebrow" style={{ marginBottom: 4 }}>
             MULTI-SIGNAL INTELLIGENCE

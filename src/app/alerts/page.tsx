@@ -32,6 +32,8 @@ function categoryMeta(category: CalendarEventItem["category"]): { label: string;
 export default function AlertsPage() {
   const { watchlist, loading: watchlistLoading } = useWatchlist();
   const [items, setItems] = useState<SummaryItem[] | null>(null);
+  const [summaryError, setSummaryError] = useState(false);
+  const [retryTick, setRetryTick] = useState(0);
   const [calendarState, setCalendarState] = useState<{
     key: string;
     events: CalendarEventItem[];
@@ -63,16 +65,23 @@ export default function AlertsPage() {
       body: JSON.stringify({ stocks: watchlist }),
     })
       .then(async (res) => {
+        if (!res.ok) throw new Error("알림 조회 실패");
         const data = await res.json();
-        if (!cancelled) setItems(res.ok ? data.items : []);
+        if (!cancelled) {
+          setItems(Array.isArray(data.items) ? data.items : []);
+          setSummaryError(false);
+        }
       })
       .catch(() => {
-        if (!cancelled) setItems([]);
+        if (!cancelled) {
+          setItems([]);
+          setSummaryError(true);
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, [watchlist, watchlistLoading]);
+  }, [watchlist, watchlistLoading, retryTick]);
 
   useEffect(() => {
     if (watchlistLoading) return;
@@ -122,7 +131,7 @@ export default function AlertsPage() {
             <div className="eyebrow">ALERTS & CALENDAR</div>
             <div className="page-title">알림 · 경제 일정</div>
           </div>
-          <Link href="/compare" className="muted" style={{ fontSize: 12.5 }}>
+          <Link href="/compare" className="intel-card-link">
             ⚖️ 종목 비교 →
           </Link>
         </div>
@@ -135,9 +144,36 @@ export default function AlertsPage() {
 
           {loading && <div className="muted" style={{ fontSize: 13 }}>불러오는 중…</div>}
 
-          {!loading && withNews.length === 0 && (
+          {!loading && summaryError && (
+            <div className="briefing-error-state" style={{ marginBottom: 0 }}>
+              <div>
+                <strong>뉴스 알림을 불러오지 못했어요.</strong>
+                <p>잠시 후 다시 시도해 주세요.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSummaryError(false);
+                  setRetryTick((n) => n + 1);
+                }}
+              >
+                다시 시도
+              </button>
+            </div>
+          )}
+
+          {!loading && !summaryError && watchlist.length === 0 && (
+            <div className="placeholder-box" style={{ padding: 24, fontSize: 13.5, display: "flex", flexDirection: "column", gap: 12, alignItems: "flex-start" }}>
+              <span>관심종목을 추가하면 오늘의 뉴스 알림과 실적·배당 일정을 모아볼 수 있어요.</span>
+              <Link href="/watchlist/add" className="intel-card-link">
+                + 관심종목 추가하러 가기 →
+              </Link>
+            </div>
+          )}
+
+          {!loading && !summaryError && watchlist.length > 0 && withNews.length === 0 && (
             <div className="placeholder-box" style={{ padding: 24, fontSize: 13.5 }}>
-              아직 새 뉴스 알림이 없어요.
+              오늘 등록된 새 뉴스 알림이 없어요.
             </div>
           )}
 

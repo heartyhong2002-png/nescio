@@ -17,7 +17,7 @@ const INTELLIGENCE_ITEMS = [
   { href: "/", label: "브리핑", icon: "grid" },
   { href: "/stock", label: "종목", icon: "chart" },
   { href: "/compare", label: "비교", icon: "compare" },
-  { href: "/watchlist/add", label: "관심", icon: "star" },
+  { href: "/ipo", label: "공모주", icon: "calendar" },
   { href: "/exchange-rates", label: "글로벌", icon: "globe" },
   { href: "/my", label: "마이", icon: "user" },
 ] as const;

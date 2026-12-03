@@ -38,18 +38,7 @@ export function GlossaryText({ text, className }: GlossaryTextProps) {
                 setActiveEntry(seg.entry ?? null);
               }}
               aria-label={`${seg.entry.term} 용어 설명 보기`}
-              style={{
-                display: "inline",
-                padding: 0,
-                margin: 0,
-                border: 0,
-                borderBottom: "1px dotted #a78bfa",
-                background: "transparent",
-                color: "inherit",
-                font: "inherit",
-                cursor: "pointer",
-                textUnderlineOffset: "3px",
-              }}
+              className="glossary-trigger"
             >
               {seg.text}
             </button>
@@ -65,28 +54,15 @@ export function GlossaryText({ text, className }: GlossaryTextProps) {
           aria-modal="true"
           aria-label={`${activeEntry.term} 용어 사전`}
           onClick={() => setActiveEntry(null)}
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 1200,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: 16,
-            background: "rgba(13, 10, 15, 0.72)",
-          }}
+          className="glossary-backdrop"
         >
           <div
             onClick={(event) => event.stopPropagation()}
+            className="glossary-dialog"
             style={{
-              width: "100%",
-              maxWidth: 400,
-              padding: "18px 20px",
-              borderRadius: 14,
               border: "1px solid #392b3e",
               background: "#1a141d",
               color: "#f7eef5",
-              boxShadow: "0 16px 40px rgba(0, 0, 0, 0.45)",
             }}
           >
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
@@ -109,15 +85,7 @@ export function GlossaryText({ text, className }: GlossaryTextProps) {
                 type="button"
                 onClick={() => setActiveEntry(null)}
                 aria-label="용어 설명 닫기"
-                style={{
-                  border: "1px solid #392b3e",
-                  borderRadius: 8,
-                  background: "#211924",
-                  color: "#a898a7",
-                  fontSize: 12,
-                  padding: "4px 9px",
-                  cursor: "pointer",
-                }}
+                className="glossary-close-btn"
               >
                 닫기
               </button>

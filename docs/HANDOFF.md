@@ -1,3 +1,24 @@
+# Handoff notes (2026-12-03) — 프론트엔드 UI/UX 전반 개선 및 디자인 시스템 통일
+
+## 최신 인계 — 화면 완성도·탐색성·반응형 UX 개선 (2026-12-03)
+
+- **종목 상세 탐색성 개선 (`src/app/stock/[ticker]/page.tsx`, `src/app/globals.css`)**:
+  - `.stock-section-nav` Sticky 섹션 빠른 이동 탭(`오늘 브리핑` · `기업·밸류체인` · `6대 시그널` · `컨센서스·공시`) 및 `scroll-margin-top` 앵커(`.stock-section-anchor`) 추가.
+  - `.stock-intelligence` `overflow-x: clip` 및 모바일(`max-width: 599px`) `.stock-price-hero` 세로 정렬 보완으로 360px~390px 가로 넘침 방지.
+- **다크 테마 카드 토큰 통일 & CLS 완화 (`src/app/globals.css`, `src/components/CompanyProfileCard.tsx`, `src/components/ValueChainCard.tsx`, `src/components/StockMultiSignalCard.tsx`, `src/components/HomeContentWidgets.tsx`)**:
+  - `.intel-card`, `.intel-card--compact`, `.intel-card--briefing`, `.intel-card-head`, `.intel-card-title`, `.intel-card-link`, `.intel-badge` 공통 클래스 도입 및 인라인 카드 스타일·하드코딩 링크 색상(`#fd83bf`) 정리.
+  - `ValueChainCard` 로딩 중 스켈레톤 상태 추가로 비동기 마운트 시 레이아웃 흔들림(CLS) 완화.
+- **글로벌 빠른 종목 검색 & PC·모바일 내비게이션 정렬 (`src/components/AppShell.tsx`, `src/components/BottomNav.tsx`)**:
+  - `IntelligenceTopbar`를 정적 링크에서 `/api/stocks?q=...` 기반 실시간 종목 검색 드롭다운(`role="combobox"`, `Escape`/바깥 클릭 닫기, `/stock/[ticker]` 바로 이동)으로 업그레이드하고, 상태 배지를 `한국 · 미국 · 아시아 시장`으로 개선.
+  - 모바일 `BottomNav`(`intelligence` 변형)에 `공모주(/ipo)`를 포함해 PC/모바일 주요 메뉴 동선 정렬(알림 `/alerts`는 상단 벨 아이콘, 검색·추가는 상단 검색바 및 홈 `+ 종목 추가`로 연결).
+- **용어 툴팁·보조 페이지·접근성 다듬기 (`src/components/GlossaryText.tsx`, `src/app/alerts/page.tsx`, `src/app/compare/page.tsx`)**:
+  - `GlossaryText` 모달에 `max-height: calc(100dvh - 32px)`, `overflow-y: auto`, `40px` 터치 타겟 닫기 버튼(`.glossary-close-btn`), `:focus-visible` 스타일 적용.
+  - `/alerts`에서 네트워크 오류(재시도 버튼 포함)와 빈 관심종목 상태(`/watchlist/add` CTA)를 분리해 안내 개선.
+  - `/compare` 비교 테이블을 `.compare-table-wrap`(`overflow-x: auto`)으로 감싸 모바일 표 넘침 정리.
+- **검증**: `npx tsc --noEmit`, `npm run lint`, `npm test`(82/82 통과), `npm run build` 전부 통과.
+
+---
+
 # Handoff notes (2026-12-03) — 기업 개요 · 수익 모델 · 주력 제품 카드 추가
 
 ## 최신 인계 — 종목 상세 기업 개요(`/api/stock/[ticker]/profile`) 추가 (2026-12-03)

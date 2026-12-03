@@ -45,18 +45,7 @@ export const CompanyProfileCard = memo(function CompanyProfileCard({
   const isCurrent = state.ticker === ticker;
   if (!isCurrent || state.loading) {
     return (
-      <section
-        className="card"
-        aria-label="기업 개요 불러오는 중"
-        style={{
-          marginTop: 18,
-          marginBottom: 18,
-          padding: "16px 18px",
-          borderRadius: 16,
-          border: "1px solid var(--line)",
-          background: "var(--surface)",
-        }}
-      >
+      <section className="card intel-card intel-card--compact" aria-label="기업 개요 불러오는 중">
         <div className="eyebrow" style={{ marginBottom: 6 }}>
           COMPANY OVERVIEW
         </div>
@@ -79,33 +68,13 @@ export const CompanyProfileCard = memo(function CompanyProfileCard({
   ].filter((item): item is { label: string; value: string } => item !== null);
 
   return (
-    <section
-      className="card"
-      aria-labelledby="company-profile-title"
-      style={{
-        marginTop: 18,
-        marginBottom: 18,
-        padding: "18px 20px",
-        borderRadius: 16,
-        border: "1px solid var(--line)",
-        background: "var(--surface)",
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          alignItems: "flex-start",
-          justifyContent: "space-between",
-          gap: 10,
-          marginBottom: 12,
-          flexWrap: "wrap",
-        }}
-      >
+    <section className="card intel-card" aria-labelledby="company-profile-title">
+      <div className="intel-card-head">
         <div>
           <div className="eyebrow" style={{ marginBottom: 4 }}>
             COMPANY OVERVIEW
           </div>
-          <h2 id="company-profile-title" style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>
+          <h2 id="company-profile-title" className="intel-card-title">
             이 회사는 뭐 하는 곳인가요?
           </h2>
         </div>
@@ -114,7 +83,7 @@ export const CompanyProfileCard = memo(function CompanyProfileCard({
             href={websiteUrl}
             target="_blank"
             rel="noopener noreferrer"
-            style={{ fontSize: 12, color: "#fd83bf", fontWeight: 600, textDecoration: "none" }}
+            className="intel-card-link"
           >
             공식 홈페이지 ↗
           </a>

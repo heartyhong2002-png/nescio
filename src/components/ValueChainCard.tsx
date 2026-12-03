@@ -27,34 +27,36 @@ export const ValueChainCard = memo(function ValueChainCard({ ticker }: { ticker:
     };
   }, [ticker]);
 
-  const data = state.ticker === ticker ? state.data : null;
+  const loading = state.ticker !== ticker;
+  const data = loading ? null : state.data;
+
+  if (loading) {
+    return (
+      <section className="card intel-card intel-card--compact" aria-label="글로벌 밸류체인 불러오는 중">
+        <div className="eyebrow" style={{ marginBottom: 8 }}>
+          GLOBAL VALUE CHAIN
+        </div>
+        <div className="skeleton" style={{ height: 96, borderRadius: 10 }} />
+      </section>
+    );
+  }
+
   if (!data || data.related.length === 0) return null;
 
   return (
-    <section
-      className="card"
-      aria-label="글로벌 밸류체인 연관 종목"
-      style={{
-        marginTop: 18,
-        marginBottom: 18,
-        padding: "16px 18px",
-        borderRadius: 16,
-        border: "1px solid var(--line)",
-        background: "var(--surface)",
-      }}
-    >
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
+    <section className="card intel-card intel-card--compact" aria-label="글로벌 밸류체인 연관 종목">
+      <div className="intel-card-head">
         <div>
           <div className="eyebrow" style={{ marginBottom: 3 }}>
             GLOBAL VALUE CHAIN
           </div>
-          <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>
+          <h3 className="intel-card-title" style={{ fontSize: 15 }}>
             {data.themeLabel ?? "글로벌 밸류체인 연관 종목"}
           </h3>
         </div>
         <Link
           href={`/compare?tickers=${encodeURIComponent([ticker, ...data.related.slice(0, 2).map((r) => r.ticker)].join(","))}`}
-          style={{ fontSize: 11.5, color: "#fd83bf", fontWeight: 700 }}
+          className="intel-card-link"
         >
           핵심 파트너와 비교 →
         </Link>

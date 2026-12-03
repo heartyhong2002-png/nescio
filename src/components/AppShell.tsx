@@ -1,10 +1,12 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { getMarketBadgeLabel } from "@/lib/format";
 import { useLastViewedStock } from "@/lib/last-stock";
 import { useAuth, useWatchlist } from "@/lib/storage";
+import type { Stock } from "@/lib/types";
 import SiteHeader from "./SiteHeader";
 import BottomNav from "./BottomNav";
 
@@ -84,15 +86,141 @@ function IntelligenceSidebar() {
 }
 
 function IntelligenceTopbar() {
+  const router = useRouter();
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
+  const [searchState, setSearchState] = useState<{ query: string; items: Stock[] }>({
+    query: "",
+    items: [],
+  });
+
+  const trimmedQuery = query.trim();
+  const loading = trimmedQuery.length > 0 && searchState.query !== trimmedQuery;
+  const results = trimmedQuery.length > 0 && searchState.query === trimmedQuery ? searchState.items : [];
+
+  useEffect(() => {
+    if (!trimmedQuery) return;
+
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      fetch(`/api/stocks?q=${encodeURIComponent(trimmedQuery)}`)
+        .then(async (res) => {
+          if (!res.ok) return [];
+          const data = (await res.json()) as { items?: Stock[] };
+          return Array.isArray(data.items) ? data.items.slice(0, 8) : [];
+        })
+        .then((items) => {
+          if (!cancelled) setSearchState({ query: trimmedQuery, items });
+        })
+        .catch(() => {
+          if (!cancelled) setSearchState({ query: trimmedQuery, items: [] });
+        });
+    }, 200);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [trimmedQuery]);
+
+  useEffect(() => {
+    if (!open) return;
+    function onPointerDown(e: MouseEvent) {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    }
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  function handleSelect(stock: Stock) {
+    setOpen(false);
+    setQuery("");
+    router.push(`/stock/${encodeURIComponent(stock.ticker)}?name=${encodeURIComponent(stock.name)}`);
+  }
+
   return (
     <header className="workspace-topbar">
-      <Link href="/watchlist/add" className="workspace-search" aria-label="종목을 검색해 관심종목에 추가">
-        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></svg>
-        <span>종목을 검색해 관심종목에 추가</span>
-      </Link>
+      <div className="workspace-search-wrap" ref={wrapRef}>
+        <div className="workspace-search">
+          <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></svg>
+          <input
+            type="search"
+            role="combobox"
+            value={query}
+            onFocus={() => setOpen(true)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setOpen(true);
+            }}
+            placeholder="국내·해외 종목 검색 (삼성전자, 엔비디아, 7203.T...)"
+            aria-label="국내 및 해외 종목 빠른 검색"
+            aria-expanded={open && trimmedQuery.length > 0}
+            aria-controls="workspace-search-listbox"
+            aria-autocomplete="list"
+          />
+          {query && (
+            <button
+              type="button"
+              className="workspace-search-clear"
+              onClick={() => {
+                setQuery("");
+                setSearchState({ query: "", items: [] });
+              }}
+              aria-label="검색어 지우기"
+            >
+              ×
+            </button>
+          )}
+        </div>
+
+        {open && trimmedQuery.length > 0 && (
+          <div id="workspace-search-listbox" className="workspace-search-dropdown" role="listbox" aria-label="종목 검색 결과">
+            {loading ? (
+              <div className="workspace-search-status">종목 검색 중…</div>
+            ) : results.length === 0 ? (
+              <div className="workspace-search-status">
+                일치하는 종목이 없어요.{" "}
+                <Link href="/watchlist/add" onClick={() => setOpen(false)} className="intel-card-link">
+                  전체 목록에서 찾기 →
+                </Link>
+              </div>
+            ) : (
+              results.map((stock) => (
+                <button
+                  key={stock.ticker}
+                  type="button"
+                  role="option"
+                  aria-selected={false}
+                  className="workspace-search-item"
+                  onClick={() => handleSelect(stock)}
+                >
+                  <span className="workspace-search-item-main">
+                    <span className="workspace-search-item-name">{stock.name}</span>
+                    <span className="workspace-search-item-meta">{stock.ticker}</span>
+                  </span>
+                  <span className="workspace-search-item-meta">
+                    {getMarketBadgeLabel(stock.market, stock.ticker)}
+                  </span>
+                </button>
+              ))
+            )}
+          </div>
+        )}
+      </div>
+
       <div className="workspace-topbar-actions">
-        <span className="workspace-market-status"><i /> 국내 시장 데이터</span>
-        <Link href="/alerts" className="workspace-icon-link" aria-label="알림">
+        <span className="workspace-market-status"><i /> 한국 · 미국 · 아시아 시장</span>
+        <Link href="/alerts" className="workspace-icon-link" aria-label="알림 및 일정">
           <WorkspaceIcon name="bell" />
           <i aria-hidden="true" />
         </Link>

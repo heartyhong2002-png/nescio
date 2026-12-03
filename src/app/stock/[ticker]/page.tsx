@@ -177,7 +177,22 @@ function StockBriefingContent() {
               onRangeChange={handleRangeChange}
             />
 
-            <div className="stock-section-heading">
+            <nav className="stock-section-nav" aria-label="종목 상세 섹션 바로가기">
+              <a href="#sec-briefing" className="stock-section-nav-item">
+                오늘 브리핑
+              </a>
+              <a href="#sec-profile" className="stock-section-nav-item">
+                기업·밸류체인
+              </a>
+              <a href="#sec-signals" className="stock-section-nav-item">
+                6대 시그널
+              </a>
+              <a href="#sec-consensus" className="stock-section-nav-item">
+                컨센서스·공시
+              </a>
+            </nav>
+
+            <div id="sec-briefing" className="stock-section-heading stock-section-anchor">
               <span>오늘의 변동 요인</span>
               <small>
                 {overseas
@@ -279,16 +294,22 @@ function StockBriefingContent() {
             )}
 
             {/* 기업 개요 · 수익 모델 · 주력 제품 */}
-            <CompanyProfileCard ticker={ticker} name={displayName} />
+            <div id="sec-profile" className="stock-section-anchor">
+              <CompanyProfileCard ticker={ticker} name={displayName} />
 
-            {/* 글로벌 밸류체인 · 관련 종목 */}
-            <ValueChainCard ticker={ticker} />
+              {/* 글로벌 밸류체인 · 관련 종목 */}
+              <ValueChainCard ticker={ticker} />
+            </div>
 
             {/* 6대 다차원 종목 분석 시그널 (국내: 수급·공시·컨센서스 / 해외: 글로벌 기관수급·공시·피어·리스크) */}
-            <StockMultiSignalCard ticker={ticker} />
+            <div id="sec-signals" className="stock-section-anchor">
+              <StockMultiSignalCard ticker={ticker} />
+            </div>
 
             {/* 전문가 / 월가 IB 컨센서스 (비동기 로딩) */}
-            <StockConsensusCard ticker={ticker} />
+            <div id="sec-consensus" className="stock-section-anchor">
+              <StockConsensusCard ticker={ticker} />
+            </div>
           </div>
 
           <aside className="stock-aside">
