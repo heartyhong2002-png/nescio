@@ -2,7 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import type { User } from "@supabase/supabase-js";
 
-export type SessionResult = { response: NextResponse; user: User | null };
+export type SessionResult = { response: NextResponse; user: User | null; mfaRequired: boolean };
 
 /**
  * src/proxy.ts에서 매 요청마다 호출 — Supabase 세션 쿠키를 갱신(refresh)하고,
@@ -24,7 +24,7 @@ export async function updateSession(request: NextRequest): Promise<SessionResult
   // 나머지 페이지는 정상 동작).
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-  if (!url || !key) return { response: supabaseResponse, user: null };
+  if (!url || !key) return { response: supabaseResponse, user: null, mfaRequired: false };
 
   const supabase = createServerClient(url, key, {
     cookies: {
@@ -41,6 +41,11 @@ export async function updateSession(request: NextRequest): Promise<SessionResult
 
   // 세션 갱신 + 검증된 사용자 정보를 proxy.ts에 돌려준다.
   const { data: { user } } = await supabase.auth.getUser();
+  let mfaRequired = false;
+  if (user) {
+    const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    mfaRequired = Boolean(aalData && aalData.nextLevel === "aal2" && aalData.currentLevel !== "aal2");
+  }
 
-  return { response: supabaseResponse, user: user ?? null };
+  return { response: supabaseResponse, user: user ?? null, mfaRequired };
 }

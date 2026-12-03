@@ -49,7 +49,7 @@ export default function VerifyMfaPage() {
       if (newAttempts >= 3) {
         await supabase.auth.signOut();
         setError("인증에 3회 실패했어요. 다시 로그인해 주세요.");
-        setTimeout(() => router.push("/onboarding/login"), 2000);
+        setTimeout(() => router.push("/onboarding/login"), 1800);
         return;
       }
       setError(`코드가 올바르지 않아요. (${3 - newAttempts}회 남음)`);
@@ -58,8 +58,21 @@ export default function VerifyMfaPage() {
       return;
     }
 
-    // AAL2 verified - go to home
-    router.push("/");
+    // AAL2 verified — 온보딩 완료 여부에 따라 홈 또는 온보딩으로 이동
+    const { data: userData } = await supabase.auth.getUser();
+    const userId = userData.user?.id;
+    if (!userId) {
+      router.push("/");
+      return;
+    }
+    const { data: profile } = await supabase.from("profiles").select("onboarded").eq("id", userId).single();
+    router.push(profile?.onboarded ? "/" : "/onboarding/persona");
+  }
+
+  async function switchAccount() {
+    setSubmitting(true);
+    await supabase.auth.signOut();
+    router.push("/onboarding/login");
   }
 
   return (
@@ -68,27 +81,41 @@ export default function VerifyMfaPage() {
         <div className="title-lg" style={{ margin: "16px 0 8px", alignSelf: "flex-start" }}>
           2단계 인증
         </div>
-        <p className="muted" style={{ fontSize: 14, marginBottom: 28, alignSelf: "flex-start" }}>
-          인증 앱에 표시된 6자리 코드를 입력해 주세요.
+        <p className="muted" style={{ fontSize: 14, marginBottom: 28, alignSelf: "flex-start", lineHeight: 1.55 }}>
+          계정에 등록된 인증 앱(Google Authenticator 등)의 6자리 코드를 입력해 주세요.
         </p>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 12, width: "100%", marginBottom: 20 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 12, width: "100%", marginBottom: 16 }}>
           <input
             className="field"
             type="text"
             inputMode="numeric"
+            autoComplete="one-time-code"
             maxLength={6}
-            placeholder="6자리 코드"
+            placeholder="6자리 숫자 코드"
             value={code}
-            onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+            onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+            style={{ letterSpacing: "0.35em", textAlign: "center", fontSize: 18, fontWeight: 700 }}
             autoFocus
-            onKeyDown={(e) => { if (e.key === "Enter") verify(); }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") void verify();
+            }}
           />
           {error && <div className="error-box">{error}</div>}
-          <button className="btn btn-primary btn-block" onClick={verify} disabled={submitting}>
-            {submitting ? "확인 중..." : "확인"}
+          <button className="btn btn-primary btn-block" onClick={() => void verify()} disabled={submitting || code.length !== 6}>
+            {submitting ? "확인 중..." : "인증하고 계속하기"}
           </button>
         </div>
+
+        <button
+          type="button"
+          className="muted"
+          disabled={submitting}
+          onClick={() => void switchAccount()}
+          style={{ fontSize: 12.5, textDecoration: "underline", marginTop: 4 }}
+        >
+          다른 계정으로 로그인
+        </button>
       </div>
     </main>
   );

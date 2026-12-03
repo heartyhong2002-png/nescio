@@ -11,6 +11,8 @@ import { updateSession } from "@/lib/supabase/middleware";
 
 // 로그인해야만 볼 수 있는 페이지 경로. 비로그인이면 /onboarding/login으로 리다이렉트.
 const PROTECTED_PAGES = ["/my", "/watchlist", "/alerts"];
+const MFA_PAGE = "/onboarding/verify-mfa";
+const MFA_ALLOWED_PAGES = [MFA_PAGE, "/onboarding/update-password"];
 
 // 이미 로그인된 사용자가 방문하면 홈(/)으로 보내는 "게스트 전용" 페이지.
 // 재설정 메일 링크 타고 온 update-password는 세션이 자동 생성되므로 예외.
@@ -22,6 +24,10 @@ function isProtected(pathname: string) {
 
 function isGuestOnly(pathname: string) {
   return GUEST_ONLY_PAGES.some((prefix) => pathname === prefix || pathname.startsWith(prefix + "/"));
+}
+
+function isMfaAllowed(pathname: string) {
+  return MFA_ALLOWED_PAGES.some((prefix) => pathname === prefix || pathname.startsWith(prefix + "/"));
 }
 
 /**
@@ -41,18 +47,30 @@ function copySessionHeaders(from: NextResponse, to: NextResponse): NextResponse 
 }
 
 export default async function proxy(request: NextRequest) {
-  const { response, user } = await updateSession(request);
+  const { response, user, mfaRequired } = await updateSession(request);
   const { pathname } = request.nextUrl;
 
-  // 보호 경로: 비로그인이면 로그인 페이지로
-  if (!user && isProtected(pathname)) {
+  // API 라우트는 각 라우트 핸들러의 requireAuth()가 401/403 JSON을 반환하도록 통과시킨다.
+  if (pathname.startsWith("/api/")) {
+    return response;
+  }
+
+  // 비로그인 상태에서 보호 경로 또는 2FA 검증 페이지 접근 시 로그인으로
+  if (!user && (isProtected(pathname) || pathname === MFA_PAGE)) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/onboarding/login";
     return copySessionHeaders(response, NextResponse.redirect(loginUrl));
   }
 
-  // 게스트 전용 경로: 이미 로그인됐으면 홈으로
-  if (user && isGuestOnly(pathname)) {
+  // 2FA(TOTP)가 등록된 계정의 aal1 미완료 세션은 검증 페이지로 강제 이동
+  if (user && mfaRequired && !isMfaAllowed(pathname)) {
+    const mfaUrl = request.nextUrl.clone();
+    mfaUrl.pathname = MFA_PAGE;
+    return copySessionHeaders(response, NextResponse.redirect(mfaUrl));
+  }
+
+  // 이미 aal2 완료(또는 2FA 미설정) 사용자는 verify-mfa/게스트 전용 페이지에서 홈으로
+  if (user && !mfaRequired && (isGuestOnly(pathname) || pathname === MFA_PAGE)) {
     const homeUrl = request.nextUrl.clone();
     homeUrl.pathname = "/";
     return copySessionHeaders(response, NextResponse.redirect(homeUrl));

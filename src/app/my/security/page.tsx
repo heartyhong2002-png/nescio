@@ -176,12 +176,22 @@ export default function SecurityPage() {
           // --- 2FA 활성 상태 ---
           <div>
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
-              <span style={{ fontSize: 13, padding: "3px 10px", borderRadius: 6, background: "#e8f5e9", color: "#2e7d32", fontWeight: 600 }}>
-                ✅ 활성화됨
+              <span
+                style={{
+                  fontSize: 12.5,
+                  padding: "4px 10px",
+                  borderRadius: 999,
+                  background: "rgba(16, 185, 129, 0.14)",
+                  border: "1px solid rgba(16, 185, 129, 0.35)",
+                  color: "#6ee7b7",
+                  fontWeight: 700,
+                }}
+              >
+                ✓ 2단계 인증 활성화됨
               </span>
             </div>
-            <p className="muted" style={{ fontSize: 13, marginBottom: 14 }}>
-              인증 앱으로 로그인할 때마다 6자리 코드를 입력합니다.
+            <p className="muted" style={{ fontSize: 13, marginBottom: 14, lineHeight: 1.55 }}>
+              로그인 시 인증 앱의 6자리 코드를 추가로 확인합니다.
             </p>
 
             {unenrolling ? (
@@ -191,10 +201,14 @@ export default function SecurityPage() {
                   className="field"
                   type="text"
                   inputMode="numeric"
+                  autoComplete="one-time-code"
                   maxLength={6}
                   placeholder="6자리 코드"
                   value={unenrollCode}
                   onChange={(e) => setUnenrollCode(e.target.value.replace(/\D/g, ""))}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") void confirmUnenroll();
+                  }}
                   autoFocus
                   style={{ marginBottom: 8 }}
                 />
@@ -242,10 +256,14 @@ export default function SecurityPage() {
               className="field"
               type="text"
               inputMode="numeric"
+              autoComplete="one-time-code"
               maxLength={6}
               placeholder="6자리 코드"
               value={code}
               onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void verifyEnroll();
+              }}
               style={{ marginBottom: 8 }}
             />
             {error && <div className="error-box" style={{ marginBottom: 8 }}>{error}</div>}
@@ -261,8 +279,9 @@ export default function SecurityPage() {
         ) : (
           // --- 2FA 비활성 상태 ---
           <div>
-            <p className="muted" style={{ fontSize: 13, marginBottom: 14 }}>
-              인증 앱(Google Authenticator, Authy 등)을 사용해서 계정을 더 안전하게 보호하세요.
+            <p className="muted" style={{ fontSize: 13, marginBottom: 14, lineHeight: 1.55 }}>
+              비밀번호 로그인과 함께 추가 보안이 필요할 때 인증 앱(Google Authenticator, Authy 등) 2단계 인증을 켤 수 있어요.
+              (이메일 6자리 코드로만 로그인하는 경우에도 켜면 추가 확인을 거칩니다.)
             </p>
             {error && <div className="error-box" style={{ marginBottom: 8 }}>{error}</div>}
             <button className="btn btn-primary" onClick={startEnroll}>
