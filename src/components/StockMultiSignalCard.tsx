@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { memo, useEffect, useState } from "react";
 import { formatPriceWithUnit } from "@/lib/format";
+import { safeExternalUrl } from "@/lib/security";
 import type { StockMultiSignals } from "@/lib/stock-signals";
 
 type SignalState = {
@@ -631,7 +632,7 @@ export const StockMultiSignalCard = memo(function StockMultiSignalCard({ ticker 
                   {s.disclosures.items.map((item) => (
                     <a
                       key={`${item.id}-${item.date}`}
-                      href={item.url}
+                      href={safeExternalUrl(item.url)}
                       target="_blank"
                       rel="noopener noreferrer"
                       style={{

@@ -9,6 +9,8 @@ import {
   isOverseasTicker,
   normalizeOverseasTicker,
 } from "@/lib/overseas-stocks";
+import { clientIp, rateLimit } from "@/lib/rate-limit";
+import { isValidTicker, maskApiError } from "@/lib/security";
 
 export const maxDuration = 30;
 export const dynamic = "force-dynamic";
@@ -16,10 +18,18 @@ export const dynamic = "force-dynamic";
 // 종목 상세 페이지의 헤더/차트/재무지표를 AI 브리핑(느린 2단계 LLM 파이프라인)보다
 // 먼저 그릴 수 있도록, 시세만 빠르게 돌려주는 전용 엔드포인트.
 export async function GET(request: Request) {
+  const { ok, retryAfterMs } = rateLimit(`price-summary:${clientIp(request)}`, 60, 60_000);
+  if (!ok) {
+    return NextResponse.json(
+      { error: "요청이 너무 잦아요. 잠시 후 다시 시도해 주세요." },
+      { status: 429, headers: { "Retry-After": String(Math.ceil(retryAfterMs / 1000)) } },
+    );
+  }
+
   const { searchParams } = new URL(request.url);
-  const ticker = searchParams.get("ticker") ?? "";
-  const name = searchParams.get("name") ?? "";
-  if (!ticker) return NextResponse.json({ error: "종목 코드가 필요합니다." }, { status: 400 });
+  const ticker = (searchParams.get("ticker") ?? "").trim();
+  const name = (searchParams.get("name") ?? "").trim().slice(0, 100);
+  if (!isValidTicker(ticker)) return NextResponse.json({ error: "올바르지 않은 종목 코드예요." }, { status: 400 });
 
   if (isOverseasTicker(ticker)) {
     try {
@@ -28,7 +38,7 @@ export async function GET(request: Request) {
       const resolvedName = name || findFeaturedOverseasStock(normalizedTicker)?.name || normalizedTicker;
       return NextResponse.json({ stock: { name: resolvedName, ticker: normalizedTicker }, price });
     } catch (error) {
-      const message = error instanceof Error ? error.message : "해외 시세 정보를 불러오지 못했습니다.";
+      const message = maskApiError(error, "해외 시세 정보를 불러오지 못했습니다.", "api/price-summary:overseas");
       return NextResponse.json({ error: message }, { status: 502 });
     }
   }
@@ -94,7 +104,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ stock: { name, ticker }, price });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "가격 정보를 불러오지 못했습니다.";
+    const message = maskApiError(error, "가격 정보를 불러오지 못했습니다.", "api/price-summary:kr");
     return NextResponse.json({ error: message }, { status: 502 });
   }
 }

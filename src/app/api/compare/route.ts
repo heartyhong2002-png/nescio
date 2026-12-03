@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { fetchCompareStocks } from "@/lib/compare-data";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
+import { parseTickerList } from "@/lib/security";
 
 export const maxDuration = 30;
 export const dynamic = "force-dynamic";
@@ -18,11 +19,7 @@ export async function GET(request: Request) {
 
     const { searchParams } = new URL(request.url);
     const rawTickers = searchParams.get("tickers") ?? "";
-    const tickers = rawTickers
-      .split(",")
-      .map((s) => s.trim())
-      .filter((s) => s.length > 0 && s.length <= 20)
-      .slice(0, 3);
+    const tickers = parseTickerList(rawTickers, 3);
 
     if (tickers.length === 0) {
       return NextResponse.json({ error: "비교할 종목 코드를 최소 1개 이상 입력해 주세요." }, { status: 400 });

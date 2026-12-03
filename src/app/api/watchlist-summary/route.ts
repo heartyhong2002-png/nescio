@@ -10,6 +10,7 @@ import {
   normalizeOverseasTicker,
 } from "@/lib/overseas-stocks";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
+import { isValidTicker, maskApiError } from "@/lib/security";
 import { Price, Stock } from "@/lib/types";
 
 const NAVER_URL = "https://openapi.naver.com/v1/search/news.json";
@@ -64,7 +65,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ items: [] });
     }
     const capped = stocks
-      .filter((stock) => stock && typeof stock.ticker === "string" && typeof stock.name === "string")
+      .filter((stock) => stock && isValidTicker(stock.ticker) && typeof stock.name === "string" && stock.name.trim())
       .slice(0, MAX_WATCHLIST_ITEMS);
 
     const clientId = serverEnv("NAVER_CLIENT_ID");
@@ -110,7 +111,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ items });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "관심종목 요약을 불러오지 못했습니다.";
+    const message = maskApiError(error, "관심종목 요약을 불러오지 못했습니다.", "api/watchlist-summary");
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

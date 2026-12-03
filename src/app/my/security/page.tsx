@@ -221,8 +221,16 @@ export default function SecurityPage() {
             {qrSvg && (
               <div
                 style={{ background: "white", padding: 16, borderRadius: 12, display: "inline-block", marginBottom: 12 }}
-                dangerouslySetInnerHTML={{ __html: qrSvg }}
-              />
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={qrSvg.startsWith("data:") ? qrSvg : `data:image/svg+xml;utf-8,${encodeURIComponent(qrSvg)}`}
+                  alt="2단계 인증 QR 코드"
+                  width={180}
+                  height={180}
+                  style={{ display: "block" }}
+                />
+              </div>
             )}
             <details style={{ marginBottom: 16 }}>
               <summary style={{ fontSize: 12, color: "var(--accent)", cursor: "pointer" }}>QR 코드를 스캔할 수 없나요?</summary>

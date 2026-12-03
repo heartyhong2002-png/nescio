@@ -15,6 +15,7 @@ import {
   normalizeOverseasTicker,
 } from "@/lib/overseas-stocks";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
+import { isValidTicker, maskApiError } from "@/lib/security";
 import { fetchStockMultiSignals, formatSignalsForPrompt, StockMultiSignals } from "@/lib/stock-signals";
 import { fetchOverseasMultiSignals, formatOverseasSignalsForPrompt } from "@/lib/overseas-signals";
 import { createClient as createServerSupabaseClient } from "@/lib/supabase/server";
@@ -964,14 +965,20 @@ export async function POST(request: Request) {
     if (auth.response) return auth.response;
 
     const body = await request.json();
-    const { name, ticker } = body as { name?: unknown; ticker?: unknown };
-    if (typeof name !== "string" || !name.trim()) return NextResponse.json({ error: "종목명이 필요합니다." }, { status: 400 });
+    const { name: rawName, ticker } = body as { name?: unknown; ticker?: unknown };
+    if (typeof rawName !== "string" || !rawName.trim()) {
+      return NextResponse.json({ error: "종목명이 필요합니다." }, { status: 400 });
+    }
+    const name = rawName.trim().slice(0, 100);
 
     const requestedTone = (body as { tone?: unknown }).tone;
     const tone: Tone =
       typeof requestedTone === "string" && requestedTone in TONE_RULES ? (requestedTone as Tone) : DEFAULT_TONE;
     const forceRefresh = (body as { refresh?: unknown }).refresh === true;
     const rawTicker = typeof ticker === "string" ? ticker.trim() : "";
+    if (rawTicker && !isValidTicker(rawTicker)) {
+      return NextResponse.json({ error: "올바르지 않은 종목 코드예요." }, { status: 400 });
+    }
     const tickerKey = isOverseasTicker(rawTicker) ? normalizeOverseasTicker(rawTicker) : rawTicker;
     const cacheKey = `${auth.user.id}:${tickerKey || name}:${tone}`;
 
@@ -1043,7 +1050,7 @@ export async function POST(request: Request) {
     }
     return cachedResponse(responseData, isRuleBasedFallbackBriefing(responseData.briefing) ? "fallback" : "generated");
   } catch (error) {
-    const message = error instanceof Error ? error.message : "분석 중 오류가 발생했습니다.";
+    const message = maskApiError(error, "분석 중 오류가 발생했습니다.", "api/analyze");
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

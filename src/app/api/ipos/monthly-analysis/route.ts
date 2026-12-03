@@ -3,6 +3,7 @@ import { requireAuth } from "@/lib/require-auth";
 import { fetchNewListings } from "@/lib/ipo-listings";
 import { analyzeMonthlyIpoTrend } from "@/lib/ipo-monthly-analyzer";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
+import { maskApiError } from "@/lib/security";
 
 // AI 월별 분석 호출 — /api/analyze와 동일 수준으로 IP당 분당 5회 제한.
 const RATE_LIMIT = { limit: 5, windowMs: 60_000 };
@@ -43,11 +44,8 @@ export async function POST(req: Request) {
     const analysis = await analyzeMonthlyIpoTrend(month, targetItems);
     return NextResponse.json({ analysis });
   } catch (error) {
-    console.error("[api/ipos/monthly-analysis] Failed:", error);
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : "월별 분석 처리 중 오류가 발생했습니다." },
-      { status: 500 },
-    );
+    const message = maskApiError(error, "월별 분석 처리 중 오류가 발생했습니다.", "api/ipos/monthly-analysis");
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }
 
@@ -70,10 +68,7 @@ export async function GET(req: Request) {
     const analysis = await analyzeMonthlyIpoTrend(month, targetItems);
     return NextResponse.json({ analysis });
   } catch (error) {
-    console.error("[api/ipos/monthly-analysis GET] Failed:", error);
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : "월별 분석 처리 중 오류가 발생했습니다." },
-      { status: 500 },
-    );
+    const message = maskApiError(error, "월별 분석 처리 중 오류가 발생했습니다.", "api/ipos/monthly-analysis GET");
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }

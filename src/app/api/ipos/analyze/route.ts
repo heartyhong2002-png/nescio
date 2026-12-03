@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/require-auth";
 import { analyzeIpoWithAi } from "@/lib/ipo-analyzer";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
+import { maskApiError } from "@/lib/security";
 import { IpoInfo } from "@/lib/types";
 
 // AI 분석 호출이라 /api/analyze와 동일 수준으로 IP당 분당 5회 제한.
@@ -31,10 +32,7 @@ export async function POST(req: Request) {
     const analysis = await analyzeIpoWithAi(ipo);
     return NextResponse.json({ analysis });
   } catch (error) {
-    console.error("[api/ipos/analyze] Failed to analyze IPO:", error);
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : "분석 처리 중 오류가 발생했습니다." },
-      { status: 500 },
-    );
+    const message = maskApiError(error, "분석 처리 중 오류가 발생했습니다.", "api/ipos/analyze");
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }

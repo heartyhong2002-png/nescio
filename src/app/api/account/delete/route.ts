@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
+import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { requireAuth } from "@/lib/require-auth";
+import { maskApiError } from "@/lib/security";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
@@ -14,10 +16,18 @@ import { createAdminClient } from "@/lib/supabase/admin";
  * profiles / watchlist_items는 auth.users(id)를 `on delete cascade`로 참조하도록 스키마를
  * 만들어뒀기 때문에, auth 사용자만 지우면 두 테이블 행은 별도 삭제 없이 자동으로 같이 지워진다.
  */
-export async function POST() {
+export async function POST(request: Request) {
   const auth = await requireAuth({ requireMfa: true });
   if (auth.response) return auth.response;
   const user = auth.user;
+
+  const { ok, retryAfterMs } = rateLimit(`account-delete:${user.id}:${clientIp(request)}`, 5, 60_000);
+  if (!ok) {
+    return NextResponse.json(
+      { error: "요청이 너무 잦아요. 잠시 후 다시 시도해 주세요." },
+      { status: 429, headers: { "Retry-After": String(Math.ceil(retryAfterMs / 1000)) } },
+    );
+  }
 
   try {
     const admin = createAdminClient();
@@ -28,8 +38,7 @@ export async function POST() {
     }
     return NextResponse.json({ ok: true });
   } catch (error) {
-    console.warn("[account] 탈퇴 처리 중 오류:", error);
-    const message = error instanceof Error ? error.message : "탈퇴 처리 중 오류가 발생했어요.";
+    const message = maskApiError(error, "탈퇴 처리 중 오류가 발생했어요. 잠시 후 다시 시도해주세요.", "account/delete");
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

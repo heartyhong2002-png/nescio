@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import AppShell from "@/components/AppShell";
 import { formatAmountCompact, formatPrice, formatSharesCompact } from "@/lib/format";
+import { safeExternalUrl } from "@/lib/security";
 import { CompanyInfo, IpoInfo, IpoListingsData, IpoMonthlyAnalysis } from "@/lib/types";
 import { useWatchlist } from "@/lib/storage";
 import CompanyLogo from "@/components/CompanyLogo";
@@ -178,9 +179,9 @@ function CompanyOverviewCard({ company, corpName }: { company?: CompanyInfo | nu
           )}
         </div>
 
-        {company.homepage && (
+        {safeExternalUrl(company.homepage) && (
           <a
-            href={company.homepage}
+            href={safeExternalUrl(company.homepage)}
             target="_blank"
             rel="noopener noreferrer"
             onClick={(e) => e.stopPropagation()}

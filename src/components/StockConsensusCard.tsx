@@ -3,6 +3,7 @@
 import { memo, useEffect, useState } from "react";
 import type { StockConsensus } from "@/lib/consensus-types";
 import { formatPriceWithUnit, isOverseasStockTicker, isUsStockTicker } from "@/lib/format";
+import { safeExternalUrl } from "@/lib/security";
 
 type ConsensusState = { ticker: string; data: StockConsensus | null; error: boolean };
 
@@ -249,7 +250,7 @@ export const StockConsensusCard = memo(function StockConsensusCard({ ticker }: {
             {reports.length > 0 && (
               <div className="stock-consensus-reports" aria-label={usStock ? "월가 IB 투자의견 이력" : "현지 증권사 리포트 목록"}>
                 {reports.map((report) => {
-                  const href = report.attachUrl || undefined;
+                  const href = safeExternalUrl(report.attachUrl);
                   const rowCurrency = overseasSummary?.currency ?? (usStock ? "USD" : "CNY");
                   const rowContent = (
                     <>
@@ -303,7 +304,7 @@ export const StockConsensusCard = memo(function StockConsensusCard({ ticker }: {
                   <a
                     key={item.id}
                     className="stock-consensus-report"
-                    href={item.detailUrl ?? undefined}
+                    href={safeExternalUrl(item.detailUrl)}
                     target="_blank"
                     rel="noopener noreferrer"
                     aria-label={`중국 기업 공시 ${item.title} 원문 새 창에서 보기`}
@@ -333,7 +334,7 @@ export const StockConsensusCard = memo(function StockConsensusCard({ ticker }: {
                   <a
                     key={item.id}
                     className="stock-consensus-report"
-                    href={item.documentUrl ?? undefined}
+                    href={safeExternalUrl(item.documentUrl)}
                     target="_blank"
                     rel="noopener noreferrer"
                     aria-label={`TDnet 공시 ${item.title} 공식 PDF 새 창에서 보기`}
@@ -404,7 +405,7 @@ export const StockConsensusCard = memo(function StockConsensusCard({ ticker }: {
           <div className="stock-consensus-reports">
             {reports.map((report) => {
               // 네이버 V2 API는 첨부 URL을 생략하는 경우가 많다. 구형 리서치 원문 경로가 현재도 유효한 fallback이다.
-              const href = report.attachUrl || `https://finance.naver.com/research/company_read.naver?nid=${encodeURIComponent(report.nid)}`;
+              const href = safeExternalUrl(report.attachUrl) ?? `https://finance.naver.com/research/company_read.naver?nid=${encodeURIComponent(report.nid)}`;
               return (
                 <a key={report.nid} className="stock-consensus-report" href={href} target="_blank" rel="noopener noreferrer" aria-label={`${report.brokerName} 리포트 ${report.title} 원문 새 창에서 보기`}>
                   <div className="stock-consensus-firm"><strong>{report.brokerName}</strong><span>{report.writeDate}</span></div>

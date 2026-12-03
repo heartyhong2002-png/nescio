@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { buildRuleBasedMorningBriefing, getMorningBriefing } from "@/lib/morning-briefing";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
+import { parseTickerList } from "@/lib/security";
 
 export const maxDuration = 30;
 export const dynamic = "force-dynamic";
@@ -16,11 +17,7 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const rawTickers = searchParams.get("tickers") ?? "";
-  const tickers = rawTickers
-    .split(",")
-    .map((t) => t.trim())
-    .filter(Boolean)
-    .slice(0, 5);
+  const tickers = parseTickerList(rawTickers, 5);
 
   try {
     const briefing = await getMorningBriefing(tickers);

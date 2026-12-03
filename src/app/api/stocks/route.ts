@@ -4,6 +4,8 @@ import { listMarketStocks } from "@/lib/krx";
 import { getNewListingStocks } from "@/lib/ipo-listings";
 import { searchDomesticStocksNaver } from "@/lib/naver-stock";
 import { OVERSEAS_FEATURED_STOCKS, searchOverseasStocks } from "@/lib/overseas-stocks";
+import { clientIp, rateLimit } from "@/lib/rate-limit";
+import { maskApiError } from "@/lib/security";
 import { Market, Stock } from "@/lib/types";
 
 const MARKETS: Market[] = ["KOSPI", "KOSDAQ", "KONEX", "ETF", "ETN", "WARRANT"];
@@ -12,7 +14,18 @@ export const maxDuration = 30;
 export const dynamic = "force-dynamic";
 
 export async function GET(request?: Request) {
-  const query = request ? (new URL(request.url).searchParams.get("q") ?? "").trim() : "";
+  if (request) {
+    const { ok, retryAfterMs } = rateLimit(`stocks:${clientIp(request)}`, 30, 60_000);
+    if (!ok) {
+      return NextResponse.json(
+        { error: "요청이 너무 잦아요. 잠시 후 다시 시도해 주세요." },
+        { status: 429, headers: { "Retry-After": String(Math.ceil(retryAfterMs / 1000)) } },
+      );
+    }
+  }
+
+  const rawQuery = request ? (new URL(request.url).searchParams.get("q") ?? "").trim() : "";
+  const query = rawQuery.slice(0, 80);
 
   // 검색어(?q=...)가 주어지면 KRX 전체 목록을 매번 재조회하지 않고
   // 네이버 국내 실시간 자동완성(KOSPI·KOSDAQ·ETF 전 종목) + Yahoo 해외 검색을 병렬 호출해 0.2초 내 응답한다.
@@ -37,14 +50,14 @@ export async function GET(request?: Request) {
         unavailableMarkets: [],
       });
     } catch (error) {
-      const message = error instanceof Error ? error.message : "종목 검색에 실패했습니다.";
+      const message = maskApiError(error, "종목 검색에 실패했습니다.", "api/stocks:search");
       return NextResponse.json({ error: message }, { status: 502 });
     }
   }
 
   const key = serverEnv("KRX_AUTH_KEY");
   if (!key) {
-    return NextResponse.json({ error: "KRX_AUTH_KEY를 .env.local에 설정하세요." }, { status: 500 });
+    return NextResponse.json({ error: "종목 목록 서비스가 아직 구성되지 않았습니다." }, { status: 500 });
   }
 
   try {
@@ -91,7 +104,7 @@ export async function GET(request?: Request) {
       unavailableMarkets,
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "종목 목록을 불러오지 못했습니다.";
+    const message = maskApiError(error, "종목 목록을 불러오지 못했습니다.", "api/stocks:list");
     return NextResponse.json({ error: message }, { status: 502 });
   }
 }

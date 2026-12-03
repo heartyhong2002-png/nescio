@@ -1,3 +1,23 @@
+# Handoff notes (2026-12-03) — Nescio 전수 보안 감사 및 하드닝 완료
+
+## 최신 인계 — 보안 감사 및 하드닝 (2026-12-03)
+
+상세 감사 내역과 잔여 위험/운영 체크리스트는 [SECURITY-AUDIT-2026-12.md](file:///c:/Users/홍준기/Desktop/nescio/docs/SECURITY-AUDIT-2026-12.md)에 정리되어 있습니다.
+
+### 1. 핵심 조치 요약
+- **공급망 패치**: `npm audit fix --force` 없이 비파괴 `npm audit fix` 적용 → `yahoo-finance2@^4.0.2` 유지 상태에서 `npm audit --omit=dev` **0 vulnerabilities** 달성.
+- **24개 API 라우트 전수 하드닝**:
+  - 미적용 9개 라우트(`account/delete`, `stock/[ticker]/signals`, `stocks`, `price-summary`, `price-history`, `valuation`, `ipos`, `ipos/listings`, `exchange-rates`) 포함 **24개 전체 API 라우트**에 `rateLimit` 적용.
+  - `src/lib/security.ts` 신설: `isValidTicker()`, `parseTickerList()`, `maskApiError()`, `safeExternalUrl()`, `sanitizeRedirectPath()`.
+  - `compare/analyze`(`watchlist` 최대 50개·`stocks` 최대 3개), `stocks?q=`(80자), `analyze`/`interpret`/`price-summary` 입력 길이·티커 형식 검증 및 전 API `catch` 블록 에러 마스킹 적용.
+- **XSS · 외부 링크 · 보안 헤더**:
+  - `src/app/my/security/page.tsx`: `dangerouslySetInnerHTML` 제거 → `<img>` + `data:image/svg+xml` 렌더링으로 교체(`src/` 내 `dangerouslySetInnerHTML` 0건).
+  - `CauseDetailView.tsx`, `StockConsensusCard.tsx`, `StockMultiSignalCard.tsx`, `src/app/ipo/page.tsx`, `src/app/ipo/[corpCode]/page.tsx`: 모든 외부 링크에 `safeExternalUrl()` 적용(`https://`/`http://`만 허용).
+  - `next.config.ts`: `Strict-Transport-Security`, `X-DNS-Prefetch-Control: off`, `Content-Security-Policy` 추가.
+- **회귀 테스트**: `tests/security-hardening.test.mjs` 추가.
+
+---
+
 # Handoff notes (2026-12-02) — 5대 신규 콘텐츠 기능 통합 UI · 프로덕션 E2E 스모크 검증 완료
 
 ## 최신 인계 — 5대 콘텐츠 UI 통합 및 프로덕션 E2E 마감 (2026-12-02)

@@ -1,4 +1,5 @@
 import { EVIDENCE_BADGE_META } from "@/lib/briefing-verifier";
+import { safeExternalUrl } from "@/lib/security";
 import { Analysis, Cause } from "@/lib/types";
 import { GlossaryText } from "./GlossaryText";
 
@@ -82,8 +83,9 @@ export default function CauseDetailView({ analysis, cause }: { analysis: Analysi
           <div style={{ borderTop: "1px solid var(--line)", marginBottom: 20 }}>
             {sourceNews.map((item) => {
               const langBadge = item.language && item.language !== "ko" ? LANGUAGE_BADGES[item.language] ?? "해외" : null;
-              return (
-                <a key={item.link} href={item.link} target="_blank" rel="noreferrer" style={{ display: "block", padding: "11px 0", borderBottom: "1px solid var(--line)", color: "inherit" }}>
+              const safeHref = safeExternalUrl(item.link);
+              const content = (
+                <>
                   <div style={{ fontSize: 12, lineHeight: 1.5, fontWeight: item.translatedTitle ? 500 : 400 }}>
                     {item.translatedTitle || item.title}
                   </div>
@@ -101,7 +103,16 @@ export default function CauseDetailView({ analysis, cause }: { analysis: Analysi
                     )}
                     <span>{new Date(item.pubDate).toLocaleDateString("ko-KR")}</span>
                   </div>
+                </>
+              );
+              return safeHref ? (
+                <a key={item.link} href={safeHref} target="_blank" rel="noopener noreferrer" style={{ display: "block", padding: "11px 0", borderBottom: "1px solid var(--line)", color: "inherit" }}>
+                  {content}
                 </a>
+              ) : (
+                <div key={item.link} style={{ display: "block", padding: "11px 0", borderBottom: "1px solid var(--line)", color: "inherit" }}>
+                  {content}
+                </div>
               );
             })}
           </div>

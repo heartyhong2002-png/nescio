@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { fetchUpcomingIpos } from "@/lib/dart";
+import { clientIp, rateLimit } from "@/lib/rate-limit";
+import { maskApiError } from "@/lib/security";
 import { IpoInfo } from "@/lib/types";
 
 type Cache = { data: IpoInfo[]; expiresAt: number };
@@ -52,18 +54,25 @@ async function loadIpos(): Promise<IpoInfo[]> {
   return refreshIpos();
 }
 
-export async function GET() {
+export async function GET(request: Request) {
+  const { ok, retryAfterMs } = rateLimit(`ipos:${clientIp(request)}`, 30, 60_000);
+  if (!ok) {
+    return NextResponse.json(
+      { error: "요청이 너무 잦아요. 잠시 후 다시 시도해 주세요.", ipos: [] },
+      { status: 429, headers: { "Retry-After": String(Math.ceil(retryAfterMs / 1000)) } },
+    );
+  }
+
   try {
     const ipos = await loadIpos();
     const finalIpos = ipos && ipos.length > 0 ? ipos : lastGoodData;
     return NextResponse.json({ ipos: finalIpos }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
-    console.error("[api/ipos] 공모주 목록 조회 실패:", error);
     // 에러 발생 시에도 이전 정상 데이터가 있으면 무중단 반환
     if (lastGoodData.length > 0) {
       return NextResponse.json({ ipos: lastGoodData }, { headers: { "Cache-Control": "no-store" } });
     }
-    const message = error instanceof Error ? error.message : "공모주 정보를 불러오지 못했습니다.";
+    const message = maskApiError(error, "공모주 정보를 불러오지 못했습니다.", "api/ipos");
     return NextResponse.json({ error: message, ipos: [] }, { status: 200 });
   }
 }

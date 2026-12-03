@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { fetchCombinedCalendarEvents } from "@/lib/calendar-events";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
+import { parseTickerList } from "@/lib/security";
 
 export const maxDuration = 30;
 export const dynamic = "force-dynamic";
@@ -18,11 +19,7 @@ export async function GET(request: Request) {
 
     const { searchParams } = new URL(request.url);
     const rawTickers = searchParams.get("tickers") ?? "";
-    const tickers = rawTickers
-      .split(",")
-      .map((s) => s.trim())
-      .filter((s) => s.length > 0 && s.length <= 20)
-      .slice(0, 12);
+    const tickers = parseTickerList(rawTickers, 12);
 
     const data = await fetchCombinedCalendarEvents(tickers);
     return NextResponse.json(data, { headers: { "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=7200" } });

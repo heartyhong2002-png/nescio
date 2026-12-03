@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import AppShell from "@/components/AppShell";
 import { formatAmountCompact, formatPrice, formatSharesCompact } from "@/lib/format";
+import { safeExternalUrl } from "@/lib/security";
 import { IpoInfo } from "@/lib/types";
 import CompanyLogo from "@/components/CompanyLogo";
 
@@ -189,8 +190,8 @@ export default function IpoDetailPage({ params }: { params: Promise<{ corpCode: 
                 <Value
                   label="홈페이지"
                   value={
-                    ipo.companyInfo?.homepage ? (
-                      <a href={ipo.companyInfo.homepage} target="_blank" rel="noreferrer">
+                    safeExternalUrl(ipo.companyInfo?.homepage) ? (
+                      <a href={safeExternalUrl(ipo.companyInfo?.homepage)} target="_blank" rel="noopener noreferrer">
                         홈페이지 열기 ↗
                       </a>
                     ) : (

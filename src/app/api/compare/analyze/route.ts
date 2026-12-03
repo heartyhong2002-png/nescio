@@ -5,6 +5,7 @@ import {
   type CompareStockInput,
 } from "@/lib/compare-analyzer";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
+import { isValidTicker } from "@/lib/security";
 import type { Market } from "@/lib/types";
 
 export const maxDuration = 30;
@@ -33,10 +34,14 @@ export async function POST(request: Request) {
   }
 
   const validStocks = Array.isArray(body.stocks)
-    ? body.stocks.filter((s) => s && typeof s.ticker === "string" && typeof s.name === "string" && s.ticker.trim())
+    ? body.stocks
+        .filter((s) => s && isValidTicker(s.ticker) && typeof s.name === "string" && s.name.trim())
+        .slice(0, 3)
     : [];
   const validWatchlist = Array.isArray(body.watchlist)
-    ? body.watchlist.filter((s) => s && typeof s.ticker === "string" && typeof s.name === "string" && s.ticker.trim())
+    ? body.watchlist
+        .filter((s) => s && isValidTicker(s.ticker) && typeof s.name === "string" && s.name.trim())
+        .slice(0, 50)
     : [];
 
   if (body.mode === "balance" || (validWatchlist.length > 0 && validStocks.length < 2)) {

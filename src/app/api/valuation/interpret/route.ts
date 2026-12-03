@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/require-auth";
 import { serverEnv, resolveGroqModel, resolveGeminiModel } from "@/lib/server-env";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
+import { isValidTicker, maskApiError } from "@/lib/security";
 import { createClient as createServerSupabaseClient } from "@/lib/supabase/server";
 import { MetricNote, ValuationInterpretation } from "@/lib/types";
 
@@ -314,9 +315,12 @@ export async function POST(request: Request) {
     if (auth.response) return auth.response;
 
     const body = (await request.json()) as Body;
-    const name = typeof body.stock?.name === "string" ? body.stock.name.trim() : "";
-    const ticker = typeof body.stock?.ticker === "string" ? body.stock.ticker : "";
+    const name = typeof body.stock?.name === "string" ? body.stock.name.trim().slice(0, 100) : "";
+    const ticker = typeof body.stock?.ticker === "string" ? body.stock.ticker.trim() : "";
     if (!name) return NextResponse.json({ error: "종목명이 필요합니다." }, { status: 400 });
+    if (ticker && !isValidTicker(ticker)) {
+      return NextResponse.json({ error: "올바르지 않은 종목 코드예요." }, { status: 400 });
+    }
 
     const metrics: MetricsInput = {
       per: num(body.metrics?.per),
@@ -359,7 +363,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ interpretation });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "지표 해석을 불러오지 못했습니다.";
+    const message = maskApiError(error, "지표 해석을 불러오지 못했습니다.", "api/valuation/interpret");
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

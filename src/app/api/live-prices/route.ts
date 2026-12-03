@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { fetchCurrentPrices } from "@/lib/kis";
 import { fetchNaverStockPrice } from "@/lib/naver-stock";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
+import { isValidTicker, maskApiError } from "@/lib/security";
 
 // 홈 대시보드의 LiveSparkline이 몇 초 간격으로 이 엔드포인트를 두드린다. KIS 쪽 초당
 // 호출 수는 kis.ts의 전역 스로틀(callQueue)이 이미 눌러주지만, 그것과 별개로 이 라우트
@@ -24,7 +25,10 @@ export async function POST(request: Request) {
     if (!Array.isArray(tickers) || tickers.length === 0) {
       return NextResponse.json({ prices: {} });
     }
-    const capped = tickers.filter((ticker) => typeof ticker === "string").slice(0, MAX_TICKERS);
+    const capped = tickers.filter((ticker) => isValidTicker(ticker)).map((t) => t.trim()).slice(0, MAX_TICKERS);
+    if (capped.length === 0) {
+      return NextResponse.json({ prices: {} });
+    }
     const prices = await fetchCurrentPrices(capped);
 
     // KIS에서 시세를 못 가져온 티커(당일 신규상장주 또는 KIS 장애 시)는 네이버 금융 실시간 API로 즉시 보충
@@ -42,7 +46,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ prices: Object.fromEntries(prices) });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "실시간 시세를 불러오지 못했습니다.";
+    const message = maskApiError(error, "실시간 시세를 불러오지 못했습니다.", "api/live-prices");
     return NextResponse.json({ error: message }, { status: 502 });
   }
 }

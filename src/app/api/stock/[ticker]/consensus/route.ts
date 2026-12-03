@@ -20,6 +20,7 @@ import { getNewsFromGoogleNews } from "@/lib/news-sources";
 import { extractEnglishSearchName } from "@/lib/overseas-news-helpers";
 import { inferCurrencyFromTicker, isOverseasTicker, isUsTicker, normalizeOverseasTicker, toYahooTicker } from "@/lib/overseas-stocks";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
+import { isValidTicker } from "@/lib/security";
 
 const yahooFinance = new YahooFinance({ suppressNotices: ["yahooSurvey"] });
 const OVERSEAS_CONSENSUS_TIMEOUT_MS = 6_000;
@@ -260,7 +261,10 @@ export async function GET(request: Request, context: { params: Promise<{ ticker:
     }
 
     const params = await context.params;
-    const ticker = params.ticker;
+    const ticker = (params.ticker ?? "").trim();
+    if (!isValidTicker(ticker)) {
+      return NextResponse.json({ error: "올바르지 않은 종목 코드예요." }, { status: 400 });
+    }
 
     // 해외 상장 종목(.T/.SS/.SZ/.HK/.TW/.TWO)은 Yahoo Finance quoteSummary 기반 글로벌 컨센서스를 제공한다.
     if (isOverseasTicker(ticker)) {

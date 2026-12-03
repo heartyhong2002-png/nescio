@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
+import { isValidTicker } from "@/lib/security";
 import { fetchStockValueChain } from "@/lib/value-chain";
 
 export const maxDuration = 30;
@@ -18,7 +19,7 @@ export async function GET(request: Request, context: { params: Promise<{ ticker:
 
     const { ticker } = await context.params;
     const cleaned = (ticker ?? "").trim();
-    if (!cleaned || cleaned.length > 20) {
+    if (!isValidTicker(cleaned)) {
       return NextResponse.json({ error: "올바르지 않은 종목 코드예요." }, { status: 400 });
     }
 
