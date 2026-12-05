@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict BFIyRuNX7cWpJdzkGYPKdq3FXF2we5bg6jKPcFjSkAddvyTMfzA5x5Fn2fh2H5p
+\restrict hnPabiCKcA2kripefSO6Mm9R7LTuO2QGhTN6MqcoeCeGiPLzBdzfQExWjG89XrE
 
 -- Dumped from database version 17.6
 -- Dumped by pg_dump version 17.12 (Ubuntu 17.12-1.pgdg26.04+1)
@@ -799,5 +799,5 @@ ALTER TABLE public.watchlist_items ENABLE ROW LEVEL SECURITY;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict BFIyRuNX7cWpJdzkGYPKdq3FXF2we5bg6jKPcFjSkAddvyTMfzA5x5Fn2fh2H5p
+\unrestrict hnPabiCKcA2kripefSO6Mm9R7LTuO2QGhTN6MqcoeCeGiPLzBdzfQExWjG89XrE
 
