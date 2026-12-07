@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import AppShell from "@/components/AppShell";
+import CompanyLogo from "@/components/CompanyLogo";
 import type { CalendarEventItem } from "@/lib/calendar-events";
 import { useWatchlist } from "@/lib/storage";
 import { Stock } from "@/lib/types";
@@ -132,7 +133,7 @@ export default function AlertsPage() {
             <div className="page-title">알림 · 경제 일정</div>
           </div>
           <Link href="/compare" className="intel-card-link">
-            ⚖️ 종목 비교 →
+            종목 비교 →
           </Link>
         </div>
 
@@ -186,10 +187,10 @@ export default function AlertsPage() {
                   className="list-row"
                   style={{ color: "inherit" }}
                 >
-                  <div className="stock-icon">{stock.name.slice(0, 1)}</div>
+                  <CompanyLogo name={stock.name} ticker={stock.ticker} size={40} />
                   <div style={{ flex: 1 }}>
-                    <div style={{ fontSize: 14, fontWeight: 600 }}>{stock.name}</div>
-                    <div className="muted" style={{ fontSize: 11, marginTop: 3 }}>
+                    <div style={{ fontSize: 14.5, fontWeight: 600 }}>{stock.name}</div>
+                    <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
                       오늘 뉴스 {stock.newsCount}건 도착했어요
                     </div>
                   </div>
@@ -267,8 +268,8 @@ export default function AlertsPage() {
                         textAlign: "center",
                         padding: "5px 8px",
                         borderRadius: 8,
-                        background: ev.dDay <= 3 ? "var(--accent-soft)" : "var(--bg-soft, rgba(255,255,255,0.04))",
-                        color: ev.dDay <= 3 ? "var(--accent)" : "var(--ink)",
+                        background: ev.dDay <= 3 ? "var(--accent-soft)" : "var(--surface-sunken)",
+                        color: ev.dDay <= 3 ? "var(--intel-accent-text)" : "var(--ink)",
                         fontSize: 11.5,
                         fontWeight: 700,
                       }}

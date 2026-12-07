@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import AppShell from "@/components/AppShell";
+import CompanyLogo from "@/components/CompanyLogo";
 import { COUNTRY_FILTERS, getMarketBadgeLabel, getStockCountry, isOverseasStockTicker, type CountryCode } from "@/lib/format";
 import { recommendStocksForSectors, SECTORS, SECTOR_STOCKS } from "@/lib/sectors";
 import { useAuth, useOnboardingProfile, useRecentSearches, useWatchlist } from "@/lib/storage";
@@ -200,9 +201,9 @@ function WatchlistAddContent() {
         <div
           style={{
             background: "var(--accent-soft)",
-            border: "1px solid rgba(0,0,0,0.06)",
-            borderRadius: 12,
-            padding: "12px 16px",
+            border: "1px solid var(--intel-accent-border, var(--line))",
+            borderRadius: 16,
+            padding: "14px 18px",
             marginBottom: 20,
             display: "flex",
             alignItems: "center",
@@ -212,20 +213,20 @@ function WatchlistAddContent() {
           }}
         >
           <div>
-            <div style={{ fontWeight: 600 }}>💡 계정 연동 안내</div>
+            <div style={{ fontWeight: 600 }}>계정 연동 안내</div>
             <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
               지금 담은 관심종목은 로그인 시 Supabase 클라우드에 안전하게 영구 저장됩니다.
             </div>
           </div>
-          <Link href="/onboarding/login" className="btn btn-primary" style={{ whiteSpace: "nowrap", padding: "6px 12px", fontSize: 12.5, minHeight: "unset", height: "auto" }}>
+          <Link href="/onboarding/login?next=%2Fwatchlist%2Fadd" className="btn btn-primary" style={{ whiteSpace: "nowrap", padding: "6px 12px", fontSize: 12.5, minHeight: "unset", height: "auto" }}>
             로그인
           </Link>
         </div>
       )}
 
       <div className="search-field" style={{ marginBottom: 16 }}>
-        🔍
-        <input placeholder="종목명 · 티커 검색 (예: 엔비디아, 애플, NVDA, 삼성전자, TSMC...)" value={query} onChange={(event) => setQuery(event.target.value)} />
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></svg>
+        <input placeholder="종목명 · 티커 검색 (예: 엔비디아, 애플, NVDA, 삼성전자, TSMC)" value={query} onChange={(event) => setQuery(event.target.value)} />
         {searching && (
           <button className="btn-ghost" onClick={() => setQuery("")}>
             취소
@@ -237,8 +238,8 @@ function WatchlistAddContent() {
       {newListings.length > 0 && !searching && (
         <div style={{ marginBottom: 20 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-            <div className="eyebrow" style={{ fontSize: 11, display: "flex", alignItems: "center", gap: 5 }}>
-              <span>🚀</span> 오늘 & 최근 신규상장 공모주
+            <div className="eyebrow" style={{ fontSize: 11 }}>
+              오늘 &amp; 최근 신규상장 공모주
             </div>
             <Link
               href="/ipo"
@@ -442,7 +443,7 @@ function WatchlistAddContent() {
                   className={`country-filter-pill${browseCountry === "SEA" ? " active" : ""}`}
                   onClick={() => setBrowseCountry("SEA")}
                 >
-                  <span>🌏 동남아 전체</span>
+                  <span>동남아 전체</span>
                 </button>
                 {COUNTRY_FILTERS.filter((f): f is { code: Exclude<CountryCode, "ALL" | "KR">; label: string } => f.code !== "ALL" && f.code !== "KR").map((f) => (
                   <button
@@ -558,10 +559,10 @@ function StockRow({
             color: "inherit",
           }}
         >
-          <div className="stock-icon">{stock.name.slice(0, 1)}</div>
+          <CompanyLogo name={stock.name} ticker={stock.ticker} size={40} />
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 14, fontWeight: 600 }}>{stock.name}</div>
-            <div className="muted" style={{ fontSize: 11, marginTop: 3 }}>
+            <div style={{ fontSize: 14.5, fontWeight: 600 }}>{stock.name}</div>
+            <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>
               {stock.ticker} · {getMarketBadgeLabel(stock.market, stock.ticker)}
             </div>
           </div>
@@ -571,10 +572,10 @@ function StockRow({
         </Link>
       ) : (
         <>
-          <div className="stock-icon">{stock.name.slice(0, 1)}</div>
+          <CompanyLogo name={stock.name} ticker={stock.ticker} size={40} />
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 14, fontWeight: 600 }}>{stock.name}</div>
-            <div className="muted" style={{ fontSize: 11, marginTop: 3 }}>
+            <div style={{ fontSize: 14.5, fontWeight: 600 }}>{stock.name}</div>
+            <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>
               {stock.ticker} · {getMarketBadgeLabel(stock.market, stock.ticker)}
             </div>
           </div>

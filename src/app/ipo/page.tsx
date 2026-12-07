@@ -160,8 +160,8 @@ function CompanyOverviewCard({ company, corpName }: { company?: CompanyInfo | nu
           gap: 8,
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, fontWeight: 700, color: "var(--ink)" }}>
-          <span>🏢</span> {corpName} 기업 정보 & 재무 현황
+        <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13.5, fontWeight: 700, color: "var(--ink)" }}>
+          {corpName} 기업 정보 &amp; 재무 현황
           {company.companySize && (
             <span
               style={{
@@ -186,20 +186,20 @@ function CompanyOverviewCard({ company, corpName }: { company?: CompanyInfo | nu
             rel="noopener noreferrer"
             onClick={(e) => e.stopPropagation()}
             style={{
-              fontSize: 11.5,
-              color: "var(--accent-dark)",
+              fontSize: 12,
+              color: "var(--intel-accent-text)",
               textDecoration: "none",
               display: "inline-flex",
               alignItems: "center",
               gap: 4,
-              padding: "3px 9px",
-              borderRadius: 6,
+              padding: "5px 11px",
+              borderRadius: 999,
               background: "var(--accent-soft)",
-              border: "1px solid rgba(124, 58, 237, 0.2)",
+              border: "1px solid var(--intel-accent-border)",
               fontWeight: 600,
             }}
           >
-            <span>🌐</span> 공식 홈페이지 바로가기 ↗
+            공식 홈페이지 ↗
           </a>
         )}
       </div>
@@ -336,35 +336,30 @@ function IpoAiReportCard({
       border: "rgba(16, 185, 129, 0.3)",
       badgeBg: "rgba(16, 185, 129, 0.15)",
       badgeColor: "#34d399",
-      icon: "🚀",
     },
     APPLY: {
       bg: "rgba(49, 130, 246, 0.08)",
       border: "rgba(49, 130, 246, 0.25)",
       badgeBg: "rgba(49, 130, 246, 0.12)",
       badgeColor: "var(--down)",
-      icon: "✨",
     },
     NEUTRAL: {
       bg: "rgba(245, 158, 11, 0.08)",
       border: "rgba(245, 158, 11, 0.25)",
       badgeBg: "rgba(245, 158, 11, 0.15)",
       badgeColor: "#fbbf24",
-      icon: "⚖️",
     },
     PASS: {
       bg: "rgba(239, 68, 68, 0.08)",
       border: "rgba(239, 68, 68, 0.25)",
       badgeBg: "rgba(239, 68, 68, 0.12)",
       badgeColor: "var(--up)",
-      icon: "✋",
     },
   }[analysis.verdict] ?? {
     bg: "var(--surface-sunken)",
     border: "var(--line)",
     badgeBg: "var(--surface)",
     badgeColor: "var(--ink)",
-    icon: "🤖",
   };
 
   return (
@@ -393,13 +388,13 @@ function IpoAiReportCard({
             style={{
               fontSize: 12,
               fontWeight: 700,
-              color: "var(--accent-dark)",
+              color: "var(--intel-accent-text)",
               display: "flex",
               alignItems: "center",
               gap: 4,
             }}
           >
-            <span>🤖</span> AI 청약 판단 리포트
+            AI 청약 판단 리포트
           </span>
           <span
             style={{
@@ -411,7 +406,7 @@ function IpoAiReportCard({
               color: toneConfig.badgeColor,
             }}
           >
-            {toneConfig.icon} {analysis.verdictLabel}
+            {analysis.verdictLabel}
           </span>
           <span style={{ fontSize: 12, fontWeight: 700, color: "var(--ink-soft)" }}>
             점수: {analysis.score}점 / 100
@@ -439,16 +434,7 @@ function IpoAiReportCard({
               gap: 4,
             }}
           >
-            <span
-              style={{
-                display: "inline-block",
-                transform: isRefreshing ? "rotate(180deg)" : "none",
-                transition: "transform 0.4s",
-              }}
-            >
-              🔄
-            </span>
-            {isRefreshing ? "AI 재분석 중..." : "AI 심층 재분석"}
+            {isRefreshing ? "재분석 중…" : "AI 재분석"}
           </button>
         )}
       </div>
@@ -463,11 +449,11 @@ function IpoAiReportCard({
           fontSize: 13,
           fontWeight: 600,
           color: "var(--ink)",
-          lineHeight: 1.5,
+          lineHeight: 1.55,
           marginBottom: 12,
         }}
       >
-        💡 {analysis.oneLiner}
+        {analysis.oneLiner}
       </div>
 
       {/* 기업 주요 사업 & 비즈니스 모델 요약 */}
@@ -486,16 +472,13 @@ function IpoAiReportCard({
         >
           <div
             style={{
-              fontSize: 11.5,
+              fontSize: 12,
               fontWeight: 700,
-              color: "var(--accent-dark)",
+              color: "var(--intel-accent-text)",
               marginBottom: 4,
-              display: "flex",
-              alignItems: "center",
-              gap: 5,
             }}
           >
-            <span>🏢</span> 기업 주요 사업 & 비즈니스 요약
+            기업 주요 사업 &amp; 비즈니스 요약
           </div>
           {analysis.businessSummary}
         </div>
@@ -521,16 +504,13 @@ function IpoAiReportCard({
           >
             <div
               style={{
-                fontSize: 11.5,
+                fontSize: 12,
                 fontWeight: 700,
                 color: "#34d399",
                 marginBottom: 6,
-                display: "flex",
-                alignItems: "center",
-                gap: 4,
               }}
             >
-              <span>✅</span> 청약 추천 및 긍정 요인
+              청약 추천 및 긍정 요인
             </div>
             <ul
               style={{
@@ -559,16 +539,13 @@ function IpoAiReportCard({
           >
             <div
               style={{
-                fontSize: 11.5,
+                fontSize: 12,
                 fontWeight: 700,
                 color: "#fbbf24",
                 marginBottom: 6,
-                display: "flex",
-                alignItems: "center",
-                gap: 4,
               }}
             >
-              <span>⚠️</span> 리스크 및 주의 요인
+              리스크 및 주의 요인
             </div>
             <ul
               style={{
@@ -681,32 +658,28 @@ function MonthlyAiReportCard() {
 
   const moodStyle = {
     HYPER_BULL: {
-      bg: "rgba(239, 68, 68, 0.08)",
-      border: "rgba(239, 68, 68, 0.25)",
-      badgeBg: "linear-gradient(135deg, #ef4444, #dc2626)",
-      badgeColor: "#fff",
-      icon: "🔥",
+      bg: "rgba(240, 90, 101, 0.08)",
+      border: "rgba(240, 90, 101, 0.25)",
+      badgeBg: "rgba(240, 90, 101, 0.16)",
+      badgeColor: "#fda4af",
     },
     SELECTIVE: {
-      bg: "rgba(124, 58, 237, 0.08)",
-      border: "rgba(124, 58, 237, 0.25)",
-      badgeBg: "linear-gradient(135deg, #7c3aed, #6d28d9)",
-      badgeColor: "#fff",
-      icon: "⚖️",
+      bg: "rgba(139, 92, 246, 0.08)",
+      border: "rgba(139, 92, 246, 0.25)",
+      badgeBg: "rgba(139, 92, 246, 0.18)",
+      badgeColor: "#c4b5fd",
     },
     COOLING: {
-      bg: "rgba(49, 130, 246, 0.08)",
-      border: "rgba(49, 130, 246, 0.25)",
-      badgeBg: "linear-gradient(135deg, #3182f6, #1d4ed8)",
-      badgeColor: "#fff",
-      icon: "❄️",
+      bg: "rgba(92, 162, 245, 0.08)",
+      border: "rgba(92, 162, 245, 0.25)",
+      badgeBg: "rgba(92, 162, 245, 0.16)",
+      badgeColor: "#93c5fd",
     },
     CRASH: {
-      bg: "rgba(100, 116, 139, 0.1)",
-      border: "rgba(100, 116, 139, 0.25)",
-      badgeBg: "linear-gradient(135deg, #64748b, #475569)",
-      badgeColor: "#fff",
-      icon: "⚠️",
+      bg: "rgba(139, 149, 165, 0.09)",
+      border: "rgba(139, 149, 165, 0.24)",
+      badgeBg: "rgba(139, 149, 165, 0.18)",
+      badgeColor: "#d1d6e2",
     },
   }[analysis?.marketMood ?? "SELECTIVE"];
 
@@ -732,11 +705,8 @@ function MonthlyAiReportCard() {
         }}
       >
         <div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span style={{ fontSize: 16 }}>🤖</span>
-            <span style={{ fontSize: 14, fontWeight: 800, color: "var(--ink)" }}>
-              AI 월별 시장 트렌드 & 정책/이슈 분석
-            </span>
+          <div style={{ fontSize: 15, fontWeight: 700, color: "var(--ink)" }}>
+            AI 월별 시장 트렌드 &amp; 정책·이슈 분석
           </div>
           <p className="muted" style={{ fontSize: 11.5, marginTop: 4, lineHeight: 1.4, margin: "4px 0 0" }}>
             해당 월의 상장 종목 성적표, 금융당국 정책(가격제한폭 400%·기술특례 실사 등) 및 시장 수급을 AI가 종합 분석합니다.
@@ -762,8 +732,7 @@ function MonthlyAiReportCard() {
             gap: 4,
           }}
         >
-          <span>🔄</span>
-          <span>{refreshing ? "AI 재분석 중..." : "AI 재분석"}</span>
+          <span>{refreshing ? "재분석 중…" : "AI 재분석"}</span>
         </button>
       </div>
 
@@ -828,19 +797,15 @@ function MonthlyAiReportCard() {
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8, flexWrap: "wrap" }}>
               <span
                 style={{
-                  fontSize: 11,
+                  fontSize: 11.5,
                   fontWeight: 700,
-                  padding: "2px 8px",
-                  borderRadius: 4,
+                  padding: "3px 9px",
+                  borderRadius: 999,
                   background: moodStyle.badgeBg,
                   color: moodStyle.badgeColor,
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 4,
                 }}
               >
-                <span>{moodStyle.icon}</span>
-                <span>{analysis.marketMoodLabel}</span>
+                {analysis.marketMoodLabel}
               </span>
               <span style={{ fontSize: 11, color: "var(--muted)", fontWeight: 600 }}>
                 {analysis.monthTitle}
@@ -873,8 +838,8 @@ function MonthlyAiReportCard() {
                 border: "1px solid var(--line)",
               }}
             >
-              <div style={{ fontSize: 12, fontWeight: 700, color: "var(--ink)", marginBottom: 8, display: "flex", alignItems: "center", gap: 6 }}>
-                <span>📈</span> 주가 등락 핵심 요인
+              <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink)", marginBottom: 8 }}>
+                주가 등락 핵심 요인
               </div>
               <ul style={{ margin: 0, paddingLeft: 18, fontSize: 11.5, color: "var(--ink-soft)", lineHeight: 1.6 }}>
                 {analysis.keyFactors.map((factor, idx) => (
@@ -894,8 +859,8 @@ function MonthlyAiReportCard() {
                 border: "1px solid var(--line)",
               }}
             >
-              <div style={{ fontSize: 12, fontWeight: 700, color: "var(--ink)", marginBottom: 8, display: "flex", alignItems: "center", gap: 6 }}>
-                <span>🏛️</span> 당시 정책 & 제도 / 시장 이슈
+              <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink)", marginBottom: 8 }}>
+                당시 정책 &amp; 제도 / 시장 이슈
               </div>
               <ul style={{ margin: 0, paddingLeft: 18, fontSize: 11.5, color: "var(--ink-soft)", lineHeight: 1.6 }}>
                 {analysis.policyAndIssues.map((issue, idx) => (
@@ -911,23 +876,17 @@ function MonthlyAiReportCard() {
           {analysis.investorTakeaway && (
             <div
               style={{
-                padding: "11px 14px",
-                borderRadius: 8,
-                background: "rgba(124, 58, 237, 0.05)",
-                border: "1px dashed rgba(124, 58, 237, 0.3)",
-                fontSize: 12,
-                lineHeight: 1.55,
+                padding: "12px 14px",
+                borderRadius: 12,
+                background: "var(--accent-soft)",
+                borderLeft: "3px solid var(--accent)",
+                fontSize: 12.5,
+                lineHeight: 1.6,
                 color: "var(--ink)",
-                display: "flex",
-                gap: 8,
-                alignItems: "flex-start",
               }}
             >
-              <span style={{ fontSize: 15, flexShrink: 0 }}>💡</span>
-              <div>
-                <strong style={{ color: "var(--accent-dark)", marginRight: 4 }}>투자자 실전 교훈:</strong>
-                {analysis.investorTakeaway}
-              </div>
+              <strong style={{ color: "var(--intel-accent-text)", marginRight: 6 }}>투자자 실전 교훈:</strong>
+              {analysis.investorTakeaway}
             </div>
           )}
         </div>
@@ -1148,7 +1107,7 @@ function ListingsView() {
                 cursor: "pointer",
               }}
             >
-              🚀 따블 이상 ({stats?.doubleCount ?? 0})
+              따블 이상 ({stats?.doubleCount ?? 0})
             </button>
             <button
               type="button"
@@ -1164,7 +1123,7 @@ function ListingsView() {
                 cursor: "pointer",
               }}
             >
-              ⚠️ 손실 ({stats?.lossCount ?? 0})
+              손실 ({stats?.lossCount ?? 0})
             </button>
           </div>
         </div>
@@ -1320,8 +1279,8 @@ function ListingsView() {
                             fontWeight: 600,
                             padding: "2px 7px",
                             borderRadius: 4,
-                            background: "rgba(243, 111, 186, 0.14)",
-                            color: "var(--intel-accent-text, #ff9ed0)",
+                            background: "rgba(139, 92, 246, 0.14)",
+                            color: "var(--intel-accent-text, #c4b5fd)",
                           }}
                         >
                           공모가 상회
@@ -1406,57 +1365,32 @@ export default function IpoPage() {
       {/* 상단 탭 스위처 */}
       <div
         className="ipo-tab-switcher"
-        role="tablist"
-        aria-label="공모주 및 신규상장 보기 전환"
         style={{
-          display: "flex",
-          gap: 8,
-          flexWrap: "wrap",
-          marginBottom: 16,
+          marginBottom: 18,
+          padding: "8px 0 12px",
           borderBottom: "1px solid var(--line)",
-          paddingBottom: 10,
         }}
       >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "subscription"}
-          onClick={() => setActiveTab("subscription")}
-          style={{
-            minHeight: 40,
-            fontSize: 13,
-            fontWeight: 700,
-            padding: "8px 14px",
-            borderRadius: 10,
-            border: activeTab === "subscription" ? "1px solid var(--accent)" : "1px solid var(--line)",
-            background: activeTab === "subscription" ? "var(--accent)" : "rgba(255,255,255,0.03)",
-            color: activeTab === "subscription" ? "#fff" : "var(--ink-soft)",
-            cursor: "pointer",
-            transition: "all 0.15s ease",
-          }}
-        >
-          📝 공모 청약 & AI 진단
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "listings"}
-          onClick={() => setActiveTab("listings")}
-          style={{
-            minHeight: 40,
-            fontSize: 13,
-            fontWeight: 700,
-            padding: "8px 14px",
-            borderRadius: 10,
-            border: activeTab === "listings" ? "1px solid var(--accent)" : "1px solid var(--line)",
-            background: activeTab === "listings" ? "var(--accent)" : "rgba(255,255,255,0.03)",
-            color: activeTab === "listings" ? "#fff" : "var(--ink-soft)",
-            cursor: "pointer",
-            transition: "all 0.15s ease",
-          }}
-        >
-          🚀 2026 상장 현황 & 첫날 성적표
-        </button>
+        <div className="segmented-tabs" role="tablist" aria-label="공모주 및 신규상장 보기 전환">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "subscription"}
+            onClick={() => setActiveTab("subscription")}
+            className={`segmented-tab${activeTab === "subscription" ? " active" : ""}`}
+          >
+            공모 청약 &amp; AI 진단
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "listings"}
+            onClick={() => setActiveTab("listings")}
+            className={`segmented-tab${activeTab === "listings" ? " active" : ""}`}
+          >
+            2026 상장 현황 &amp; 성적표
+          </button>
+        </div>
       </div>
 
       {/* 탭 1: 신규상장 현황 & 첫날 성적표 */}
@@ -1574,7 +1508,7 @@ export default function IpoPage() {
                                       : "1px solid var(--line)",
                                 }}
                               >
-                                🤖 {ipo.aiAnalysis.verdictLabel} ({ipo.aiAnalysis.score}점)
+                                {ipo.aiAnalysis.verdictLabel} ({ipo.aiAnalysis.score}점)
                               </span>
                             )}
                             {/* 수요예측 기관경쟁률 배지 */}
@@ -1586,10 +1520,10 @@ export default function IpoPage() {
                                   padding: "2px 7px",
                                   borderRadius: 6,
                                   background: (compNum ?? 0) >= 1000 ? "rgba(240, 68, 82, 0.12)" : "var(--accent-soft)",
-                                  color: (compNum ?? 0) >= 1000 ? "var(--up)" : "var(--intel-accent-text, #ff9ed0)",
+                                  color: (compNum ?? 0) >= 1000 ? "var(--up)" : "var(--intel-accent-text, #c4b5fd)",
                                 }}
                               >
-                                {(compNum ?? 0) >= 1000 && "🔥 "}기관 {ipo.institutionCompetitionRate}
+                                기관 {ipo.institutionCompetitionRate}
                               </span>
                             )}
                             {/* 의무보유확약 배지 */}
@@ -1634,8 +1568,8 @@ export default function IpoPage() {
                               최소 청약:{" "}
                               <strong style={{ color: "var(--ink)" }}>{ipo.minSubscriptionShares ?? 10}주</strong>
                               {ipo.minSubscriptionDeposit && (
-                                <span style={{ color: "var(--intel-accent-text, #ff9ed0)", fontWeight: 600 }}>
-                                  {" "}(증거금 {formatAmountCompact(ipo.minSubscriptionDeposit)}원)
+                                <span style={{ color: "var(--intel-accent-text, #c4b5fd)", fontWeight: 600 }}>
+                                  {" "}(증거금 {formatAmountCompact(ipo.minSubscriptionDeposit)})
                                 </span>
                               )}
                             </span>
@@ -1731,7 +1665,7 @@ export default function IpoPage() {
                             tag={
                               compNum !== null
                                 ? compNum >= 1000
-                                  ? "🔥 흥행 성공"
+                                  ? "흥행 성공"
                                   : compNum >= 500
                                   ? "양호"
                                   : "저조"
@@ -2018,8 +1952,8 @@ export default function IpoPage() {
                           marginBottom: 10,
                         }}
                       >
-                        <div style={{ fontWeight: 700, color: "var(--intel-accent-text, #ff9ed0)", marginBottom: 3 }}>
-                          💡 공모주 청약 가이드 & 꿀팁
+                        <div style={{ fontWeight: 700, color: "var(--intel-accent-text)", marginBottom: 4 }}>
+                          공모주 청약 가이드
                         </div>
                         <ul style={{ margin: 0, paddingLeft: 18, display: "flex", flexDirection: "column", gap: 3 }}>
                           <li>

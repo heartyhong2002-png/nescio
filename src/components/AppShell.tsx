@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import CompanyLogo from "@/components/CompanyLogo";
 import { getMarketBadgeLabel } from "@/lib/format";
 import { useLastViewedStock } from "@/lib/last-stock";
 import { useAuth, useWatchlist } from "@/lib/storage";
@@ -52,7 +53,7 @@ function IntelligenceSidebar() {
   return (
     <aside className="workspace-sidebar" aria-label="주요 메뉴">
       <Link href="/" className="workspace-brand" aria-label="nescio 브리핑 홈">
-        <span className="workspace-brand-mark" aria-hidden="true"><i /><b /></span>
+        <span className="workspace-brand-mark" aria-hidden="true"><i /></span>
         <span>nescio<small>MARKET INTELLIGENCE</small></span>
       </Link>
 
@@ -72,7 +73,6 @@ function IntelligenceSidebar() {
       </nav>
 
       <Link href="/alerts" className="workspace-brief-link">
-        <span className="workspace-brief-icon" aria-hidden="true">✳</span>
         <span className="workspace-brief-eyebrow">MARKET SIGNAL</span>
         <strong>관심종목의 변동을<br />놓치지 마세요</strong>
         <span className="workspace-brief-action">가격 알림 확인 <span aria-hidden="true">→</span></span>
@@ -90,8 +90,8 @@ function IntelligenceSidebar() {
 const QUICK_SUGGESTIONS: Stock[] = [
   { ticker: "005930", name: "삼성전자", market: "KOSPI" },
   { ticker: "NVDA", name: "엔비디아", market: "NASDAQ" },
+  { ticker: "AAPL", name: "애플", market: "NASDAQ" },
   { ticker: "9697.T", name: "캡콤", market: "TSE" },
-  { ticker: "7203.T", name: "토요타자동차", market: "TSE" },
   { ticker: "2330.TW", name: "TSMC", market: "TWSE" },
 ];
 
@@ -117,8 +117,9 @@ function IntelligenceTopbar() {
       fetch(`/api/stocks?q=${encodeURIComponent(trimmedQuery)}`)
         .then(async (res) => {
           if (!res.ok) return [];
-          const data = (await res.json()) as { items?: Stock[] };
-          return Array.isArray(data.items) ? data.items.slice(0, 8) : [];
+          const data = (await res.json()) as { stocks?: Stock[]; items?: Stock[] };
+          const list = Array.isArray(data.stocks) ? data.stocks : Array.isArray(data.items) ? data.items : [];
+          return list.slice(0, 8);
         })
         .then((items) => {
           if (!cancelled) setSearchState({ query: trimmedQuery, items });
@@ -162,7 +163,7 @@ function IntelligenceTopbar() {
     <header className="workspace-topbar">
       <div className="workspace-search-wrap" ref={wrapRef}>
         <div className="workspace-search">
-          <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></svg>
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></svg>
           <input
             type="search"
             role="combobox"
@@ -172,7 +173,7 @@ function IntelligenceTopbar() {
               setQuery(e.target.value);
               setOpen(true);
             }}
-            placeholder="국내·해외 종목 검색 (삼성전자, 엔비디아, 7203.T...)"
+            placeholder="국내·해외 종목 검색 (삼성전자, 엔비디아, 7203.T)"
             aria-label="국내 및 해외 종목 빠른 검색"
             aria-expanded={open}
             aria-controls="workspace-search-listbox"
@@ -197,8 +198,8 @@ function IntelligenceTopbar() {
           <div id="workspace-search-listbox" className="workspace-search-dropdown" role="listbox" aria-label="종목 검색 결과">
             {trimmedQuery.length === 0 ? (
               <>
-                <div className="eyebrow" style={{ padding: "6px 10px 4px" }}>
-                  인기 국내·글로벌 종목 바로가기
+                <div className="eyebrow" style={{ padding: "6px 10px 6px" }}>
+                  인기 종목 바로가기
                 </div>
                 {QUICK_SUGGESTIONS.map((stock) => (
                   <button
@@ -210,6 +211,7 @@ function IntelligenceTopbar() {
                     onClick={() => handleSelect(stock)}
                   >
                     <span className="workspace-search-item-main">
+                      <CompanyLogo name={stock.name} ticker={stock.ticker} size={30} />
                       <span className="workspace-search-item-name">{stock.name}</span>
                       <span className="workspace-search-item-meta">{stock.ticker}</span>
                     </span>
@@ -218,9 +220,9 @@ function IntelligenceTopbar() {
                     </span>
                   </button>
                 ))}
-                <div style={{ borderTop: "1px solid var(--line)", marginTop: 4, paddingTop: 4, paddingLeft: 10 }}>
+                <div style={{ borderTop: "1px solid var(--line)", marginTop: 6, paddingTop: 6, paddingLeft: 10 }}>
                   <Link href="/watchlist/add" onClick={() => setOpen(false)} className="intel-card-link">
-                    + 관심종목 담기 · 전체 종목 보기 →
+                    전체 종목 둘러보기 →
                   </Link>
                 </div>
               </>
@@ -244,6 +246,7 @@ function IntelligenceTopbar() {
                   onClick={() => handleSelect(stock)}
                 >
                   <span className="workspace-search-item-main">
+                    <CompanyLogo name={stock.name} ticker={stock.ticker} size={30} />
                     <span className="workspace-search-item-name">{stock.name}</span>
                     <span className="workspace-search-item-meta">{stock.ticker}</span>
                   </span>
@@ -258,7 +261,7 @@ function IntelligenceTopbar() {
       </div>
 
       <div className="workspace-topbar-actions">
-        <span className="workspace-market-status"><i /> 한국 · 미국 · 아시아 시장</span>
+        <span className="workspace-market-status"><i /> 한국 · 미국 · 아시아</span>
         <Link href="/alerts" className="workspace-icon-link" aria-label="알림 및 일정">
           <WorkspaceIcon name="bell" />
           <i aria-hidden="true" />
@@ -270,8 +273,6 @@ function IntelligenceTopbar() {
 
 /**
  * 앱 공통 크롬: 인텔리전스 화면은 데스크톱 사이드 내비게이션, 모바일은 하단 탭바.
- * - `narrow`: 본문을 읽기 좋은 좁은 폭으로 제한
- * - `bare`: 내비게이션 없이 본문만 (온보딩 중 관심종목 담기처럼 집중 플로우일 때)
  */
 export default function AppShell({
   children,
@@ -282,7 +283,6 @@ export default function AppShell({
   children: ReactNode;
   narrow?: boolean;
   bare?: boolean;
-  /** 시장 인텔리전스 화면의 공통 다크 레이아웃에 적용한다. */
   variant?: "default" | "intelligence";
 }) {
   return (

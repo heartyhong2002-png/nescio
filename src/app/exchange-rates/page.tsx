@@ -118,10 +118,10 @@ export default function MacroPage() {
 
       <nav className="global-mode-switcher" aria-label="글로벌 메뉴 전환">
         <Link href="/exchange-rates" className="global-mode-tab active" aria-current="page">
-          🌐 원자재·환율 매크로
+          원자재 · 환율 매크로
         </Link>
         <Link href="/geopolitics" className="global-mode-tab">
-          🏛️ 8대국 정세·정책
+          8대국 정세 · 정책
         </Link>
       </nav>
 
@@ -171,17 +171,17 @@ export default function MacroPage() {
 
           {data.briefing && (
             <div className="card macro-briefing">
-              <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8, display: "flex", alignItems: "center", gap: 6 }}>
-                <span>✦</span> AI 시장 코멘트
+              <div className="eyebrow" style={{ marginBottom: 8, color: "var(--intel-accent-text)" }}>
+                AI 시장 코멘트
               </div>
-              <div style={{ fontSize: 14, lineHeight: 1.6, wordBreak: "keep-all" }}>
+              <div style={{ fontSize: 14, lineHeight: 1.65, wordBreak: "keep-all" }}>
                 {presentBriefing(data.briefing)}
               </div>
             </div>
           )}
 
           <div className="search-field" style={{ marginBottom: 16 }}>
-            🔍
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></svg>
             <input
               placeholder="통화명 · 통화코드 검색 (예: 달러, USD)"
               value={query}

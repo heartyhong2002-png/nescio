@@ -36,12 +36,12 @@ const RANGES = ["1일", "1주", "1개월", "1년"];
 const MAX_RETRIES = 4;
 const RETRY_DELAYS_MS = [1200, 2500, 4500, 7000];
 
-const UP_COLOR = "#e55755";
-const DOWN_COLOR = "#3976e8";
+const UP_COLOR = "#f05a65";
+const DOWN_COLOR = "#5ca2f5";
 const MA5_COLOR = "#a78bfa";
-const MA20_COLOR = "#f36fba";
-const MA60_COLOR = "#d97706";
-const MA120_COLOR = "#7c3aed";
+const MA20_COLOR = "#38bdf8";
+const MA60_COLOR = "#f59e0b";
+const MA120_COLOR = "#8b5cf6";
 
 function inferCurrency(ticker: string): Currency {
   const upper = ticker.trim().toUpperCase();
@@ -224,30 +224,30 @@ function PriceChart({ ticker, range, onRangeChange, height = 370 }: PriceChartPr
       width: host.clientWidth || 600,
       height: host.clientHeight || 260,
       layout: {
-        background: { type: ColorType.Solid, color: "#1a141d" },
-        textColor: "#a898a7",
-        fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+        background: { type: ColorType.Solid, color: "#171a23" },
+        textColor: "#8b95a5",
+        fontFamily: "var(--font-pretendard), 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif",
         fontSize: 11,
         attributionLogo: false,
       },
       grid: {
-        vertLines: { color: "rgba(57, 43, 62, 0.55)" },
-        horzLines: { color: "rgba(57, 43, 62, 0.55)" },
+        vertLines: { color: "rgba(255, 255, 255, 0.05)" },
+        horzLines: { color: "rgba(255, 255, 255, 0.05)" },
       },
       crosshair: {
         mode: CrosshairMode.Normal,
-        vertLine: { color: "rgba(167, 139, 250, 0.5)", width: 1, labelBackgroundColor: "#302435" },
-        horzLine: { color: "rgba(167, 139, 250, 0.5)", width: 1, labelBackgroundColor: "#302435" },
+        vertLine: { color: "rgba(167, 139, 250, 0.45)", width: 1, labelBackgroundColor: "#242937" },
+        horzLine: { color: "rgba(167, 139, 250, 0.45)", width: 1, labelBackgroundColor: "#242937" },
       },
       rightPriceScale: {
-        borderColor: "#392b3e",
+        borderColor: "rgba(255, 255, 255, 0.08)",
         scaleMargins: {
           top: 0.08,
           bottom: showVolume ? 0.25 : 0.06,
         },
       },
       timeScale: {
-        borderColor: "#392b3e",
+        borderColor: "rgba(255, 255, 255, 0.08)",
         timeVisible: isIntraday,
         secondsVisible: false,
         rightOffset: 3,
@@ -348,7 +348,7 @@ function PriceChart({ ticker, range, onRangeChange, height = 370 }: PriceChartPr
           return {
             time,
             value: point.volume ?? 0,
-            color: isUp ? "rgba(229, 87, 85, 0.35)" : "rgba(57, 118, 232, 0.35)",
+            color: isUp ? "rgba(240, 90, 101, 0.34)" : "rgba(92, 162, 245, 0.34)",
           };
         }),
       );
@@ -390,13 +390,13 @@ function PriceChart({ ticker, range, onRangeChange, height = 370 }: PriceChartPr
         data-testid="price-chart-loading"
         style={{
           height,
-          borderRadius: 14,
-          backgroundColor: "#1a141d",
-          border: "1px solid #392b3e",
+          borderRadius: 16,
+          backgroundColor: "#12151d",
+          border: "1px solid rgba(255, 255, 255, 0.08)",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          color: "#a898a7",
+          color: "#8b95a5",
           fontSize: 13,
         }}
       >
@@ -411,13 +411,13 @@ function PriceChart({ ticker, range, onRangeChange, height = 370 }: PriceChartPr
       <div
         style={{
           height,
-          borderRadius: 14,
-          backgroundColor: "#1a141d",
-          border: "1px solid #392b3e",
+          borderRadius: 16,
+          backgroundColor: "#12151d",
+          border: "1px solid rgba(255, 255, 255, 0.08)",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          color: "#a898a7",
+          color: "#8b95a5",
           fontSize: 13,
           padding: 16,
           textAlign: "center",
@@ -434,13 +434,13 @@ function PriceChart({ ticker, range, onRangeChange, height = 370 }: PriceChartPr
       <div
         style={{
           height,
-          borderRadius: 14,
-          backgroundColor: "#1a141d",
-          border: "1px solid #392b3e",
+          borderRadius: 16,
+          backgroundColor: "#12151d",
+          border: "1px solid rgba(255, 255, 255, 0.08)",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          color: "#a898a7",
+          color: "#8b95a5",
           fontSize: 13,
           padding: 16,
           textAlign: "center",
@@ -463,9 +463,9 @@ function PriceChart({ ticker, range, onRangeChange, height = 370 }: PriceChartPr
       style={{
         display: "flex",
         flexDirection: "column",
-        backgroundColor: "#1a141d",
-        color: "#f7eef5",
-        borderRadius: isFullscreen ? 0 : 14,
+        backgroundColor: "#171a23",
+        color: "#f4f6fa",
+        borderRadius: isFullscreen ? 0 : 16,
         overflow: "hidden",
         position: isFullscreen ? "fixed" : "relative",
         top: isFullscreen ? 0 : undefined,
@@ -475,9 +475,7 @@ function PriceChart({ ticker, range, onRangeChange, height = 370 }: PriceChartPr
         width: isFullscreen ? "100vw" : "100%",
         height: isFullscreen ? "100vh" : height,
         zIndex: isFullscreen ? 9999 : 1,
-        border: isFullscreen ? "none" : "1px solid #392b3e",
-        boxShadow: isFullscreen ? "none" : "0 2px 10px rgba(0,0,0,0.05)",
-        fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+        border: isFullscreen ? "none" : "1px solid rgba(255, 255, 255, 0.08)",
       }}
     >
       {/* 1. 상단 툴바 */}
@@ -486,9 +484,9 @@ function PriceChart({ ticker, range, onRangeChange, height = 370 }: PriceChartPr
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          padding: "8px 12px",
-          borderBottom: "1px solid #392b3e",
-          backgroundColor: "#211924",
+          padding: "10px 14px",
+          borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
+          backgroundColor: "#12151d",
           fontSize: 12,
           flexWrap: "wrap",
           gap: 6,
@@ -503,12 +501,12 @@ function PriceChart({ ticker, range, onRangeChange, height = 370 }: PriceChartPr
                 type="button"
                 onClick={() => onRangeChange?.(label)}
                 style={{
-                  padding: "4px 9px",
-                  borderRadius: 6,
+                  padding: "5px 10px",
+                  borderRadius: 8,
                   fontWeight: active ? 700 : 500,
-                  backgroundColor: active ? "rgba(139,92,246,.16)" : "transparent",
-                  color: active ? "#c4b5fd" : "#a898a7",
-                  border: active ? "1px solid #8b5cf6" : "1px solid transparent",
+                  backgroundColor: active ? "rgba(139, 92, 246, 0.16)" : "transparent",
+                  color: active ? "#c4b5fd" : "#8b95a5",
+                  border: active ? "1px solid rgba(167, 139, 250, 0.35)" : "1px solid transparent",
                   cursor: "pointer",
                   fontSize: 12,
                 }}
@@ -519,17 +517,17 @@ function PriceChart({ ticker, range, onRangeChange, height = 370 }: PriceChartPr
           })}
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
           <button
             type="button"
             onClick={() => setChartType(chartType === "candle" ? "line" : "candle")}
             title="차트 형태 변경"
             style={{
-              padding: "4px 8px",
-              borderRadius: 6,
-              backgroundColor: "#302435",
-              color: "#d9cde0",
-              border: "1px solid #392b3e",
+              padding: "5px 9px",
+              borderRadius: 8,
+              backgroundColor: "#1e222e",
+              color: "#d1d6e2",
+              border: "1px solid rgba(255, 255, 255, 0.08)",
               fontSize: 11,
               fontWeight: 600,
               cursor: "pointer",
@@ -543,11 +541,11 @@ function PriceChart({ ticker, range, onRangeChange, height = 370 }: PriceChartPr
             onClick={() => setShowMA(!showMA)}
             title="이동평균선 표시/숨김"
             style={{
-              padding: "4px 8px",
-              borderRadius: 6,
-              backgroundColor: showMA ? "rgba(139,92,246,.16)" : "#302435",
-              border: showMA ? "1px solid #8b5cf6" : "1px solid #392b3e",
-              color: showMA ? "#c4b5fd" : "#a898a7",
+              padding: "5px 9px",
+              borderRadius: 8,
+              backgroundColor: showMA ? "rgba(139, 92, 246, 0.16)" : "#1e222e",
+              border: showMA ? "1px solid rgba(167, 139, 250, 0.35)" : "1px solid rgba(255, 255, 255, 0.08)",
+              color: showMA ? "#c4b5fd" : "#8b95a5",
               fontSize: 11,
               fontWeight: 600,
               cursor: "pointer",
@@ -561,11 +559,11 @@ function PriceChart({ ticker, range, onRangeChange, height = 370 }: PriceChartPr
             onClick={() => setShowVolume(!showVolume)}
             title="거래량 표시/숨김"
             style={{
-              padding: "4px 8px",
-              borderRadius: 6,
-              backgroundColor: showVolume ? "rgba(139,92,246,.16)" : "#302435",
-              border: showVolume ? "1px solid #8b5cf6" : "1px solid #392b3e",
-              color: showVolume ? "#c4b5fd" : "#a898a7",
+              padding: "5px 9px",
+              borderRadius: 8,
+              backgroundColor: showVolume ? "rgba(139, 92, 246, 0.16)" : "#1e222e",
+              border: showVolume ? "1px solid rgba(167, 139, 250, 0.35)" : "1px solid rgba(255, 255, 255, 0.08)",
+              color: showVolume ? "#c4b5fd" : "#8b95a5",
               fontSize: 11,
               fontWeight: 600,
               cursor: "pointer",
@@ -579,11 +577,11 @@ function PriceChart({ ticker, range, onRangeChange, height = 370 }: PriceChartPr
             onClick={() => setIsFullscreen(!isFullscreen)}
             title="전체화면"
             style={{
-              padding: "4px 8px",
-              borderRadius: 6,
-              backgroundColor: "#302435",
-              border: "1px solid #392b3e",
-              color: "#d9cde0",
+              padding: "5px 9px",
+              borderRadius: 8,
+              backgroundColor: "#1e222e",
+              border: "1px solid rgba(255, 255, 255, 0.08)",
+              color: "#d1d6e2",
               fontSize: 12,
               fontWeight: 700,
               cursor: "pointer",
@@ -594,41 +592,41 @@ function PriceChart({ ticker, range, onRangeChange, height = 370 }: PriceChartPr
         </div>
       </div>
 
-      {/* 2. 요약 통계 4칸 스트립 */}
+      {/* 2. 요약 통계 스트립 */}
       {summaryStats && (
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
-            margin: "10px 12px 6px",
-            border: "1px solid #392b3e",
-            borderRadius: 8,
-            backgroundColor: "#211924",
+            gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))",
+            margin: "10px 14px 6px",
+            border: "1px solid rgba(255, 255, 255, 0.08)",
+            borderRadius: 12,
+            backgroundColor: "#12151d",
             overflow: "hidden",
           }}
         >
-          <div style={{ display: "grid", gap: 3, padding: "8px 12px", borderRight: "1px solid #392b3e" }}>
-            <span style={{ color: "#a898a7", fontSize: 10 }}>기간 수익률</span>
+          <div style={{ display: "grid", gap: 3, padding: "8px 12px", borderRight: "1px solid rgba(255, 255, 255, 0.06)" }}>
+            <span style={{ color: "#8b95a5", fontSize: 10 }}>기간 수익률</span>
             <strong style={{ fontSize: 12, color: summaryStats.returnRate >= 0 ? UP_COLOR : DOWN_COLOR, fontWeight: 700 }}>
               {summaryStats.returnRate >= 0 ? "+" : ""}
               {summaryStats.returnRate.toFixed(2)}%
             </strong>
           </div>
-          <div style={{ display: "grid", gap: 3, padding: "8px 12px", borderRight: "1px solid #392b3e" }}>
-            <span style={{ color: "#a898a7", fontSize: 10 }}>기간 최고가</span>
-            <strong style={{ fontSize: 12, color: "#f7eef5", fontWeight: 700 }}>
+          <div style={{ display: "grid", gap: 3, padding: "8px 12px", borderRight: "1px solid rgba(255, 255, 255, 0.06)" }}>
+            <span style={{ color: "#8b95a5", fontSize: 10 }}>기간 최고가</span>
+            <strong style={{ fontSize: 12, color: "#f4f6fa", fontWeight: 700 }}>
               {formatPriceWithUnit(summaryStats.high, currency)}
             </strong>
           </div>
-          <div style={{ display: "grid", gap: 3, padding: "8px 12px", borderRight: "1px solid #392b3e" }}>
-            <span style={{ color: "#a898a7", fontSize: 10 }}>기간 최저가</span>
-            <strong style={{ fontSize: 12, color: "#f7eef5", fontWeight: 700 }}>
+          <div style={{ display: "grid", gap: 3, padding: "8px 12px", borderRight: "1px solid rgba(255, 255, 255, 0.06)" }}>
+            <span style={{ color: "#8b95a5", fontSize: 10 }}>기간 최저가</span>
+            <strong style={{ fontSize: 12, color: "#f4f6fa", fontWeight: 700 }}>
               {formatPriceWithUnit(summaryStats.low, currency)}
             </strong>
           </div>
           <div style={{ display: "grid", gap: 3, padding: "8px 12px" }}>
-            <span style={{ color: "#a898a7", fontSize: 10 }}>평균 거래량</span>
-            <strong style={{ fontSize: 12, color: "#f7eef5", fontWeight: 700 }}>
+            <span style={{ color: "#8b95a5", fontSize: 10 }}>평균 거래량</span>
+            <strong style={{ fontSize: 12, color: "#f4f6fa", fontWeight: 700 }}>
               {formatVolume(summaryStats.avgVolume)}
             </strong>
           </div>
@@ -638,21 +636,21 @@ function PriceChart({ ticker, range, onRangeChange, height = 370 }: PriceChartPr
       {/* 3. 상단 OHLC & 이동평균선 정보 바 */}
       <div
         style={{
-          padding: "6px 14px",
+          padding: "7px 14px",
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
           flexWrap: "wrap",
           gap: 10,
-          borderBottom: "1px solid #392b3e",
-          backgroundColor: "#1a141d",
+          borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
+          backgroundColor: "#171a23",
           fontSize: 11.5,
         }}
       >
         {activePoint && (
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <span style={{ color: "#a898a7" }}>
-              일시: <strong style={{ color: "#f7eef5" }}>{formatDateLabel(activePoint.date)}</strong>
+            <span style={{ color: "#8b95a5" }}>
+              일시: <strong style={{ color: "#f4f6fa" }}>{formatDateLabel(activePoint.date)}</strong>
             </span>
             <span>
               시: <strong style={{ color: activeColor }}>{formatPrice(activePoint.open ?? activePoint.close, currency)}</strong>
@@ -667,16 +665,16 @@ function PriceChart({ ticker, range, onRangeChange, height = 370 }: PriceChartPr
               종: <strong style={{ color: activeColor }}>{formatPrice(activePoint.close, currency)}</strong>
             </span>
             {showVolume && activePoint.volume !== undefined && (
-              <span style={{ color: "#a898a7" }}>
-                거래량: <strong style={{ color: "#0284c7" }}>{formatVolume(activePoint.volume)}</strong>
+              <span style={{ color: "#8b95a5" }}>
+                거래량: <strong style={{ color: "#5ca2f5" }}>{formatVolume(activePoint.volume)}</strong>
               </span>
             )}
           </div>
         )}
 
         {showMA && (
-          <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11 }}>
-            <span style={{ color: "#a898a7" }}>이평선</span>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, flexWrap: "wrap" }}>
+            <span style={{ color: "#8b95a5" }}>이평선</span>
             <span style={{ color: MA5_COLOR, fontWeight: 600 }}>
               5 {maData.ma5[activeIndex] ? formatPrice(maData.ma5[activeIndex]!, currency) : "-"}
             </span>
@@ -707,10 +705,10 @@ function PriceChart({ ticker, range, onRangeChange, height = 370 }: PriceChartPr
           alignItems: "center",
           gap: 12,
           padding: "8px 14px 10px",
-          color: "#a898a7",
-          fontSize: 10,
-          borderTop: "1px solid #392b3e",
-          backgroundColor: "#1a141d",
+          color: "#8b95a5",
+          fontSize: 10.5,
+          borderTop: "1px solid rgba(255, 255, 255, 0.08)",
+          backgroundColor: "#171a23",
           flexWrap: "wrap",
         }}
       >

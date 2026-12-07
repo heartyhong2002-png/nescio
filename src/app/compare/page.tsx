@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import AppShell from "@/components/AppShell";
+import CompanyLogo from "@/components/CompanyLogo";
 import { GlossaryText } from "@/components/GlossaryText";
 import type {
   CompareStockInput,
@@ -240,23 +241,22 @@ function ComparePageContent() {
         <section
           className="card"
           style={{
-            padding: "16px 18px",
-            borderRadius: 16,
+            padding: "20px 22px",
+            borderRadius: 20,
             border: "1px solid var(--line)",
             background: "var(--surface)",
-            marginBottom: 18,
+            marginBottom: 20,
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginBottom: 14 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               <span className="eyebrow">선택 종목 ({selectedTickers.length}/3)</span>
               {selectedTickers.map((t) => (
                 <button
                   key={t}
                   type="button"
-                  className="chip"
+                  className="chip selected"
                   onClick={() => toggleTicker(t)}
-                  style={{ borderColor: "var(--accent)", color: "#ff9ed0", fontWeight: 700 }}
                 >
                   {t} ×
                 </button>
@@ -269,7 +269,7 @@ function ComparePageContent() {
                   type="button"
                   className="chip"
                   onClick={() => setSelectedTickers(preset.tickers)}
-                  style={{ fontSize: 11 }}
+                  style={{ fontSize: 11.5 }}
                 >
                   {preset.label}
                 </button>
@@ -277,10 +277,10 @@ function ComparePageContent() {
             </div>
           </div>
 
-          <div className="search-field" style={{ marginBottom: 10 }}>
-            🔍
+          <div className="search-field" style={{ marginBottom: 12 }}>
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></svg>
             <input
-              placeholder="비교할 종목 검색 (예: 엔비디아, 삼성전자, TSMC, AAPL, 7203.T...)"
+              placeholder="비교할 종목 검색 (예: 엔비디아, 삼성전자, TSMC, AAPL, 7203.T)"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
@@ -360,14 +360,17 @@ function ComparePageContent() {
                 <tr style={{ borderBottom: "1px solid var(--line)" }}>
                   <th style={{ textAlign: "left", padding: "10px 8px", color: "var(--muted)", fontWeight: 600 }}>지표</th>
                   {items.map((item) => (
-                    <th key={item.ticker} style={{ textAlign: "right", padding: "10px 8px" }}>
+                    <th key={item.ticker} style={{ textAlign: "right", padding: "12px 10px" }}>
                       <Link
                         href={`/stock/${encodeURIComponent(item.ticker)}?name=${encodeURIComponent(item.name)}`}
-                        style={{ color: "inherit", textDecoration: "none" }}
+                        style={{ color: "inherit", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 10, justifyContent: "flex-end" }}
                       >
-                        <div style={{ fontSize: 14, fontWeight: 700 }}>{item.name}</div>
-                        <div className="muted" style={{ fontSize: 11, fontWeight: 500 }}>
-                          {item.ticker} · {getMarketBadgeLabel(item.market, item.ticker)}
+                        <CompanyLogo name={item.name} ticker={item.ticker} size={32} />
+                        <div style={{ textAlign: "right" }}>
+                          <div style={{ fontSize: 14, fontWeight: 700 }}>{item.name}</div>
+                          <div className="muted" style={{ fontSize: 11, fontWeight: 500 }}>
+                            {item.ticker} · {getMarketBadgeLabel(item.market, item.ticker)}
+                          </div>
                         </div>
                       </Link>
                     </th>
@@ -448,17 +451,8 @@ function ComparePageContent() {
 
         {/* AI 비교평 */}
         {(aiLoading || aiComparison) && (
-          <section
-            className="card"
-            style={{
-              padding: "16px 18px",
-              borderRadius: 16,
-              border: "1px solid rgba(167, 139, 250, 0.28)",
-              background: "rgba(32, 23, 43, 0.78)",
-              marginBottom: 20,
-            }}
-          >
-            <div className="eyebrow" style={{ marginBottom: 6 }}>AI COMPARISON BRIEF</div>
+          <section className="card intel-card">
+            <div className="eyebrow" style={{ marginBottom: 8 }}>AI COMPARISON BRIEF</div>
             {aiLoading ? (
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 <div className="skeleton" style={{ height: 18, width: "55%", borderRadius: 6 }} />
@@ -466,29 +460,32 @@ function ComparePageContent() {
               </div>
             ) : aiComparison ? (
               <>
-                <h2 style={{ margin: "0 0 8px", fontSize: 16, fontWeight: 700 }}>{aiComparison.headline}</h2>
-                <p style={{ margin: "0 0 14px", fontSize: 13, lineHeight: 1.65, color: "var(--ink-soft)" }}>
+                <h2 style={{ margin: "0 0 8px", fontSize: 17, fontWeight: 700 }}>{aiComparison.headline}</h2>
+                <p style={{ margin: "0 0 16px", fontSize: 13.5, lineHeight: 1.65, color: "var(--ink-soft)" }}>
                   <GlossaryText text={aiComparison.summary} />
                 </p>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12 }}>
                   {aiComparison.highlights.map((h) => (
                     <div
                       key={h.ticker}
                       style={{
-                        padding: "12px 14px",
-                        borderRadius: 12,
+                        padding: "14px 16px",
+                        borderRadius: 16,
                         border: "1px solid var(--line)",
-                        background: "rgba(255, 255, 255, 0.03)",
+                        background: "var(--surface-sunken)",
                       }}
                     >
-                      <div style={{ fontSize: 13.5, fontWeight: 700, marginBottom: 6 }}>
-                        {h.name} <span className="muted" style={{ fontSize: 11 }}>({h.ticker})</span>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+                        <CompanyLogo name={h.name} ticker={h.ticker} size={28} />
+                        <div style={{ fontSize: 14, fontWeight: 700 }}>
+                          {h.name} <span className="muted" style={{ fontSize: 11.5, fontWeight: 500 }}>({h.ticker})</span>
+                        </div>
                       </div>
-                      <div style={{ fontSize: 12, lineHeight: 1.55, marginBottom: 4 }}>
+                      <div style={{ fontSize: 12.5, lineHeight: 1.6, marginBottom: 4 }}>
                         <strong style={{ color: "#34d399" }}>강점</strong> · <GlossaryText text={h.strength} />
                       </div>
-                      <div style={{ fontSize: 12, lineHeight: 1.55 }}>
-                        <strong style={{ color: "#f87171" }}>유의</strong> · <GlossaryText text={h.caution} />
+                      <div style={{ fontSize: 12.5, lineHeight: 1.6 }}>
+                        <strong style={{ color: "var(--up)" }}>유의</strong> · <GlossaryText text={h.caution} />
                       </div>
                     </div>
                   ))}
@@ -524,17 +521,17 @@ function ComparePageContent() {
               {balance.isConcentrated && balance.concentrationAlert && (
                 <div
                   style={{
-                    padding: "10px 12px",
-                    borderRadius: 10,
-                    background: "rgba(239, 68, 68, 0.12)",
-                    border: "1px solid rgba(239, 68, 68, 0.3)",
-                    color: "#fca5a5",
-                    fontSize: 12.5,
+                    padding: "12px 14px",
+                    borderRadius: 12,
+                    background: "rgba(240, 90, 101, 0.12)",
+                    border: "1px solid rgba(240, 90, 101, 0.28)",
+                    color: "#fda4af",
+                    fontSize: 13,
                     fontWeight: 600,
-                    marginBottom: 14,
+                    marginBottom: 16,
                   }}
                 >
-                  ⚠️ {balance.concentrationAlert}
+                  쏠림 주의 · {balance.concentrationAlert}
                 </div>
               )}
 
@@ -566,7 +563,7 @@ function ComparePageContent() {
                           <strong>{s.percent}% ({s.count}개)</strong>
                         </div>
                         <div style={{ height: 6, borderRadius: 999, background: "rgba(255,255,255,0.08)", overflow: "hidden" }}>
-                          <div style={{ width: `${s.percent}%`, height: "100%", background: "#f36fba", borderRadius: 999 }} />
+                          <div style={{ width: `${s.percent}%`, height: "100%", background: "#8b5cf6", borderRadius: 999 }} />
                         </div>
                       </div>
                     ))}

@@ -27,19 +27,19 @@ CSS 기준: [`src/app/globals.css`](../src/app/globals.css) (`.intelligence-page
 
 | Token Name | Value | Usage |
 | :--- | :--- | :--- |
-| `--bg` | `#100b18` | 다크 인텔리전스 앱 루트 배경 |
-| `--surface` | `#1b1324` | 기본 카드·패널 표면 (`.intel-card`, `.company-card`, `.stock-consensus-panel`) |
-| `--surface-sunken` | `#160f20` | 중첩 요약 바·보조 셀·툴바 (`.stock-consensus-summary`, `.stock-consensus-dist`) |
-| `--ink` | `#f8f2fa` | 주 텍스트·제목·시세 수치 |
-| `--ink-soft` | `#ded2e2` | 본문 보조 텍스트 |
-| `--muted` | `#b8a9bb` | 레이블·메타정보·캡션 |
-| `--line` | `rgba(233, 208, 244, 0.13)` | 기본 1px 보더·구분선 |
-| `--line-strong` | `rgba(233, 208, 244, 0.25)` | 호버/활성 경계·게이지 트랙 |
-| `--accent` / `--intel-accent` | `#f35bae` / `#f36fba` | 포커스 링·활성 포인트·포인트 보더 |
-| `--intel-accent-text` | `#ff9ed0` | 다크 뱃지·액티브 텍스트 고대비 핑크 |
-| `--intel-accent-soft` | `rgba(243, 111, 186, 0.12)` | 다크 핑크 틴트 배지 배경 |
-| `--intel-accent-border` | `rgba(243, 111, 186, 0.28)` | 다크 핑크 틴트 배지 보더 |
-| `--up` / `--down` | `#ff6572` / `#65a8ff` | 한국식 상승(코랄 레드) · 하락(블루) |
+| `--bg` | `#0f1117` | 다크 인텔리전스 앱 루트 배경 (딥 슬레이트 오프블랙) |
+| `--surface` | `#171a23` | 기본 카드·패널 표면 (`.intel-card`, `.stock-consensus-panel`, `.dashboard-watchlist`) |
+| `--surface-sunken` | `#12151d` | 중첩 요약 바·보조 셀·차트 툴바 (`.ceo-card`, `.stock-consensus-summary`) |
+| `--ink` | `#f4f6fa` | 주 텍스트·제목·시세 수치 |
+| `--ink-soft` | `#d1d6e2` | 본문 보조 텍스트 |
+| `--muted` | `#8b95a5` | 레이블·메타정보·캡션 |
+| `--line` | `rgba(255, 255, 255, 0.08)` | 기본 1px 헤어라인 경계선 |
+| `--line-strong` | `rgba(255, 255, 255, 0.15)` | 호버/포커스 경계·게이지 트랙 |
+| `--accent` / `--intel-accent` | `#8b5cf6` (`--accent-dark: #7c3aed`) | 시그니처 바이올렛 버튼·활성 탭·포커스 포인트 |
+| `--intel-accent-text` | `#c4b5fd` | 다크 표면 고대비 라벤더 텍스트 |
+| `--intel-accent-soft` | `rgba(139, 92, 246, 0.12)` | 다크 바이올렛 틴트 배지 배경 |
+| `--intel-accent-border` | `rgba(167, 139, 250, 0.28)` | 다크 바이올렛 틴트 보더 |
+| `--up` / `--down` | `#f05a65` / `#5ca2f5` | 한국식 상승(코랄 레드) · 하락(블루) |
 | Semantic Positive / Neutral (Dark) | `#34d399` / `#fbbf24` | 다크 표면 배지 고대비 에메랄드·앰버 (`StockMultiSignalCard`, `/ipo`) |
 
 ---

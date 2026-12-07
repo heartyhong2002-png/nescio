@@ -46,7 +46,7 @@ export default function IpoDetailPage({ params }: { params: Promise<{ corpCode: 
   const peerAndMarketCap = ipo
     ? [ipo.companyInfo?.peerCompanies ? `비교기업: ${ipo.companyInfo.peerCompanies}` : null, ipo.companyInfo?.marketCapEstimate]
         .filter(Boolean)
-        .join(" · ") || (ipo.offerAmount ? `공모총액 ${formatAmountCompact(ipo.offerAmount)}원` : null)
+        .join(" · ") || (ipo.offerAmount ? `공모총액 ${formatAmountCompact(ipo.offerAmount)}` : null)
     : null;
 
   return (
@@ -72,7 +72,7 @@ export default function IpoDetailPage({ params }: { params: Promise<{ corpCode: 
               </div>
               {ipo.aiAnalysis && (
                 <span className="pill filled">
-                  🤖 {ipo.aiAnalysis.verdictLabel} · {ipo.aiAnalysis.score}점
+                  {ipo.aiAnalysis.verdictLabel} · {ipo.aiAnalysis.score}점
                 </span>
               )}
             </header>
@@ -139,7 +139,7 @@ export default function IpoDetailPage({ params }: { params: Promise<{ corpCode: 
                 label="최소 청약 (증거금 50%)"
                 value={
                   ipo.minSubscriptionShares && ipo.minSubscriptionDeposit
-                    ? `${ipo.minSubscriptionShares}주 · ${formatAmountCompact(ipo.minSubscriptionDeposit)}원${
+                    ? `${ipo.minSubscriptionShares}주 · ${formatAmountCompact(ipo.minSubscriptionDeposit)}${
                         !ipo.confirmedPrice ? " (희망상단 기준)" : ""
                       }`
                     : null
@@ -265,7 +265,7 @@ export default function IpoDetailPage({ params }: { params: Promise<{ corpCode: 
                     <span>
                       최소 증거금{" "}
                       {item.minSubscriptionDeposit !== null && item.minSubscriptionDeposit !== undefined
-                        ? `${formatAmountCompact(item.minSubscriptionDeposit)}원`
+                        ? `${formatAmountCompact(item.minSubscriptionDeposit)}`
                         : "공고 확인"}
                     </span>
                     <span>청약 한도 {item.subscriptionLimit ?? "일반청약 배정물량 내"}</span>

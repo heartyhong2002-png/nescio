@@ -1,11 +1,12 @@
 "use client";
+/* eslint-disable @next/next/no-img-element -- CEO portraits come from verified Wikimedia Commons URLs with onError monogram fallback. */
 
 import { memo, useEffect, useState } from "react";
 import { GlossaryText } from "@/components/GlossaryText";
 import type { CompanyProfileData } from "@/lib/company-profile-helpers";
 import { safeExternalUrl } from "@/lib/security";
 
-type ProfileState = {
+export type CompanyProfileState = {
   ticker: string;
   loading: boolean;
   data: CompanyProfileData | null;
@@ -13,21 +14,15 @@ type ProfileState = {
 
 const INITIAL_VISIBLE_PRODUCTS = 4;
 
-export const CompanyProfileCard = memo(function CompanyProfileCard({
-  ticker,
-  name,
-}: {
-  ticker: string;
-  name?: string;
-}) {
-  const [state, setState] = useState<ProfileState>({
+export function useCompanyProfile(ticker: string, name?: string): CompanyProfileState {
+  const [state, setState] = useState<CompanyProfileState>({
     ticker: "",
     loading: true,
     data: null,
   });
-  const [expandedForTicker, setExpandedForTicker] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!ticker) return;
     let cancelled = false;
     const query = name ? `?name=${encodeURIComponent(name)}` : "";
     fetch(`/api/stock/${encodeURIComponent(ticker)}/profile${query}`)
@@ -45,24 +40,80 @@ export const CompanyProfileCard = memo(function CompanyProfileCard({
     };
   }, [ticker, name]);
 
-  const isCurrent = state.ticker === ticker;
-  if (!isCurrent || state.loading) {
+  return state.ticker === ticker ? state : { ticker, loading: true, data: null };
+}
+
+function getInitials(ceoName: string | null | undefined, companyName: string): string {
+  const raw = (ceoName ?? "").trim();
+  if (!raw) return companyName.trim().slice(0, 1) || "C";
+  if (/^[A-Za-z.\-\s']+$/.test(raw)) {
+    const parts = raw.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) {
+      return `${parts[0][0] ?? ""}${parts[parts.length - 1][0] ?? ""}`.toUpperCase();
+    }
+    return raw.slice(0, 2).toUpperCase();
+  }
+  return raw.slice(0, 1);
+}
+
+function CeoAvatarInner({
+  src,
+  alt,
+  initials,
+}: {
+  src?: string;
+  alt: string;
+  initials: string;
+}) {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  return (
+    <div className="ceo-avatar" aria-label={alt}>
+      {src && !imgFailed ? (
+        <img
+          src={src}
+          alt={alt}
+          className="ceo-avatar-img"
+          onError={() => setImgFailed(true)}
+        />
+      ) : (
+        <span aria-hidden="true">{initials}</span>
+      )}
+    </div>
+  );
+}
+
+export const CompanyProfileCard = memo(function CompanyProfileCard({
+  ticker,
+  name,
+  prefetched,
+}: {
+  ticker: string;
+  name?: string;
+  prefetched?: CompanyProfileState;
+}) {
+  const internalState = useCompanyProfile(prefetched ? "" : ticker, name);
+  const state = prefetched ?? internalState;
+  const [expandedForTicker, setExpandedForTicker] = useState<string | null>(null);
+
+  if (state.loading) {
     return (
       <section className="card intel-card" aria-label="기업 개요 불러오는 중">
-        <div className="eyebrow" style={{ marginBottom: 6 }}>
+        <div className="eyebrow" style={{ marginBottom: 10 }}>
           COMPANY OVERVIEW
         </div>
-        <div className="skeleton" style={{ height: 22, width: "42%", borderRadius: 6, marginBottom: 14 }} />
-        <div className="skeleton" style={{ height: 18, width: "92%", borderRadius: 6, marginBottom: 8 }} />
-        <div className="skeleton" style={{ height: 18, width: "74%", borderRadius: 6, marginBottom: 14 }} />
-        <div className="skeleton" style={{ height: 74, borderRadius: 12, marginBottom: 14 }} />
-        <div className="company-product-grid" style={{ marginBottom: 14 }}>
-          <div className="skeleton" style={{ height: 68, borderRadius: 12 }} />
-          <div className="skeleton" style={{ height: 68, borderRadius: 12 }} />
-          <div className="skeleton" style={{ height: 68, borderRadius: 12 }} />
-          <div className="skeleton" style={{ height: 68, borderRadius: 12 }} />
+        <div style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: 18 }}>
+          <div className="skeleton" style={{ width: 54, height: 54, borderRadius: "50%" }} />
+          <div style={{ flex: 1, display: "grid", gap: 8 }}>
+            <div className="skeleton" style={{ height: 18, width: "36%" }} />
+            <div className="skeleton" style={{ height: 16, width: "86%" }} />
+          </div>
         </div>
-        <div className="skeleton" style={{ height: 34, borderRadius: 10 }} />
+        <div className="skeleton" style={{ height: 76, borderRadius: 14, marginBottom: 16 }} />
+        <div className="company-product-grid">
+          <div className="skeleton" style={{ height: 74, borderRadius: 14 }} />
+          <div className="skeleton" style={{ height: 74, borderRadius: 14 }} />
+        </div>
       </section>
     );
   }
@@ -71,17 +122,19 @@ export const CompanyProfileCard = memo(function CompanyProfileCard({
   if (!data) {
     return (
       <section className="card intel-card intel-card--compact" aria-label="기업 개요">
-        <div className="eyebrow" style={{ marginBottom: 4 }}>
+        <div className="eyebrow" style={{ marginBottom: 6 }}>
           COMPANY OVERVIEW
         </div>
-        <div className="muted" style={{ fontSize: 13 }}>
-          기업 개요 정보를 일시적으로 불러오지 못했어요. 아래 밸류체인 및 시그널 정보는 계속 확인할 수 있습니다.
+        <div className="muted" style={{ fontSize: 13.5 }}>
+          기업 개요 정보를 일시적으로 불러오지 못했어요. 밸류체인 정보는 아래에서 계속 확인할 수 있습니다.
         </div>
       </section>
     );
   }
 
   const websiteUrl = safeExternalUrl(data.website);
+  const ceoImageUrl = safeExternalUrl(data.ceoImageUrl);
+  const initials = getInitials(data.ceo, data.name);
   const productDetails = Array.isArray(data.productDetails) ? data.productDetails : [];
   const showAllProducts = expandedForTicker === ticker;
   const visibleProducts =
@@ -95,7 +148,7 @@ export const CompanyProfileCard = memo(function CompanyProfileCard({
       ? { label: "업종 · 산업", value: [data.sector, data.industry].filter(Boolean).join(" · ") }
       : null,
     data.headquarters ? { label: "본사 위치", value: data.headquarters } : null,
-    data.ceo ? { label: "대표자(CEO)", value: data.ceo } : null,
+    data.ceo ? { label: "대표이사", value: data.ceo } : null,
     data.employees ? { label: "임직원 수", value: `${data.employees.toLocaleString("ko-KR")}명` } : null,
   ].filter((item): item is { label: string; value: string } => item !== null);
 
@@ -104,7 +157,7 @@ export const CompanyProfileCard = memo(function CompanyProfileCard({
       <div className="intel-card-head">
         <div>
           <div className="eyebrow" style={{ marginBottom: 4 }}>
-            COMPANY OVERVIEW
+            COMPANY &amp; LEADERSHIP
           </div>
           <h2 id="company-profile-title" className="intel-card-title">
             이 회사는 뭐 하는 곳인가요?
@@ -117,23 +170,38 @@ export const CompanyProfileCard = memo(function CompanyProfileCard({
         )}
       </div>
 
-      <p style={{ margin: "0 0 12px", fontSize: 13.5, lineHeight: 1.65, fontWeight: 500 }}>
-        <GlossaryText text={data.oneLiner} />
-      </p>
+      {/* CEO 프로필 + 쉬운 1~2줄 기업 소개 */}
+      <div className="ceo-card" aria-label="이 회사를 이끄는 사람">
+        <CeoAvatarInner
+          key={`${ticker}:${ceoImageUrl ?? ""}`}
+          src={ceoImageUrl}
+          alt={data.ceo ? `${data.ceo} 대표이사` : `${data.name} 대표`}
+          initials={initials}
+        />
+        <div className="ceo-card-copy">
+          <div className="ceo-card-header">
+            <span className="ceo-card-name">{data.ceo || `${data.name} 경영진`}</span>
+            <span className="ceo-card-role">{data.ceo ? "이 회사를 이끄는 CEO" : "기업 대표 정보"}</span>
+          </div>
+          <p className="ceo-card-oneliner">
+            <GlossaryText text={data.oneLiner} />
+          </p>
+        </div>
+      </div>
 
       <div className="company-revenue-box">
-        <div className="company-sub-label" style={{ marginBottom: 5 }}>
-          어떻게 돈을 버나요? (수익 모델)
+        <div className="company-sub-label" style={{ marginBottom: 6 }}>
+          어떻게 돈을 버나요?
         </div>
-        <div style={{ fontSize: 13, lineHeight: 1.65 }}>
+        <div style={{ fontSize: 13.5, lineHeight: 1.65, color: "var(--ink)" }}>
           <GlossaryText text={data.revenueModel} />
         </div>
       </div>
 
       {productDetails.length > 0 ? (
-        <div style={{ marginBottom: data.businessSegments.length > 0 || metaItems.length > 0 ? 14 : 0 }}>
+        <div style={{ marginBottom: data.businessSegments.length > 0 || metaItems.length > 0 ? 18 : 0 }}>
           <div className="company-product-header">
-            <div className="company-sub-label">직접 판매·서비스하는 대표 상품 · IP</div>
+            <div className="company-sub-label">대표 제품 · 브랜드 · IP</div>
             {hasMoreProducts && (
               <button
                 type="button"
@@ -161,8 +229,8 @@ export const CompanyProfileCard = memo(function CompanyProfileCard({
         </div>
       ) : (
         data.flagshipProducts.length > 0 && (
-          <div style={{ marginBottom: data.businessSegments.length > 0 || metaItems.length > 0 ? 12 : 0 }}>
-            <div className="company-sub-label" style={{ marginBottom: 7 }}>
+          <div style={{ marginBottom: data.businessSegments.length > 0 || metaItems.length > 0 ? 16 : 0 }}>
+            <div className="company-sub-label" style={{ marginBottom: 8 }}>
               주력 제품 · 서비스
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
@@ -177,8 +245,8 @@ export const CompanyProfileCard = memo(function CompanyProfileCard({
       )}
 
       {data.businessSegments.length > 0 && (
-        <div style={{ marginBottom: metaItems.length > 0 ? 14 : 0 }}>
-          <div className="company-sub-label" style={{ marginBottom: 7 }}>
+        <div style={{ marginBottom: metaItems.length > 0 ? 16 : 0 }}>
+          <div className="company-sub-label" style={{ marginBottom: 8 }}>
             주요 사업 부문
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
@@ -194,9 +262,9 @@ export const CompanyProfileCard = memo(function CompanyProfileCard({
       {metaItems.length > 0 && (
         <div className="company-meta-grid">
           {metaItems.map((item) => (
-            <div key={item.label} style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-              <span style={{ fontSize: 11, color: "var(--muted)" }}>{item.label}</span>
-              <span style={{ fontSize: 12.5, fontWeight: 600 }}>{item.value}</span>
+            <div key={item.label} style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+              <span style={{ fontSize: 11.5, color: "var(--muted)" }}>{item.label}</span>
+              <span style={{ fontSize: 13, fontWeight: 600, color: "var(--ink)" }}>{item.value}</span>
             </div>
           ))}
         </div>

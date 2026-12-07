@@ -19,7 +19,7 @@ function CauseBriefingContent() {
   const displayName = analysis?.stock.name ?? name ?? ticker;
 
   return (
-    <AppShell narrow>
+    <AppShell narrow variant="intelligence">
       <div className="back-row">
         <Link href={`/stock/${ticker}?name=${encodeURIComponent(displayName)}`}>← {displayName} 브리핑</Link>
       </div>

@@ -6,11 +6,11 @@ import { useLastViewedStock } from "@/lib/last-stock";
 import { useWatchlist } from "@/lib/storage";
 
 const DEFAULT_ITEMS = [
-  { href: "/", label: "브리핑", icon: "🏠" },
-  { href: "/stock", label: "종목", icon: "📈" },
-  { href: "/compare", label: "비교", icon: "⚖️" },
-  { href: "/watchlist/add", label: "관심", icon: "★" },
-  { href: "/my", label: "마이", icon: "👤" },
+  { href: "/", label: "브리핑", icon: "grid" },
+  { href: "/stock", label: "종목", icon: "chart" },
+  { href: "/compare", label: "비교", icon: "compare" },
+  { href: "/watchlist/add", label: "관심", icon: "star" },
+  { href: "/my", label: "마이", icon: "user" },
 ] as const;
 
 const INTELLIGENCE_ITEMS = [
@@ -23,8 +23,10 @@ const INTELLIGENCE_ITEMS = [
   { href: "/my", label: "마이", icon: "user" },
 ] as const;
 
-function NavIcon({ name }: { name: (typeof INTELLIGENCE_ITEMS)[number]["icon"] }) {
-  const paths = {
+type IconName = "grid" | "chart" | "compare" | "star" | "calendar" | "globe" | "landmark" | "user";
+
+function NavIcon({ name }: { name: IconName }) {
+  const paths: Record<IconName, React.ReactNode> = {
     grid: <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>,
     chart: <path d="M4 19V9M10 19V5M16 19v-7M22 19H2" />,
     compare: <><path d="M8 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3" /><path d="M16 3h3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-3" /><path d="M12 20V4" /></>,
@@ -48,37 +50,12 @@ export default function BottomNav({ variant = "default" }: { variant?: "default"
   const lastStock = useLastViewedStock();
   const targetStock = lastStock ?? watchlist[0] ?? { ticker: "005930", name: "삼성전자" };
   const stockHref = `/stock/${encodeURIComponent(targetStock.ticker)}?name=${encodeURIComponent(targetStock.name)}`;
-
-  if (variant === "intelligence") {
-    return (
-      <nav className="bottom-nav intelligence-bottom-nav" aria-label="하단 메뉴">
-        <div className="bottom-nav-inner">
-          {INTELLIGENCE_ITEMS.map((item) => {
-            const href = item.href === "/stock" ? stockHref : item.href;
-            const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
-            return (
-              <Link
-                key={item.href}
-                href={href}
-                className={`bottom-nav-item ${active ? "active" : ""}`}
-                aria-current={active ? "page" : undefined}
-              >
-                <span className="bottom-nav-icon">
-                  <NavIcon name={item.icon} />
-                </span>
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
-        </div>
-      </nav>
-    );
-  }
+  const items = variant === "intelligence" ? INTELLIGENCE_ITEMS : DEFAULT_ITEMS;
 
   return (
-    <nav className="bottom-nav" aria-label="하단 메뉴">
+    <nav className={`bottom-nav${variant === "intelligence" ? " intelligence-bottom-nav" : ""}`} aria-label="하단 메뉴">
       <div className="bottom-nav-inner">
-        {DEFAULT_ITEMS.map((item) => {
+        {items.map((item) => {
           const href = item.href === "/stock" ? stockHref : item.href;
           const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
           return (
@@ -88,7 +65,9 @@ export default function BottomNav({ variant = "default" }: { variant?: "default"
               className={`bottom-nav-item ${active ? "active" : ""}`}
               aria-current={active ? "page" : undefined}
             >
-              <span className="bottom-nav-icon">{item.icon}</span>
+              <span className="bottom-nav-icon">
+                <NavIcon name={item.icon} />
+              </span>
               <span>{item.label}</span>
             </Link>
           );

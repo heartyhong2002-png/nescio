@@ -56,26 +56,18 @@ export function GlossaryText({ text, className }: GlossaryTextProps) {
           onClick={() => setActiveEntry(null)}
           className="glossary-backdrop"
         >
-          <div
-            onClick={(event) => event.stopPropagation()}
-            className="glossary-dialog"
-            style={{
-              border: "1px solid #392b3e",
-              background: "#1a141d",
-              color: "#f7eef5",
-            }}
-          >
+          <div onClick={(event) => event.stopPropagation()} className="glossary-dialog">
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                <strong style={{ fontSize: 16, color: "#f7eef5" }}>{activeEntry.term}</strong>
+                <strong style={{ fontSize: 16, color: "var(--ink)" }}>{activeEntry.term}</strong>
                 <span
                   style={{
                     fontSize: 11,
                     fontWeight: 600,
                     padding: "2px 8px",
                     borderRadius: 999,
-                    background: "rgba(139, 92, 246, 0.16)",
-                    color: "#c4b5fd",
+                    background: "var(--accent-soft)",
+                    color: "var(--intel-accent-text, var(--accent))",
                   }}
                 >
                   {activeEntry.category}
@@ -91,22 +83,22 @@ export function GlossaryText({ text, className }: GlossaryTextProps) {
               </button>
             </div>
 
-            <p style={{ margin: "12px 0 0", fontSize: 13.5, lineHeight: 1.6, color: "#f7eef5" }}>
+            <p style={{ margin: "14px 0 0", fontSize: 14, lineHeight: 1.65, color: "var(--ink)" }}>
               {activeEntry.shortDesc}
             </p>
             <div
               style={{
-                marginTop: 12,
-                padding: "10px 12px",
-                borderRadius: 8,
-                borderLeft: "2px solid #f36fba",
-                background: "#211924",
-                fontSize: 12.5,
-                lineHeight: 1.55,
-                color: "#c9bcc8",
+                marginTop: 14,
+                padding: "12px 14px",
+                borderRadius: 12,
+                borderLeft: "3px solid var(--accent)",
+                background: "var(--surface-sunken)",
+                fontSize: 13,
+                lineHeight: 1.6,
+                color: "var(--ink-soft)",
               }}
             >
-              <strong style={{ display: "block", marginBottom: 4, fontSize: 11, color: "#f36fba" }}>
+              <strong style={{ display: "block", marginBottom: 4, fontSize: 11, color: "var(--intel-accent-text, var(--accent))" }}>
                 쉬운 예시
               </strong>
               {activeEntry.example}

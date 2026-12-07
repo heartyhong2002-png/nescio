@@ -43,11 +43,18 @@ export default function CauseDetailView({ analysis, cause }: { analysis: Analysi
       </div>
 
       {cause.conclusion && (
-        <div className="card-outline" style={{ border: "1.5px solid var(--accent)", marginBottom: 22 }}>
-          <div className="eyebrow" style={{ marginBottom: 6 }}>
+        <div
+          className="card-outline"
+          style={{
+            border: "1px solid var(--intel-accent-border, var(--accent))",
+            background: "var(--accent-soft)",
+            marginBottom: 22,
+          }}
+        >
+          <div className="eyebrow" style={{ marginBottom: 6, color: "var(--intel-accent-text, var(--accent))" }}>
             한 줄로 말하면
           </div>
-          <div style={{ fontSize: 14, fontWeight: 500, lineHeight: 1.6 }}>
+          <div style={{ fontSize: 14.5, fontWeight: 600, lineHeight: 1.65, color: "var(--ink)" }}>
             <GlossaryText text={cause.conclusion} />
           </div>
         </div>

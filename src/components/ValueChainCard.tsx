@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { memo, useEffect, useState } from "react";
+import CompanyLogo from "@/components/CompanyLogo";
 import { changeArrow, changeDirection, formatPriceWithUnit, getMarketBadgeLabel } from "@/lib/format";
 import type { StockValueChainResponse } from "@/lib/value-chain";
 
@@ -33,10 +34,10 @@ export const ValueChainCard = memo(function ValueChainCard({ ticker }: { ticker:
   if (loading) {
     return (
       <section className="card intel-card intel-card--compact" aria-label="글로벌 밸류체인 불러오는 중">
-        <div className="eyebrow" style={{ marginBottom: 8 }}>
+        <div className="eyebrow" style={{ marginBottom: 10 }}>
           GLOBAL VALUE CHAIN
         </div>
-        <div className="skeleton" style={{ height: 96, borderRadius: 10 }} />
+        <div className="skeleton" style={{ height: 104, borderRadius: 14 }} />
       </section>
     );
   }
@@ -47,10 +48,10 @@ export const ValueChainCard = memo(function ValueChainCard({ ticker }: { ticker:
     <section className="card intel-card intel-card--compact" aria-label="글로벌 밸류체인 연관 종목">
       <div className="intel-card-head">
         <div>
-          <div className="eyebrow" style={{ marginBottom: 3 }}>
+          <div className="eyebrow" style={{ marginBottom: 4 }}>
             GLOBAL VALUE CHAIN
           </div>
-          <h3 className="intel-card-title" style={{ fontSize: 15 }}>
+          <h3 className="intel-card-title">
             {data.themeLabel ?? "글로벌 밸류체인 연관 종목"}
           </h3>
         </div>
@@ -65,8 +66,8 @@ export const ValueChainCard = memo(function ValueChainCard({ ticker }: { ticker:
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fill, minmax(175px, 1fr))",
-          gap: 10,
+          gridTemplateColumns: "repeat(auto-fill, minmax(195px, 1fr))",
+          gap: 12,
         }}
       >
         {data.related.map((node) => {
@@ -78,30 +79,32 @@ export const ValueChainCard = memo(function ValueChainCard({ ticker }: { ticker:
               style={{
                 display: "flex",
                 flexDirection: "column",
-                gap: 5,
-                padding: "11px 12px",
-                borderRadius: 12,
+                gap: 8,
+                padding: "14px 16px",
+                borderRadius: 16,
                 border: "1px solid var(--line)",
-                background: "rgba(255, 255, 255, 0.025)",
+                background: "var(--surface-sunken)",
                 color: "inherit",
                 textDecoration: "none",
               }}
             >
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-                <span style={{ fontSize: 10, color: "var(--muted)" }}>
-                  {getMarketBadgeLabel(node.market, node.ticker)}
-                </span>
-                <span style={{ fontSize: 10, color: "var(--muted)", fontFamily: "monospace" }}>
-                  {node.ticker}
-                </span>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+                <CompanyLogo name={node.name} ticker={node.ticker} size={32} />
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ fontSize: 13.5, fontWeight: 700, lineHeight: 1.35, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {node.name}
+                  </div>
+                  <div className="muted" style={{ fontSize: 11 }}>
+                    {getMarketBadgeLabel(node.market, node.ticker)} · {node.ticker}
+                  </div>
+                </div>
               </div>
-              <div style={{ fontSize: 13, fontWeight: 700, lineHeight: 1.35 }}>{node.name}</div>
-              <div className="muted" style={{ fontSize: 11, lineHeight: 1.4 }}>{node.relationLabel}</div>
+              <div className="muted" style={{ fontSize: 12, lineHeight: 1.45 }}>{node.relationLabel}</div>
               {node.close !== undefined && node.close !== null && (
-                <div style={{ display: "flex", alignItems: "baseline", gap: 6, marginTop: 2 }}>
-                  <strong style={{ fontSize: 12.5 }}>{formatPriceWithUnit(node.close, node.currency)}</strong>
+                <div style={{ display: "flex", alignItems: "baseline", gap: 6, marginTop: "auto" }} className="tabular-nums">
+                  <strong style={{ fontSize: 13.5 }}>{formatPriceWithUnit(node.close, node.currency)}</strong>
                   {node.changeRate !== undefined && node.changeRate !== null && (
-                    <span className={`price-${dir}`} style={{ fontSize: 11, fontWeight: 700 }}>
+                    <span className={`price-${dir}`} style={{ fontSize: 12, fontWeight: 600 }}>
                       {changeArrow(node.changeRate)} {Math.abs(node.changeRate).toFixed(2)}%
                     </span>
                   )}

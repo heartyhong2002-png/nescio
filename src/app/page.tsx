@@ -4,17 +4,16 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import AppShell from "@/components/AppShell";
-import DashboardIntradayChart from "@/components/DashboardIntradayChart";
+import CompanyLogo from "@/components/CompanyLogo";
 import { DailyQuizCard, MorningBriefingCard, UpcomingCalendarCard } from "@/components/HomeContentWidgets";
 import { LiveSparkline } from "@/components/LiveSparkline";
 import {
   COUNTRY_FILTERS,
   changeArrow,
-  changeEmoji,
   changeDirection,
-  formatCurrencyLabel,
   formatPrice,
   formatPriceWithUnit,
+  getMarketBadgeLabel,
   getStockCountry,
   type CountryCode,
 } from "@/lib/format";
@@ -24,8 +23,6 @@ import { useLiveWatchlistPrices } from "@/lib/use-live-prices";
 
 type SummaryItem = Stock & { close: number | null; changeRate: number | null; newsCount: number | null; currency?: Currency };
 
-// LiveSparkline은 (현재가, 기준값) 쌍을 받는데 우리가 들고 있는 건 (현재가, 등락률%)이라
-// 기준값을 역산해서 넘긴다 — 등락률은 항상 전일 종가 대비라는 이 앱의 기존 규약과 맞춘다.
 function referenceFromChangeRate(price: number, changeRate: number) {
   return price / (1 + changeRate / 100);
 }
@@ -53,20 +50,19 @@ const SEA_META: Record<(typeof SEA_ORDER)[number], { country: string; shortLabel
 function marketSourceLabel(source: MarketIndex["source"] | undefined) {
   if (source === "Yahoo") return "Yahoo Finance";
   if (source === "Naver") return "네이버 금융";
-  return source ?? "데이터 연결 대기";
+  return source ?? "연결 중";
 }
 
 function marketBasisLabel(index: MarketIndex) {
   if (!index.asOf) return marketSourceLabel(index.source);
-  if (/^\d{8}$/.test(index.asOf)) return `${marketSourceLabel(index.source)} · ${index.asOf.slice(0, 4)}-${index.asOf.slice(4, 6)}-${index.asOf.slice(6)} 기준`;
+  if (/^\d{8}$/.test(index.asOf)) return `${marketSourceLabel(index.source)} · ${index.asOf.slice(0, 4)}-${index.asOf.slice(4, 6)}-${index.asOf.slice(6)}`;
   const date = new Date(index.asOf);
   if (Number.isNaN(date.getTime())) return marketSourceLabel(index.source);
-  return `${marketSourceLabel(index.source)} · ${date.toLocaleTimeString("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit" })} 기준`;
+  return `${marketSourceLabel(index.source)} · ${date.toLocaleTimeString("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit" })}`;
 }
 
 const DOMESTIC_NAMES = new Set<MarketIndex["name"]>(["코스피", "코스닥"]);
 
-// 국내(코스피/코스닥) 지수를 먼저 받아 즉시 표시하고, 미국·아시아 지수와 AI 코멘트는 병렬로 뒤이어 채운다.
 function useMarketIndices() {
   const [indices, setIndices] = useState<MarketIndex[] | null>(() => {
     if (typeof window === "undefined") return null;
@@ -172,7 +168,17 @@ function useMarketIndices() {
 }
 
 function MarketSkeletonCards({ count }: { count: number }) {
-  return <div className="dashboard-index-strip" aria-hidden="true">{Array.from({ length: count }, (_, index) => <div className="dashboard-index-card dashboard-index-skeleton" key={index}><span /><strong /><small /></div>)}</div>;
+  return (
+    <div className="dashboard-index-strip" aria-hidden="true">
+      {Array.from({ length: count }, (_, index) => (
+        <div className="dashboard-index-card dashboard-index-skeleton" key={index}>
+          <span />
+          <strong />
+          <small />
+        </div>
+      ))}
+    </div>
+  );
 }
 
 function MarketIndexCard({ index }: { index: MarketUiIndex }) {
@@ -180,41 +186,34 @@ function MarketIndexCard({ index }: { index: MarketUiIndex }) {
   return (
     <article className="dashboard-index-card" tabIndex={0} aria-label={`${index.country} ${index.name} 지수`}>
       <div className="dashboard-index-card-head">
-        <span className="dashboard-index-identity"><i aria-hidden="true">{index.flag ?? "🇰🇷"}</i><span><strong>{index.name}</strong><small>{index.country} · {index.shortLabel}</small></span></span>
-        <span className="dashboard-index-source">{marketSourceLabel(index.source)}</span>
+        <span className="dashboard-index-identity">
+          <i aria-hidden="true">{index.flag ?? "🇰🇷"}</i>
+          <strong>{index.name}</strong>
+        </span>
+        <span className="dashboard-index-source">{index.shortLabel}</span>
       </div>
-      <div className="dashboard-index-quote"><strong>{formatPrice(index.close)}</strong><span className={`price-${direction}`}><span aria-hidden="true">{changeArrow(index.changeRate)}</span> {index.changeRate === null ? "—" : `${Math.abs(index.changeRate).toFixed(2)}%`}<span className="sr-only">{direction === "up" ? "상승" : direction === "down" ? "하락" : "변동 없음"}</span></span></div>
+      <div className="dashboard-index-quote">
+        <strong>{formatPrice(index.close)}</strong>
+        <span className={`price-${direction}`}>
+          <span aria-hidden="true">{changeArrow(index.changeRate)}</span>{" "}
+          {index.changeRate === null ? "—" : `${Math.abs(index.changeRate).toFixed(2)}%`}
+        </span>
+      </div>
       <small className="dashboard-index-meta">{marketBasisLabel(index)}</small>
     </article>
   );
 }
 
-function MarketSection({ title, description, items, loading, emptyMessage, skeletonCount }: { title: string; description: string; items: MarketUiIndex[]; loading: boolean; emptyMessage: string; skeletonCount: number }) {
-  const id =
-    title === "국내 시장"
-      ? "dashboard-domestic-market"
-      : title === "미국 시장"
-        ? "dashboard-us-market"
-        : title === "동남아시아 시장"
-          ? "dashboard-sea-market"
-          : "dashboard-asia-market";
-  return <section className="dashboard-market-group" aria-labelledby={id} aria-busy={loading}>
-    <div className="dashboard-market-group-head"><div><h2 id={id}>{title}</h2><p>{description}</p></div>{loading && <span role="status">불러오는 중</span>}</div>
-    {loading ? <MarketSkeletonCards count={skeletonCount} /> : items.length > 0 ? <div className="dashboard-index-strip">{items.map((item) => <MarketIndexCard index={item} key={item.name} />)}</div> : <div className="dashboard-index-empty" role="status">{emptyMessage}</div>}
-  </section>;
-}
+type MarketRegionTab = "KR" | "US" | "ASIA" | "SEA";
 
-type MarketRegionFilter = "ALL" | "KR" | "US" | "ASIA" | "SEA";
-
-const MARKET_REGION_TABS: { key: MarketRegionFilter; label: string }[] = [
-  { key: "ALL", label: "전체 4개 권역" },
+const MARKET_REGION_TABS: { key: MarketRegionTab; label: string }[] = [
   { key: "KR", label: "국내" },
   { key: "US", label: "미국" },
   { key: "ASIA", label: "아시아" },
   { key: "SEA", label: "동남아" },
 ];
 
-function MarketIndexOverview({
+function MarketIndexStrip({
   indices,
   domesticLoading,
   overseasLoading,
@@ -224,88 +223,106 @@ function MarketIndexOverview({
   indices: MarketIndex[] | null;
   domesticLoading: boolean;
   overseasLoading: boolean;
-  region: MarketRegionFilter;
-  onRegionChange: (next: MarketRegionFilter) => void;
+  region: MarketRegionTab;
+  onRegionChange: (next: MarketRegionTab) => void;
 }) {
-  const showKr = region === "ALL" || region === "KR";
-  const showUs = region === "ALL" || region === "US";
-  const showAsia = region === "ALL" || region === "ASIA";
-  const showSea = region === "ALL" || region === "SEA";
+  const byName = useMemo(() => {
+    const map = new Map<string, MarketIndex>();
+    for (const item of indices ?? []) map.set(item.name, item);
+    return map;
+  }, [indices]);
 
-  const filterBar = (
-    <div className="country-filter-row" role="tablist" aria-label="시장 권역 필터" style={{ marginBottom: 14 }}>
-      {MARKET_REGION_TABS.map((tab) => {
-        const active = region === tab.key;
-        return (
-          <button
-            key={tab.key}
-            type="button"
-            role="tab"
-            aria-selected={active}
-            className={`country-filter-pill${active ? " active" : ""}`}
-            onClick={() => onRegionChange(tab.key)}
-          >
-            {tab.label}
-          </button>
-        );
-      })}
-    </div>
-  );
+  const activeItems: MarketUiIndex[] = useMemo(() => {
+    if (region === "KR") {
+      return (["코스피", "코스닥"] as const)
+        .map((n) => byName.get(n))
+        .filter((item): item is MarketIndex => Boolean(item))
+        .map((item) => ({
+          ...item,
+          country: "대한민국",
+          shortLabel: item.name === "코스피" ? "KOSPI" : "KOSDAQ",
+          flag: "🇰🇷",
+        }));
+    }
+    if (region === "US") {
+      return US_ORDER.map((n) => byName.get(n))
+        .filter((item): item is MarketIndex => Boolean(item))
+        .map((item) => ({ ...item, ...US_META[item.name as (typeof US_ORDER)[number]] }));
+    }
+    if (region === "ASIA") {
+      return ASIA_ORDER.map((n) => byName.get(n))
+        .filter((item): item is MarketIndex => Boolean(item))
+        .map((item) => ({
+          ...item,
+          country: item.name === "니케이225" ? "일본" : item.name === "대만가권" ? "대만" : "중국",
+          shortLabel:
+            item.name === "니케이225" ? "NIKKEI" : item.name === "상해종합" ? "SSE" : item.name === "심천종합" ? "SZSE" : "TAIEX",
+          flag: item.name === "니케이225" ? "🇯🇵" : item.name === "대만가권" ? "🇹🇼" : "🇨🇳",
+        }));
+    }
+    return SEA_ORDER.map((n) => byName.get(n))
+      .filter((item): item is MarketIndex => Boolean(item))
+      .map((item) => ({ ...item, ...SEA_META[item.name as (typeof SEA_ORDER)[number]] }));
+  }, [byName, region]);
 
-  if (indices === null) {
-    return (
-      <section className="dashboard-index-area" aria-label="시장 지수 로딩 중">
-        {filterBar}
-        {showKr && <MarketSection title="국내 시장" description="코스피 · 코스닥" items={[]} loading skeletonCount={2} emptyMessage="국내 시장 정보가 없어요." />}
-        {showUs && <MarketSection title="미국 시장" description="S&P 500 · 나스닥 · 다우존스" items={[]} loading skeletonCount={3} emptyMessage="미국 시장 정보가 없어요." />}
-        {showAsia && <MarketSection title="아시아 시장" description="일본 · 중국 · 대만" items={[]} loading skeletonCount={4} emptyMessage="아시아 시장 정보가 없어요." />}
-        {showSea && <MarketSection title="동남아시아 시장" description="싱가포르 · 베트남 · 인도네시아 · 태국 · 말레이시아" items={[]} loading skeletonCount={5} emptyMessage="동남아시아 시장 정보가 없어요." />}
-      </section>
-    );
-  }
-  const domestic = indices.filter((index) => index.name === "코스피" || index.name === "코스닥").map((index) => ({ ...index, country: "대한민국", shortLabel: index.name === "코스피" ? "KOSPI" : "KOSDAQ", flag: "🇰🇷" }));
-  const usByName = new Map(indices.filter((index) => US_ORDER.includes(index.name as (typeof US_ORDER)[number])).map((index) => [index.name, index]));
-  const us = US_ORDER.map((name) => usByName.get(name))
-    .filter((item): item is MarketIndex => Boolean(item))
-    .map((item) => ({
-      ...item,
-      ...US_META[item.name as (typeof US_ORDER)[number]],
-    }));
-  const asiaByName = new Map(indices.filter((index) => ASIA_ORDER.includes(index.name as (typeof ASIA_ORDER)[number])).map((index) => [index.name, index]));
-  const asia = ASIA_ORDER.map((name) => asiaByName.get(name)).filter((item): item is MarketIndex => Boolean(item)).map((item) => ({
-    ...item,
-    country: item.name === "니케이225" ? "일본" : item.name === "대만가권" ? "대만" : "중국",
-    shortLabel: item.name === "니케이225" ? "NIKKEI 225" : item.name === "상해종합" ? "SSE" : item.name === "심천종합" ? "SZSE" : "TAIEX",
-    flag: item.name === "니케이225" ? "🇯🇵" : item.name === "대만가권" ? "🇹🇼" : "🇨🇳",
-  }));
-  const seaByName = new Map(indices.filter((index) => SEA_ORDER.includes(index.name as (typeof SEA_ORDER)[number])).map((index) => [index.name, index]));
-  const sea = SEA_ORDER.map((name) => seaByName.get(name))
-    .filter((item): item is MarketIndex => Boolean(item))
-    .map((item) => ({
-      ...item,
-      ...SEA_META[item.name as (typeof SEA_ORDER)[number]],
-    }));
+  const isLoading =
+    indices === null ||
+    (region === "KR" ? activeItems.length === 0 && domesticLoading : activeItems.length === 0 && overseasLoading);
+
+  const skeletonCount = region === "KR" ? 2 : region === "US" ? 3 : 4;
+
   return (
-    <section className="dashboard-index-area" aria-label="시장 지수">
-      {filterBar}
-      {showKr && <MarketSection title="국내 시장" description="코스피 · 코스닥" items={domestic} loading={domestic.length === 0 && domesticLoading} skeletonCount={2} emptyMessage="국내 시장 지수를 불러오지 못했어요." />}
-      {showUs && <MarketSection title="미국 시장" description="S&P 500 · 나스닥 · 다우존스" items={us} loading={us.length === 0 && overseasLoading} skeletonCount={3} emptyMessage="미국 지수 데이터를 아직 받지 못했습니다. 잠시 후 다시 확인해 주세요." />}
-      {showAsia && <MarketSection title="아시아 시장" description="일본 · 중국 · 대만" items={asia} loading={asia.length === 0 && overseasLoading} skeletonCount={4} emptyMessage="아시아 지수 데이터를 아직 받지 못했습니다. 잠시 후 다시 확인해 주세요." />}
-      {showSea && <MarketSection title="동남아시아 시장" description="싱가포르 · 베트남 · 인도네시아 · 태국 · 말레이시아" items={sea} loading={sea.length === 0 && overseasLoading} skeletonCount={5} emptyMessage="동남아시아 지수 데이터를 아직 받지 못했습니다. 잠시 후 다시 확인해 주세요." />}
+    <section aria-label="주요 시장 지수">
+      <div className="dashboard-index-head" style={{ marginBottom: 10 }}>
+        <div className="segmented-tabs" role="tablist" aria-label="시장 권역 선택">
+          {MARKET_REGION_TABS.map((tab) => {
+            const active = region === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                className={`segmented-tab${active ? " active" : ""}`}
+                onClick={() => onRegionChange(tab.key)}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+        <Link href="/exchange-rates" className="intel-card-link">
+          환율 · 매크로 →
+        </Link>
+      </div>
+
+      {isLoading ? (
+        <MarketSkeletonCards count={skeletonCount} />
+      ) : activeItems.length > 0 ? (
+        <div className="dashboard-index-strip">
+          {activeItems.map((item) => (
+            <MarketIndexCard index={item} key={item.name} />
+          ))}
+        </div>
+      ) : (
+        <div className="dashboard-index-empty" role="status">
+          해당 시장 지수를 아직 받지 못했어요. 잠시 후 다시 확인해 주세요.
+        </div>
+      )}
     </section>
   );
 }
 
 function MarketAiComment({ comment, loading }: { comment: string | null; loading: boolean }) {
   return (
-    <section className="dashboard-market-ai" aria-label="AI 시장 코멘트">
-      <span className="dashboard-market-ai-label">AI 시장 코멘트</span>
+    <div className="dashboard-market-ai" aria-label="AI 시장 한 줄 요약">
+      <span className="dashboard-market-ai-label">시장 한 줄</span>
       {loading ? (
-        <div className="skeleton" role="status" aria-label="AI 시장 코멘트 준비 중" />
+        <div className="skeleton" style={{ width: "min(440px, 75%)", height: 15 }} role="status" aria-label="시장 요약 준비 중" />
       ) : (
-        <p>{comment || "지금은 AI 시장 코멘트를 불러오지 못했어요. 위 지수는 계속 확인할 수 있습니다."}</p>
+        <p>{comment || "주요 지수 흐름을 반영한 시장 코멘트를 불러오지 못했어요."}</p>
       )}
-    </section>
+    </div>
   );
 }
 
@@ -324,7 +341,7 @@ export default function HomePage() {
     }
   });
   const [error, setError] = useState("");
-  const [regionFilter, setRegionFilter] = useState<MarketRegionFilter>("ALL");
+  const [regionTab, setRegionTab] = useState<MarketRegionTab>("KR");
   const [watchlistCountry, setWatchlistCountry] = useState<CountryCode>("ALL");
   const { indices, comment, commentLoading, domesticLoading, overseasLoading } = useMarketIndices();
   const liveTickers = watchlist.map((stock) => stock.ticker);
@@ -376,6 +393,7 @@ export default function HomePage() {
     () => items ?? watchlist.map((stock) => ({ ...stock, close: null, changeRate: null, newsCount: null })),
     [items, watchlist],
   );
+
   const countryTabs = useMemo(() => {
     const counts = new Map<Exclude<CountryCode, "ALL">, number>();
     for (const item of rows) {
@@ -390,10 +408,6 @@ export default function HomePage() {
 
   if (loading || !onboarded) return null;
 
-  const mover =
-    items && items.length > 0
-      ? [...items].sort((a, b) => Math.abs(b.changeRate ?? 0) - Math.abs(a.changeRate ?? 0))[0]
-      : null;
   const newsAlerts = items?.filter((item) => (item.newsCount ?? 0) > 0).length ?? 0;
   const activeCountry: CountryCode =
     watchlistCountry === "ALL" || countryTabs.some((t) => t.code === watchlistCountry) ? watchlistCountry : "ALL";
@@ -405,223 +419,162 @@ export default function HomePage() {
 
   return (
     <AppShell variant="intelligence">
-      <div className="dashboard-topbar">
-        <div>
-          <div className="dashboard-date">MARKET BRIEFING</div>
-          <h1>오늘의 시장 흐름</h1>
-        </div>
-        <Link href="/alerts" className="dashboard-alert-link">
-          알림 <strong>{newsAlerts}</strong>
-        </Link>
-      </div>
-
-      {error && <div className="error-box" style={{ marginBottom: 16 }}>{error}</div>}
-
-      <MarketIndexOverview
-        indices={indices}
-        domesticLoading={domesticLoading}
-        overseasLoading={overseasLoading}
-        region={regionFilter}
-        onRegionChange={setRegionFilter}
-      />
-      {indices !== null && indices.length > 0 && <MarketAiComment comment={comment} loading={commentLoading} />}
-
-      <MorningBriefingCard tickers={liveTickers} />
-
-      {watchlistLoading ? (
-        <div className="dashboard-loading-grid">
-          <div className="skeleton" style={{ height: 210, borderRadius: 18 }} />
-          <div className="skeleton" style={{ height: 210, borderRadius: 18 }} />
-        </div>
-      ) : watchlist.length === 0 ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-          <Link href="/watchlist/add" className="placeholder-box" style={{ padding: 36, fontSize: 14 }}>
-            아직 담은 종목이 없어요. 눌러서 관심종목을 담아보세요.
-          </Link>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 16 }}>
-            <UpcomingCalendarCard tickers={liveTickers} />
-            <DailyQuizCard />
+      <div className="dashboard-shell">
+        <div className="dashboard-topbar">
+          <div>
+            <div className="dashboard-date">MARKET BRIEFING</div>
+            <h1>오늘의 시장 흐름</h1>
+          </div>
+          <div className="dashboard-topbar-actions">
+            <Link href="/alerts" className="dashboard-alert-link">
+              새 뉴스 <strong>{newsAlerts}</strong>
+            </Link>
           </div>
         </div>
-      ) : (
-        <div className="dashboard-grid">
-          <div className="dashboard-primary">
-            {mover ? (
-              <Link
-                href={`/stock/${mover.ticker}?name=${encodeURIComponent(mover.name)}`}
-                className="dashboard-mover"
-                aria-label={`${mover.name} 현재 시세와 장중 차트 보기`}
-              >
-                <div className="dashboard-mover-head">
-                  <div className="dashboard-mover-copy">
-                    <div className="dashboard-kicker">TODAY&apos;S MOVE · 가장 큰 변동</div>
-                    <div className="dashboard-mover-title">{mover.name}</div>
-                    <span>관심종목 중 오늘의 변동 폭이 큰 종목이에요.</span>
-                  </div>
-                  <div className="dashboard-mover-price">
-                    <span>현재가</span>
-                    <strong>
-                      {formatPrice(livePrices[mover.ticker]?.price ?? mover.close, mover.currency)}
-                      <small>
-                        {mover.currency && mover.currency !== "KRW" && mover.currency !== "JPY" && mover.currency !== "CNY"
-                          ? ` ${formatCurrencyLabel(mover.currency)}`
-                          : formatCurrencyLabel(mover.currency)}
-                      </small>
-                    </strong>
-                    <em className={`price-${changeDirection(livePrices[mover.ticker]?.changeRate ?? mover.changeRate)}`}>
-                      {changeArrow(livePrices[mover.ticker]?.changeRate ?? mover.changeRate)}{" "}
-                      {Math.abs(livePrices[mover.ticker]?.changeRate ?? mover.changeRate ?? 0).toFixed(2)}%
-                    </em>
-                  </div>
-                </div>
-                <DashboardIntradayChart ticker={mover.ticker} stockName={mover.name} />
-                <div className="dashboard-mover-foot"><span>장중 주가 흐름 · 실제 시세</span><span>종목 상세 보기 <b aria-hidden="true">→</b></span></div>
-              </Link>
-            ) : summaryLoading ? (
-              <div className="skeleton" style={{ height: 62, borderRadius: 18, marginBottom: 18 }} />
-            ) : null}
 
-            <div className="dashboard-section-heading">
-              <div><span>관심종목</span><small>내 종목의 시세와 오늘의 뉴스</small></div>
-              <Link href="/watchlist/add">전체 {watchlist.length}개 →</Link>
+        {error && <div className="error-box">{error}</div>}
+
+        {/* 1단: 슬림 지수 티커 스트립 + 1분 모닝 브리핑 */}
+        <section className="dashboard-tier" aria-label="시장 지수와 모닝 브리핑">
+          <MarketIndexStrip
+            indices={indices}
+            domesticLoading={domesticLoading}
+            overseasLoading={overseasLoading}
+            region={regionTab}
+            onRegionChange={setRegionTab}
+          />
+          {indices !== null && indices.length > 0 && <MarketAiComment comment={comment} loading={commentLoading} />}
+          <MorningBriefingCard tickers={liveTickers} />
+        </section>
+
+        {/* 2단: 내 관심종목 리스트 */}
+        <section className="dashboard-tier" aria-label="내 관심종목">
+          <div className="dashboard-section-heading">
+            <div>
+              <h2>내 관심종목</h2>
+              <small>로고와 종목을 누르면 오늘 움직인 이유와 CEO 소개를 바로 볼 수 있어요</small>
             </div>
-            {countryTabs.length > 2 && (
-              <div className="country-filter-row" role="tablist" aria-label="홈 관심종목 국가 필터" style={{ marginBottom: 12 }}>
-                {countryTabs.map((tabItem) => {
-                  const active = activeCountry === tabItem.code;
+            <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+              <Link href="/compare" className="intel-card-link">
+                종목 비교
+              </Link>
+              <Link href="/watchlist/add" className="intel-card-link">
+                관리 ({watchlist.length}) →
+              </Link>
+            </div>
+          </div>
+
+          {watchlistLoading ? (
+            <div className="dashboard-watchlist">
+              <div style={{ padding: 20, display: "grid", gap: 12 }}>
+                <div className="skeleton" style={{ height: 52, borderRadius: 12 }} />
+                <div className="skeleton" style={{ height: 52, borderRadius: 12 }} />
+                <div className="skeleton" style={{ height: 52, borderRadius: 12 }} />
+              </div>
+            </div>
+          ) : watchlist.length === 0 ? (
+            <Link href="/watchlist/add" className="placeholder-box" style={{ padding: 36, fontSize: 14 }}>
+              아직 담은 종목이 없어요. 눌러서 관심종목을 담아보세요 →
+            </Link>
+          ) : (
+            <>
+              {countryTabs.length > 2 && (
+                <div className="country-filter-row" role="tablist" aria-label="관심종목 국가 필터">
+                  {countryTabs.map((tabItem) => {
+                    const active = activeCountry === tabItem.code;
+                    return (
+                      <button
+                        key={tabItem.code}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        className={`country-filter-pill${active ? " active" : ""}`}
+                        onClick={() => setWatchlistCountry(tabItem.code)}
+                      >
+                        <span>{tabItem.label}</span>
+                        <small>{tabItem.count}</small>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="dashboard-watchlist">
+                {filteredRows.map((stock) => {
+                  const live =
+                    livePrices[stock.ticker] ??
+                    (stock.close !== null && stock.changeRate !== null
+                      ? { price: stock.close, changeRate: stock.changeRate }
+                      : null);
+                  const displayPrice = live?.price ?? stock.close;
+                  const displayRate = live?.changeRate ?? stock.changeRate;
+                  const direction = changeDirection(displayRate);
+                  const subtitle = summaryLoading
+                    ? "시세 확인 중"
+                    : stock.newsCount !== null && stock.newsCount > 0
+                      ? `오늘 뉴스 ${stock.newsCount}건 · ${getMarketBadgeLabel(stock.market, stock.ticker)}`
+                      : `${getMarketBadgeLabel(stock.market, stock.ticker)} · ${stock.ticker}`;
+
                   return (
-                    <button
-                      key={tabItem.code}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      className={`country-filter-pill${active ? " active" : ""}`}
-                      onClick={() => setWatchlistCountry(tabItem.code)}
-                    >
-                      <span>{tabItem.label}</span>
-                      <small>{tabItem.count}</small>
-                    </button>
+                    <div key={stock.ticker} className="dashboard-stock-row">
+                      <Link
+                        href={`/stock/${encodeURIComponent(stock.ticker)}?name=${encodeURIComponent(stock.name)}`}
+                        style={{ display: "flex", alignItems: "center", gap: 14, flex: 1, minWidth: 0, color: "inherit" }}
+                      >
+                        <CompanyLogo name={stock.name} ticker={stock.ticker} size={42} />
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontSize: 15, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            {stock.name}
+                          </div>
+                          <div className="muted" style={{ fontSize: 12, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            {subtitle}
+                          </div>
+                        </div>
+
+                        {summaryLoading ? (
+                          <div className="skeleton" style={{ width: 82, height: 34 }} />
+                        ) : (
+                          <div style={{ display: "flex", alignItems: "center", gap: 14, flexShrink: 0 }}>
+                            {live && (
+                              <LiveSparkline
+                                value={live.price}
+                                referenceValue={referenceFromChangeRate(live.price, live.changeRate)}
+                              />
+                            )}
+                            <div style={{ textAlign: "right" }} className="tabular-nums">
+                              <div style={{ fontSize: 15, fontWeight: 700, color: "var(--ink)" }}>
+                                {formatPriceWithUnit(displayPrice, stock.currency)}
+                              </div>
+                              <div className={`price-${direction}`} style={{ fontSize: 12.5, fontWeight: 600, marginTop: 2 }}>
+                                {changeArrow(displayRate)}{" "}
+                                {displayRate !== null ? `${Math.abs(displayRate).toFixed(2)}%` : "—"}
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </Link>
+                      <button
+                        type="button"
+                        className="watchlist-remove-btn"
+                        aria-label={`${stock.name} 관심종목에서 삭제`}
+                        onClick={() => remove(stock.ticker)}
+                      >
+                        ×
+                      </button>
+                    </div>
                   );
                 })}
               </div>
-            )}
-            <div className="dashboard-watchlist">
-              {filteredRows.map((stock) => {
-                const direction = changeDirection(stock.changeRate);
-                // 폴링(live-prices)이 아직 안 왔으면 watchlist-summary의 정적 종가로 대체 —
-                // 카드가 빈 채로 있지 않고 처음부터 뭔가는 보이게 한다.
-                const live =
-                  livePrices[stock.ticker] ??
-                  (stock.close !== null && stock.changeRate !== null
-                    ? { price: stock.close, changeRate: stock.changeRate }
-                    : null);
-                return (
-                  <div key={stock.ticker} className="dashboard-stock-row">
-                    <Link
-                      href={`/stock/${stock.ticker}?name=${encodeURIComponent(stock.name)}`}
-                      style={{ display: "flex", alignItems: "center", gap: 12, flex: 1, minWidth: 0, color: "inherit" }}
-                    >
-                      <div className="dashboard-stock-icon">{stock.name.slice(0, 1)}</div>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 14, fontWeight: 600 }}>{stock.name}</div>
-                        <div className="muted" style={{ fontSize: 11, marginTop: 3 }}>
-                          {summaryLoading
-                            ? "불러오는 중…"
-                            : stock.newsCount !== null
-                              ? `오늘 뉴스 ${stock.newsCount}건`
-                              : "뉴스 정보 없음"}
-                        </div>
-                      </div>
-                      {summaryLoading ? (
-                        <div className="skeleton" style={{ width: 64, height: 32 }} />
-                      ) : (
-                        <>
-                          {live && (
-                            <LiveSparkline
-                              value={live.price}
-                              referenceValue={referenceFromChangeRate(live.price, live.changeRate)}
-                            />
-                          )}
-                          <div style={{ textAlign: "right" }}>
-                            <div style={{ fontSize: 14, fontWeight: 600 }}>
-                              {formatPriceWithUnit(stock.close, stock.currency)}
-                            </div>
-                            <div className={`price-${direction}`} style={{ fontSize: 12, marginTop: 3 }}>
-                              {changeArrow(stock.changeRate)}{" "}
-                              {stock.changeRate !== null ? `${Math.abs(stock.changeRate).toFixed(2)}%` : "—"}
-                              {changeEmoji(stock.changeRate)}
-                            </div>
-                          </div>
-                        </>
-                      )}
-                    </Link>
-                    <button
-                      className="watchlist-remove-btn"
-                      aria-label={`${stock.name} 관심종목에서 삭제`}
-                      onClick={() => remove(stock.ticker)}
-                    >
-                      ×
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+            </>
+          )}
+        </section>
 
-          <aside className="dashboard-aside">
-            <div className="dashboard-summary-card">
-              <div className="dashboard-kicker">MARKET SNAPSHOT</div>
-              <h2>오늘의 요약</h2>
-              <SummaryStat label="담은 종목" value={`${watchlist.length}개`} />
-              <SummaryStat label="뉴스 있는 종목" value={summaryLoading ? "…" : `${newsAlerts}개`} />
-              <SummaryStat
-                label="상승 / 하락"
-                value={
-                  summaryLoading || !items
-                    ? "…"
-                    : `${items.filter((i) => (i.changeRate ?? 0) > 0).length} / ${
-                        items.filter((i) => (i.changeRate ?? 0) < 0).length
-                      }`
-                }
-                last
-              />
-              <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 4 }}>
-                <Link href="/watchlist/add" className="dashboard-add-stock">
-                  종목 더 담기
-                </Link>
-                <Link
-                  href="/compare"
-                  className="btn btn-outline"
-                  style={{ width: "100%", justifyContent: "center", fontSize: 12.5, padding: "9px 12px" }}
-                >
-                  ⚖️ 종목 비교 · 비중 진단
-                </Link>
-              </div>
-            </div>
-            <UpcomingCalendarCard tickers={liveTickers} />
-            <DailyQuizCard />
-          </aside>
-        </div>
-      )}
-
+        {/* 3단: 핵심 일정 2~3건 & 오늘의 1분 퀴즈 */}
+        <section className="dashboard-bottom-grid" aria-label="핵심 일정과 오늘의 투자 상식">
+          <UpcomingCalendarCard tickers={liveTickers} />
+          <DailyQuizCard />
+        </section>
+      </div>
     </AppShell>
-  );
-}
-
-function SummaryStat({ label, value, last }: { label: string; value: string; last?: boolean }) {
-  return (
-    <div
-      style={{
-        display: "flex",
-        justifyContent: "space-between",
-        alignItems: "center",
-        padding: "10px 0",
-        borderBottom: last ? "none" : "1px solid var(--line)",
-        fontSize: 13,
-      }}
-    >
-      <span className="muted">{label}</span>
-      <span style={{ fontWeight: 600 }}>{value}</span>
-    </div>
   );
 }

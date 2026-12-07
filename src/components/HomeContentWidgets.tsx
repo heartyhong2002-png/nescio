@@ -9,14 +9,14 @@ import type { MorningBriefing } from "@/lib/morning-briefing";
 
 const MOOD_META: Record<MorningBriefing["marketMood"], { label: string; color: string; bg: string }> = {
   bullish: { label: "강세 흐름", color: "#34d399", bg: "rgba(16, 185, 129, 0.14)" },
-  bearish: { label: "약세 경계", color: "#f87171", bg: "rgba(239, 68, 68, 0.14)" },
+  bearish: { label: "약세 경계", color: "#f05a65", bg: "rgba(240, 90, 101, 0.14)" },
   mixed: { label: "혼조 장세", color: "#c4b5fd", bg: "rgba(139, 92, 246, 0.16)" },
 };
 
-const CATEGORY_META: Record<CalendarEventItem["category"], { label: string; color: string; bg: string }> = {
-  macro: { label: "매크로", color: "#f472b6", bg: "rgba(244, 114, 182, 0.14)" },
-  earnings: { label: "실적", color: "#a78bfa", bg: "rgba(167, 139, 250, 0.16)" },
-  dividend: { label: "배당락", color: "#34d399", bg: "rgba(52, 211, 153, 0.14)" },
+const CATEGORY_META: Record<CalendarEventItem["category"], { label: string }> = {
+  macro: { label: "매크로" },
+  earnings: { label: "실적" },
+  dividend: { label: "배당락" },
 };
 
 export const MorningBriefingCard = memo(function MorningBriefingCard({ tickers }: { tickers: string[] }) {
@@ -50,17 +50,17 @@ export const MorningBriefingCard = memo(function MorningBriefingCard({ tickers }
   const mood = briefing ? MOOD_META[briefing.marketMood] : MOOD_META.mixed;
 
   return (
-    <section className="card intel-card intel-card--briefing" aria-label="밤사이 1분 모닝 브리핑">
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 10, flexWrap: "wrap" }}>
+    <section className="card intel-card intel-card--briefing" aria-label="1분 모닝 브리핑">
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 12, flexWrap: "wrap" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <span style={{ fontSize: 10, fontWeight: 800, letterSpacing: "0.06em", color: "#d6b7f7" }}>
-            ☀️ 1분 모닝 브리핑
+          <span className="dashboard-kicker" style={{ fontSize: 11 }}>
+            1분 모닝 브리핑
           </span>
           {briefing && (
             <span
               style={{
-                fontSize: 10.5,
-                fontWeight: 700,
+                fontSize: 11,
+                fontWeight: 600,
                 padding: "2px 8px",
                 borderRadius: 999,
                 color: mood.color,
@@ -72,7 +72,7 @@ export const MorningBriefingCard = memo(function MorningBriefingCard({ tickers }
           )}
         </div>
         {briefing && (
-          <span className="muted" style={{ fontSize: 10.5 }}>
+          <span className="muted" style={{ fontSize: 11 }}>
             {new Date(briefing.generatedAt).toLocaleTimeString("ko-KR", {
               timeZone: "Asia/Seoul",
               hour: "2-digit",
@@ -84,17 +84,17 @@ export const MorningBriefingCard = memo(function MorningBriefingCard({ tickers }
       </div>
 
       {loading ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <div className="skeleton" style={{ height: 18, width: "60%", borderRadius: 6 }} />
-          <div className="skeleton" style={{ height: 14, width: "92%", borderRadius: 6 }} />
-          <div className="skeleton" style={{ height: 14, width: "84%", borderRadius: 6 }} />
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <div className="skeleton" style={{ height: 20, width: "58%", borderRadius: 8 }} />
+          <div className="skeleton" style={{ height: 15, width: "92%", borderRadius: 6 }} />
+          <div className="skeleton" style={{ height: 15, width: "80%", borderRadius: 6 }} />
         </div>
       ) : briefing ? (
         <>
-          <div style={{ fontSize: 15, fontWeight: 700, lineHeight: 1.45, marginBottom: 10 }}>
+          <div style={{ fontSize: 17, fontWeight: 700, lineHeight: 1.45, marginBottom: 12, color: "var(--ink)" }}>
             <GlossaryText text={briefing.greetingTitle} />
           </div>
-          <ul style={{ margin: 0, paddingLeft: 18, display: "flex", flexDirection: "column", gap: 6, fontSize: 12.5, lineHeight: 1.6, color: "var(--ink-soft)" }}>
+          <ul style={{ margin: 0, paddingLeft: 18, display: "flex", flexDirection: "column", gap: 8, fontSize: 13.5, lineHeight: 1.65, color: "var(--ink-soft)" }}>
             {briefing.bulletPoints.map((point, idx) => (
               <li key={idx}>
                 <GlossaryText text={point} />
@@ -104,16 +104,17 @@ export const MorningBriefingCard = memo(function MorningBriefingCard({ tickers }
           {briefing.personalizedNote && (
             <div
               style={{
-                marginTop: 10,
-                padding: "9px 12px",
-                borderRadius: 10,
-                background: "rgba(243, 111, 186, 0.1)",
-                border: "1px solid rgba(243, 111, 186, 0.25)",
-                fontSize: 12,
-                lineHeight: 1.55,
+                marginTop: 14,
+                padding: "12px 14px",
+                borderRadius: 12,
+                borderLeft: "3px solid var(--accent)",
+                background: "var(--surface-sunken)",
+                fontSize: 13,
+                lineHeight: 1.6,
+                color: "var(--ink-soft)",
               }}
             >
-              <strong style={{ color: "#ff9ed0", marginRight: 6 }}>내 종목 체크</strong>
+              <strong style={{ color: "var(--intel-accent-text)", marginRight: 6 }}>내 종목 체크</strong>
               <GlossaryText text={briefing.personalizedNote} />
             </div>
           )}
@@ -135,7 +136,7 @@ export const UpcomingCalendarCard = memo(function UpcomingCalendarCard({ tickers
         if (!res.ok) return;
         const data = (await res.json()) as { events?: CalendarEventItem[] };
         if (!cancelled && Array.isArray(data.events)) {
-          setEvents(data.events.slice(0, 4));
+          setEvents(data.events.slice(0, 3));
         }
       })
       .catch(() => {
@@ -147,127 +148,164 @@ export const UpcomingCalendarCard = memo(function UpcomingCalendarCard({ tickers
   }, [tickerParam]);
 
   return (
-    <div className="dashboard-summary-card" style={{ marginTop: 16 }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 10 }}>
+    <section className="dashboard-summary-card" aria-label="다가오는 주요 일정">
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 14 }}>
         <div>
           <div className="dashboard-kicker">CALENDAR</div>
-          <h3 style={{ margin: "4px 0 0", fontSize: 15, fontWeight: 700 }}>다가오는 주요 일정</h3>
+          <h3>다가오는 핵심 일정</h3>
         </div>
         <Link href="/alerts" className="intel-card-link">
-          전체 →
+          전체 보기 →
         </Link>
       </div>
 
       {events === null ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <div className="skeleton" style={{ height: 42, borderRadius: 8 }} />
-          <div className="skeleton" style={{ height: 42, borderRadius: 8 }} />
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <div className="skeleton" style={{ height: 50, borderRadius: 12 }} />
+          <div className="skeleton" style={{ height: 50, borderRadius: 12 }} />
         </div>
       ) : events.length === 0 ? (
-        <div className="muted" style={{ fontSize: 12 }}>예정된 주요 일정이 없어요.</div>
+        <div className="muted" style={{ fontSize: 13 }}>예정된 주요 일정이 없어요.</div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           {events.map((ev) => {
             const cat = CATEGORY_META[ev.category];
             const dDayLabel = ev.dDay === 0 ? "D-Day" : ev.dDay > 0 ? `D-${ev.dDay}` : `D+${Math.abs(ev.dDay)}`;
+            const imminent = ev.dDay <= 3;
             return (
               <div
                 key={ev.id}
                 style={{
-                  padding: "9px 10px",
-                  borderRadius: 10,
-                  background: "rgba(255, 255, 255, 0.03)",
+                  padding: "12px 14px",
+                  borderRadius: 14,
+                  background: "var(--surface-sunken)",
                   border: "1px solid var(--line)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 12,
                 }}
               >
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, marginBottom: 4 }}>
-                  <span style={{ fontSize: 10, fontWeight: 700, padding: "2px 6px", borderRadius: 999, color: cat.color, background: cat.bg }}>
-                    {cat.label}
-                  </span>
-                  <span style={{ fontSize: 11, fontWeight: 700, color: ev.dDay <= 3 ? "#ff82bd" : "var(--muted)" }}>
-                    {dDayLabel} · {ev.date.slice(5)}
-                  </span>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 13.5, fontWeight: 600, lineHeight: 1.45, color: "var(--ink)" }}>{ev.title}</div>
+                  <div className="muted" style={{ fontSize: 11.5, marginTop: 3 }}>
+                    {cat.label} · {ev.date.slice(5)}
+                  </div>
                 </div>
-                <div style={{ fontSize: 12.5, fontWeight: 600, lineHeight: 1.4 }}>{ev.title}</div>
+                <span
+                  className="tabular-nums"
+                  style={{
+                    flexShrink: 0,
+                    fontSize: 11.5,
+                    fontWeight: 700,
+                    padding: "4px 9px",
+                    borderRadius: 8,
+                    background: imminent ? "var(--accent-soft)" : "var(--surface)",
+                    color: imminent ? "var(--intel-accent-text)" : "var(--muted)",
+                  }}
+                >
+                  {dDayLabel}
+                </span>
               </div>
             );
           })}
         </div>
       )}
-    </div>
+    </section>
   );
 });
 
 export const DailyQuizCard = memo(function DailyQuizCard() {
   const quiz = useMemo(() => getDailyQuiz(), []);
   const [selected, setSelected] = useState<number | null>(null);
+  const [open, setOpen] = useState(true);
   const answered = selected !== null;
   const isCorrect = selected === quiz.answerIndex;
 
   return (
-    <div className="dashboard-summary-card" style={{ marginTop: 16 }} aria-label="오늘의 투자 퀴즈">
-      <div className="dashboard-kicker">DAILY QUIZ · 1분 투자 상식</div>
-      <h3 style={{ margin: "6px 0 10px", fontSize: 14, fontWeight: 700, lineHeight: 1.5 }}>
-        <GlossaryText text={quiz.question} />
-      </h3>
-
-      <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
-        {quiz.options.map((opt, idx) => {
-          const isThisCorrect = idx === quiz.answerIndex;
-          const isThisSelected = idx === selected;
-          let borderColor = "var(--line)";
-          let bg = "rgba(255, 255, 255, 0.025)";
-          if (answered) {
-            if (isThisCorrect) {
-              borderColor = "#34d399";
-              bg = "rgba(16, 185, 129, 0.14)";
-            } else if (isThisSelected) {
-              borderColor = "#f87171";
-              bg = "rgba(239, 68, 68, 0.14)";
-            }
-          }
-          return (
-            <button
-              key={idx}
-              type="button"
-              onClick={() => setSelected(idx)}
-              style={{
-                textAlign: "left",
-                padding: "8px 11px",
-                borderRadius: 10,
-                border: `1px solid ${borderColor}`,
-                background: bg,
-                color: "var(--ink)",
-                fontSize: 12,
-                lineHeight: 1.45,
-                cursor: "pointer",
-              }}
-            >
-              <strong style={{ marginRight: 6, color: "var(--muted)" }}>{idx + 1}.</strong>
-              {opt}
-            </button>
-          );
-        })}
+    <section className="dashboard-summary-card" aria-label="오늘의 1분 퀴즈">
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: open ? 12 : 0 }}>
+        <div>
+          <div className="dashboard-kicker">DAILY QUIZ</div>
+          <h3>오늘의 1분 투자 상식</h3>
+        </div>
+        <button
+          type="button"
+          className="btn-ghost"
+          aria-expanded={open}
+          onClick={() => setOpen((prev) => !prev)}
+          style={{ fontSize: 12, fontWeight: 600 }}
+        >
+          {open ? "접기" : "펼치기"}
+        </button>
       </div>
 
-      {answered && (
-        <div
-          style={{
-            marginTop: 10,
-            padding: "10px 12px",
-            borderRadius: 10,
-            background: isCorrect ? "rgba(16, 185, 129, 0.1)" : "rgba(243, 111, 186, 0.1)",
-            border: `1px solid ${isCorrect ? "rgba(52, 211, 153, 0.3)" : "rgba(243, 111, 186, 0.3)"}`,
-            fontSize: 12,
-            lineHeight: 1.6,
-          }}
-        >
-          <div style={{ fontWeight: 700, marginBottom: 4, color: isCorrect ? "#34d399" : "#ff9ed0" }}>
-            {isCorrect ? "🎉 정답이에요!" : `💡 정답은 ${quiz.answerIndex + 1}번이에요.`}
+      {open && (
+        <>
+          <p style={{ margin: "0 0 12px", fontSize: 14, fontWeight: 600, lineHeight: 1.55, color: "var(--ink)" }}>
+            <GlossaryText text={quiz.question} />
+          </p>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {quiz.options.map((opt, idx) => {
+              const isThisCorrect = idx === quiz.answerIndex;
+              const isThisSelected = idx === selected;
+              let borderColor = "var(--line)";
+              let bg = "var(--surface-sunken)";
+              if (answered) {
+                if (isThisCorrect) {
+                  borderColor = "#34d399";
+                  bg = "rgba(16, 185, 129, 0.12)";
+                } else if (isThisSelected) {
+                  borderColor = "var(--up)";
+                  bg = "rgba(240, 90, 101, 0.12)";
+                }
+              }
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => setSelected(idx)}
+                  style={{
+                    textAlign: "left",
+                    padding: "10px 13px",
+                    borderRadius: 12,
+                    border: `1px solid ${borderColor}`,
+                    background: bg,
+                    color: "var(--ink)",
+                    fontSize: 13,
+                    lineHeight: 1.5,
+                    cursor: "pointer",
+                  }}
+                >
+                  <strong style={{ marginRight: 6, color: "var(--muted)" }}>{idx + 1}.</strong>
+                  {opt}
+                </button>
+              );
+            })}
           </div>
-          <GlossaryText text={quiz.explanation} />
-        </div>
+
+          {answered && (
+            <div
+              style={{
+                marginTop: 12,
+                padding: "12px 14px",
+                borderRadius: 12,
+                background: isCorrect ? "rgba(16, 185, 129, 0.1)" : "var(--accent-soft)",
+                border: `1px solid ${isCorrect ? "rgba(52, 211, 153, 0.28)" : "var(--intel-accent-border)"}`,
+                fontSize: 12.5,
+                lineHeight: 1.65,
+                color: "var(--ink-soft)",
+              }}
+            >
+              <div style={{ fontWeight: 700, marginBottom: 4, color: isCorrect ? "#34d399" : "var(--intel-accent-text)" }}>
+                {isCorrect ? "정답이에요" : `정답은 ${quiz.answerIndex + 1}번이에요`}
+              </div>
+              <GlossaryText text={quiz.explanation} />
+            </div>
+          )}
+        </>
       )}
-    </div>
+    </section>
   );
 });

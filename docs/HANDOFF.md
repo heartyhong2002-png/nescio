@@ -1,3 +1,43 @@
+# Handoff notes (2026-12-07) — 토스(Toss) 스타일 + 시그니처 보라색 전면 UI/UX 리디자인
+
+## 최신 인계 — 미니멀 딥 슬레이트·바이올렛 디자인 시스템 · `Pretendard` · 로고/CEO 프로필 적용 (2026-12-07)
+
+- **디자인 시스템 & 타이포그래피 (`src/app/layout.tsx`, `src/app/fonts/PretendardVariable.woff2`, `src/app/globals.css`)**:
+  - `next/font/local`로 `PretendardVariable.woff2`를 자체 호스팅(`font-src 'self'` CSP 유지) 적용하고, 기존 Google Fonts/`Caveat` 장식 폰트 제거, `tabular-nums` 및 `line-height: 1.6~1.65` 가독성 기준 통일.
+  - `.intelligence-page` 다크 토큰을 핑크-퍼플 네온에서 정제된 **딥 슬레이트 + 시그니처 바이올렛**으로 재구성:
+    - `--bg: #0f1117`, `--surface: #171a23`, `--surface-sunken: #12151d`, `--surface-elevated: #1e222e`
+    - `--ink: #f4f6fa`, `--ink-soft: #d1d6e2`, `--muted: #8b95a5`, `--line: rgba(255, 255, 255, 0.08)`, `--line-strong: rgba(255, 255, 255, 0.15)`
+    - `--accent: #8b5cf6`, `--accent-dark: #7c3aed`, `--accent-soft: rgba(139, 92, 246, 0.14)`, `--intel-accent-text: #c4b5fd`, `--intel-accent-border: rgba(167, 139, 250, 0.28)`
+    - `--up: #f05a65`, `--down: #5ca2f5`
+  - 네온 그라데이션·겹친 테두리·불필요한 장식 이모지/알약 배지를 전 화면에서 대폭 절제하고 넉넉한 여백(`20px~24px` 반경, `24px` 패딩) 적용.
+- **회사 로고(`CompanyLogo.tsx`) 및 CEO 프로필(`CompanyProfileCard.tsx`)**:
+  - `src/components/CompanyLogo.tsx`: 주요 국내/미국/아시아 대표 티커 도메인 매핑 + `homepage` 우선 조회 + `safeExternalUrl()` 검증 + 키 기반 상태 리셋 + 바이올렛 모노그램 폴백을 적용해 종목 상세 헤더(`StockHeader`), 홈 관심종목, 상단 검색(`AppShell.tsx`), 관심종목 담기(`/watchlist/add`), 종목 비교(`/compare`), 밸류체인(`ValueChainCard.tsx`), 알림(`/alerts`) 전반에 원형 로고 배치.
+  - `src/components/CompanyProfileCard.tsx`: `useCompanyProfile` 훅 공유를 통해 `StockHeader`와 데이터 중복 요청 없이 연동하고, `ceoImageUrl` 기반 `54px` 원형 프로필 사진(`onError` 시 이니셜 모노그램 아바타 즉시 폴백)과 1~2줄 쉬운 기업 소개를 카드 상단에 배치.
+- **화면 구조 단순화 & 전체 톤 통일**:
+  - 홈(`/`, `src/app/page.tsx`, `src/components/HomeContentWidgets.tsx`): **3단 집중 구조**(① 지수 탭 전환 `국내`·`미국`·`아시아`·`동남아` + AI 시장 한 줄 + 1분 모닝 브리핑 → ② 로고 기반 관심종목 리스트 → ③ 핵심 일정 최대 3건 & 접기/펼치기 가능 1분 퀴즈).
+  - 종목 상세(`/stock/[ticker]`, `src/app/stock/[ticker]/page.tsx`): 상단 핵심 요약(로고·현재가·1줄 AI 이유) + 차트(`PriceChart.tsx` 딥 슬레이트 정렬) 아래 Sticky 미니 요약 및 **3개 탭(`[오늘의 이유]` · `[회사 · 밸류체인]` · `[전문가 · 시그널]`)** 전환 구조.
+  - 보조 화면·내비게이션(`src/components/BottomNav.tsx`, `SiteHeader.tsx`, `GlossaryText.tsx`, `CauseCard.tsx`, `CauseDetailView.tsx`, `BriefingFeedbackBar.tsx`, `StockMultiSignalCard.tsx`, `StockConsensusCard.tsx`, `src/app/compare/page.tsx`, `src/app/geopolitics/page.tsx`, `src/app/exchange-rates/page.tsx`, `src/app/ipo/page.tsx`, `src/app/ipo/[corpCode]/page.tsx`, `src/app/watchlist/add/page.tsx`, `src/app/alerts/page.tsx`, `src/app/my/page.tsx`, `src/app/stock/[ticker]/cause/[causeId]/page.tsx`) 전반에 동일 토큰 적용 및 공모주 최소 증거금 `"원원"` 중복 표기 수정.
+
+---
+
+# Handoff notes (2026-12-07) — 기업 프로필 CEO 공식 인물 사진(`ceoImageUrl`) & `website` 보강
+
+## 최신 인계 — `CompanyProfileData` CEO 인물 사진 & 공식 홈페이지 보강 (`src/lib/company-profile.ts`, `src/lib/company-profile-helpers.ts`)
+
+- **타입 및 API 계약 (`GET /api/stock/[ticker]/profile`)**:
+  - `CompanyProfileData`에 `ceoImageUrl?: string | null;` 추가 (`src/app/api/stock/[ticker]/profile/route.ts` 응답에 자동 포함).
+- **CEO 선발 및 Wikipedia 인물 사진 안전 수집**:
+  - `selectPrimaryCeoOfficer()`: `"Senior Vice President"`·지역법인 CEO를 제외하고 그룹 본사 `CEO`/`Chief Executive Officer`를 최우선 선별(예: `AAPL` → `Mr. John Ternus`, `7203.T` → `Mr. Kenta Kon`).
+  - `fetchCeoPortraitUrl()`: Wikipedia REST Summary API(리다이렉트 지원) → 동명이인/미검색 시 `generator=search`(`"{CEO명} {회사명}"`) 순으로 3초 타임아웃·6시간 캐시 조회.
+  - `verifyCeoWikiCandidate()` & `isSafePortraitImageUrl()`: 동명이인 문서/SVG/국기/로고/사옥 이미지를 차단하고, 대상 인물명 일치 + 설명/요약 내 CEO·기업인·경영·회장 또는 회사명 키워드 확인 시에만 `https://` URL 채택, 불확실 시 `null` 반환.
+- **공식 홈페이지(`website`) 커버리지 보강**:
+  - Yahoo `assetProfile.website`가 비어있는 종목도 Wikipedia 인포박스(`extractInfoboxWebsite()`)와 `normalizeWebsiteUrl()` 정규화로 안전 보완 (`javascript:`/`data:` 차단).
+- **검증 결과**:
+  - 실측 5종: `NVDA`(`Jensen Huang`), `AAPL`(`John Ternus`), `TSLA`(`Elon Musk`) 인물 사진 정상 반환, `005930`·`7203.T` 오탐 없이 안전한 `null` 반환 및 5종 모두 `website` 확보.
+  - `tests/company-profile.test.mjs` 단위 테스트 5건 통과, `npx tsc --noEmit` / `npm run lint` / `npm test` / `npm run build` 통과 확인.
+
+---
+
 # Handoff notes (2026-12-07) — Figma 양방향 디자인 동기화 및 다크 UI 토큰·대비 통일
 
 ## 최신 인계 — Figma (`xM9AK3kizeFqCjR4P6UbWt`) ↔ Nescio 코드베이스 양방향 동기화 (2026-12-07)

@@ -54,12 +54,15 @@ export default function SiteHeader({ variant = "default" }: { variant?: "default
                   gap: 5,
                 }}
               >
-                <span>☁️</span>
                 <span>{user.email.split("@")[0]}</span>
               </Link>
             ) : (
               <Link
-                href="/onboarding/login"
+                href={
+                  pathname && !pathname.startsWith("/onboarding")
+                    ? `/onboarding/login?next=${encodeURIComponent(pathname)}`
+                    : "/onboarding/login"
+                }
                 className="btn btn-primary"
                 style={{
                   fontSize: 12.5,

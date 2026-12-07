@@ -62,8 +62,8 @@ export default function MyPage() {
           <div>
             <div style={{ fontSize: 16, fontWeight: 600 }}>{user.email}</div>
             <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 8 }}>
-              <span style={{ fontSize: 12, padding: "3px 8px", borderRadius: 6, background: "var(--accent-soft)", color: "var(--accent)", fontWeight: 600 }}>
-                ☁️ Supabase 클라우드 동기화 중
+              <span style={{ fontSize: 12, padding: "4px 10px", borderRadius: 8, background: "var(--accent-soft)", color: "var(--intel-accent-text)", fontWeight: 600 }}>
+                Supabase 클라우드 동기화 중
               </span>
             </div>
           </div>
@@ -147,7 +147,7 @@ export default function MyPage() {
               </div>
             </div>
           ) : (
-            <button className="btn-ghost" style={{ fontSize: 12, color: "#b3313f" }} onClick={() => setConfirmingDelete(true)}>
+            <button className="btn-ghost" style={{ fontSize: 12.5, color: "var(--up)" }} onClick={() => setConfirmingDelete(true)}>
               계정 탈퇴
             </button>
           )}

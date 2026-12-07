@@ -64,18 +64,18 @@ export const BriefingFeedbackBar = memo(function BriefingFeedbackBar({
               className="chip"
               disabled={submitting}
               onClick={() => void submitFeedback("helpful")}
-              style={{ fontSize: 11.5, padding: "4px 10px" }}
+              style={{ fontSize: 12, padding: "5px 12px" }}
             >
-              👍 정확해요
+              도움됐어요
             </button>
             <button
               type="button"
               className="chip"
               disabled={submitting}
               onClick={() => setShowReasons((prev) => !prev)}
-              style={{ fontSize: 11.5, padding: "4px 10px" }}
+              style={{ fontSize: 12, padding: "5px 12px" }}
             >
-              👎 사실과 달라요
+              아쉬워요
             </button>
           </div>
         )}

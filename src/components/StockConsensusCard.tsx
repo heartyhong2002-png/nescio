@@ -360,7 +360,7 @@ export const StockConsensusCard = memo(function StockConsensusCard({ ticker }: {
 
             {analysis?.summary && (
               <div className="stock-consensus-context">
-                <span aria-hidden="true">✳</span>
+                <span aria-hidden="true" style={{ fontWeight: 700 }}>•</span>
                 <div>
                   <strong>글로벌 컨센서스 AI 요약</strong>
                   <p>{analysis.summary}</p>
@@ -419,7 +419,7 @@ export const StockConsensusCard = memo(function StockConsensusCard({ ticker }: {
 
           {analysis?.summary && (
             <div className="stock-consensus-context">
-              <span aria-hidden="true">✳</span>
+              <span aria-hidden="true" style={{ fontWeight: 700 }}>•</span>
               <div><strong>리포트 AI 요약</strong><p>{analysis.summary}</p></div>
             </div>
           )}

@@ -150,10 +150,10 @@ function GeopoliticsContent() {
         {/* 글로벌 ↔ 정세·정책 전환 탭 */}
         <nav className="global-mode-switcher" aria-label="글로벌 메뉴 전환">
           <Link href="/exchange-rates" className="global-mode-tab">
-            🌐 원자재·환율 매크로
+            원자재 · 환율 매크로
           </Link>
           <Link href="/geopolitics" className="global-mode-tab active" aria-current="page">
-            🏛️ 8대국 정세·정책
+            8대국 정세 · 정책
           </Link>
         </nav>
 
@@ -303,7 +303,7 @@ function GeopoliticsContent() {
 
               {snapshot.feedNotice && (
                 <div className="geo-notice-banner" role="note">
-                  ℹ️ {snapshot.feedNotice}
+                  안내 · {snapshot.feedNotice}
                 </div>
               )}
             </section>
@@ -393,7 +393,7 @@ function GeopoliticsContent() {
                         </div>
                         {item.balancedContext && (
                           <div className="geo-balanced-box">
-                            <div style={{ fontSize: 11, fontWeight: 700, color: "#c4b5fd", marginBottom: 4 }}>
+                            <div style={{ fontSize: 11, fontWeight: 700, color: "var(--intel-accent-text)", marginBottom: 4 }}>
                               양측 시각 및 균형 맥락
                             </div>
                             <GlossaryText text={item.balancedContext} />
