@@ -15,6 +15,7 @@ export type CompanyProfileData = {
   productDetails: CompanyProductDetail[];
   businessSegments: string[];
   ceo: string | null;
+  ceoImageUrl?: string | null;
   headquarters: string | null;
   employees: number | null;
   website: string | null;
@@ -40,6 +41,7 @@ export type WikipediaCompanyContext = {
   title: string;
   extract: string;
   infoboxProducts: string[];
+  infoboxWebsite?: string | null;
 };
 
 const SECTOR_KO_MAP: Record<string, string> = {
@@ -213,6 +215,199 @@ export function cleanWikitextBlock(raw: string): string {
     .trim();
 }
 
+export function normalizeWebsiteUrl(raw: string | null | undefined): string | null {
+  if (!raw || typeof raw !== "string") return null;
+  let candidate = raw.trim().replace(/^<|>$/g, "");
+  if (!candidate || /^(?:javascript|data|vbscript|file):/i.test(candidate)) return null;
+  if (candidate.startsWith("//")) candidate = `https:${candidate}`;
+  else if (!/^https?:\/\//i.test(candidate) && /^[a-z0-9.-]+\.[a-z]{2,}(?:\/.*)?$/i.test(candidate)) {
+    candidate = `https://${candidate}`;
+  }
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+    if (!parsed.hostname || /^(?:localhost|127\.|10\.|192\.168\.|0\.0\.0\.0)/i.test(parsed.hostname)) {
+      return null;
+    }
+    return parsed.toString().replace(/\/$/, "") === `${parsed.protocol}//${parsed.hostname}`
+      ? `${parsed.protocol}//${parsed.hostname}`
+      : parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+export function extractInfoboxWebsite(wikitext: string): string | null {
+  if (!wikitext) return null;
+  const lines = wikitext.split(/\r?\n/);
+  for (const line of lines) {
+    const fieldMatch = line.match(
+      /^\|\s*(?:website|homepage|url|웹사이트|홈페이지|공식\s*웹사이트|공식\s*홈페이지)\s*=\s*(.+)$/i,
+    );
+    if (!fieldMatch) continue;
+    const rawVal = fieldMatch[1]
+      .replace(/<!--[\s\S]*?-->/g, "")
+      .replace(/<ref[^>]*>[\s\S]*?<\/ref>/gi, "")
+      .trim();
+
+    // {{URL|https://example.com}} 또는 {{official website|example.com}}
+    const tmplMatch = rawVal.match(/\{\{\s*(?:URL|Official website|Official URL)\s*\|\s*(?:1=)?([^|}]+)/i);
+    if (tmplMatch) {
+      const normalized = normalizeWebsiteUrl(tmplMatch[1]);
+      if (normalized) return normalized;
+    }
+
+    // [https://example.com label] 또는 일반 URL 텍스트
+    const urlMatch = rawVal.match(/https?:\/\/[^\s\]|<>"']+|\bwww\.[a-z0-9.-]+\.[a-z]{2,}[^\s\]|<>"']*/i);
+    if (urlMatch) {
+      const normalized = normalizeWebsiteUrl(urlMatch[0]);
+      if (normalized) return normalized;
+    }
+  }
+  return null;
+}
+
+export function selectPrimaryCeoOfficer(
+  officers: Array<{ name?: unknown; title?: unknown }>,
+): string | null {
+  if (!Array.isArray(officers) || officers.length === 0) return null;
+  const valid = officers.filter(
+    (o): o is { name: string; title?: string } => typeof o?.name === "string" && o.name.trim().length > 0,
+  );
+  if (valid.length === 0) return null;
+
+  const pick = (pred: (title: string) => boolean) =>
+    valid.find((o) => typeof o.title === "string" && pred(o.title));
+
+  // 1순위: 그룹 전체 CEO (자회사/지역법인/연구소 CEO 제외)
+  const topCeo =
+    pick(
+      (t) =>
+        /\b(?:CEO|Chief Executive Officer)\b/i.test(t) &&
+        !/\b(?:Region|Division|Group|Research Institute|Business Group|Subsidiary)\b/i.test(t),
+    ) ??
+    // 2순위: 임의 CEO / Chief Executive 직함
+    pick((t) => /\b(?:CEO|Chief Executive)\b/i.test(t)) ??
+    // 3순위: 부사장(Vice President / VP)이 아닌 단독 President
+    pick((t) => /\bPresident\b/i.test(t) && !/\b(?:Vice\s+President|Senior\s+VP|Executive\s+VP|VP)\b/i.test(t)) ??
+    // 4순위: 회장 / 의장
+    pick((t) => /\b(?:Executive Chairman|Chairman)\b/i.test(t)) ??
+    valid[0];
+
+  return topCeo.name.replace(/\s+/g, " ").trim() || null;
+}
+
+export function normalizeOfficerNameForWiki(ceoName: string | null | undefined): string[] {
+  if (!ceoName || typeof ceoName !== "string") return [];
+  const cleaned = ceoName
+    .replace(/\b(?:Mr|Ms|Mrs|Dr|Prof|Sir)\.?\s+/gi, "")
+    .replace(/,?\s*\b(?:Ph\.?D\.?|M\.?D\.?|Jr\.?|Sr\.?|II|III|IV)\b\.?/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return [];
+
+  const variants = new Set<string>([cleaned]);
+  const withoutMiddle = cleaned.replace(/\s+[A-Z]\.?\s+/g, " ").replace(/\s+/g, " ").trim();
+  if (withoutMiddle && withoutMiddle !== cleaned) {
+    variants.add(withoutMiddle);
+  }
+  return [...variants];
+}
+
+export function isSafePortraitImageUrl(rawUrl: string | null | undefined): string | null {
+  if (!rawUrl || typeof rawUrl !== "string") return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:") return null;
+  } catch {
+    return null;
+  }
+  const lower = trimmed.toLowerCase();
+  if (/\.svg(?:$|[?#])/i.test(lower)) return null;
+  if (
+    /(?:flag|icon|logo|insignia|crest|coat_of_arms|map|headquarter|campus|factory|wordmark|symbol|emblem|no_image|placeholder)/i.test(
+      lower,
+    )
+  ) {
+    return null;
+  }
+  return trimmed;
+}
+
+export type CeoWikiCandidate = {
+  title?: string | null;
+  description?: string | null;
+  extract?: string | null;
+  thumbnailUrl?: string | null;
+  pageType?: string | null;
+};
+
+const EXECUTIVE_ROLE_PATTERN =
+  /\b(?:CEO|chief executive|business(?:person|man|woman)?|executive|chairman|chairperson|industrialist|entrepreneur|president|founder|co-?founder|managing director)\b/i;
+const EXECUTIVE_ROLE_KO_PATTERN = /기업인|기업가|경영|회장|사장|대표이사|부회장|창업자|CEO/;
+const DISAMBIGUATION_PATTERN =
+  /may refer to|topics referred to by the same term|동음이의/i;
+
+function matchesTargetCeoName(text: string, cleanedCeoName: string): boolean {
+  const lowerText = text.toLowerCase();
+  if (/[가-힣]{2,}/.test(cleanedCeoName)) {
+    return text.includes(cleanedCeoName);
+  }
+
+  const tokens = cleanedCeoName
+    .split(/[\s-]+/)
+    .map((t) => t.replace(/[^a-z0-9]/gi, "").toLowerCase())
+    .filter((t) => t.length >= 2);
+  if (tokens.length === 0) return false;
+
+  const surname = tokens[tokens.length - 1];
+  if (!lowerText.includes(surname)) return false;
+  if (tokens.length === 1) return true;
+
+  const otherTokens = tokens.slice(0, -1);
+  return otherTokens.some((tok) => lowerText.includes(tok));
+}
+
+export function verifyCeoWikiCandidate(
+  candidate: CeoWikiCandidate,
+  ceoName: string | null | undefined,
+  companyNames: string[] = [],
+): string | null {
+  if (!ceoName) return null;
+  if (candidate.pageType === "disambiguation") return null;
+
+  const safeThumb = isSafePortraitImageUrl(candidate.thumbnailUrl);
+  if (!safeThumb) return null;
+
+  const title = (candidate.title ?? "").trim();
+  const desc = (candidate.description ?? "").trim();
+  const extract = (candidate.extract ?? "").trim();
+  const combined = `${desc} ${extract}`.trim();
+  if (!combined || DISAMBIGUATION_PATTERN.test(desc) || DISAMBIGUATION_PATTERN.test(extract.slice(0, 140))) {
+    return null;
+  }
+
+  const nameVariants = normalizeOfficerNameForWiki(ceoName);
+  const nameMatches = nameVariants.some((variant) => matchesTargetCeoName(`${title} ${extract.slice(0, 200)}`, variant));
+  if (!nameMatches) return null;
+
+  const hasExecKeyword = EXECUTIVE_ROLE_PATTERN.test(combined) || EXECUTIVE_ROLE_KO_PATTERN.test(combined);
+  const cleanedCompanies = companyNames
+    .map((n) => stripCorporateLegalSuffix(n).trim())
+    .filter((n) => n.length >= 2);
+  const hasCompanyKeyword = cleanedCompanies.some((comp) =>
+    combined.toLowerCase().includes(comp.toLowerCase()),
+  );
+
+  if (!hasExecKeyword && !hasCompanyKeyword) {
+    return null;
+  }
+
+  return safeThumb;
+}
+
 export function extractInfoboxProducts(wikitext: string): string[] {
   if (!wikitext) return [];
   const fields: string[] = [];
@@ -287,6 +482,7 @@ export function buildRuleBasedCompanyProfile(
   displayName: string,
   raw: RawYahooCompanyProfile | null,
   wikis: WikipediaCompanyContext[] = [],
+  ceoImageUrl: string | null = null,
 ): CompanyProfileData {
   const name = (displayName || raw?.name || ticker).trim();
   const sectorKo = translateSectorToKorean(raw?.sector);
@@ -336,6 +532,11 @@ export function buildRuleBasedCompanyProfile(
   if (raw) sources.push("Yahoo Finance");
   if (wikis.length > 0) sources.push("Wikipedia");
 
+  const resolvedWebsite =
+    normalizeWebsiteUrl(raw?.website) ??
+    wikis.map((w) => w.infoboxWebsite).find((url): url is string => Boolean(url)) ??
+    null;
+
   return {
     ticker: ticker.toUpperCase(),
     name,
@@ -346,10 +547,11 @@ export function buildRuleBasedCompanyProfile(
     flagshipProducts,
     productDetails,
     businessSegments: sectorKo ? [sectorKo] : [],
-    ceo: raw?.ceo?.trim() || null,
+    ceo: raw?.ceo?.replace(/\s+/g, " ").trim() || null,
+    ceoImageUrl,
     headquarters: hq,
     employees: typeof raw?.fullTimeEmployees === "number" && raw.fullTimeEmployees > 0 ? raw.fullTimeEmployees : null,
-    website: raw?.website?.trim() || null,
+    website: resolvedWebsite,
     sources,
     source: raw ? "yahoo+rule" : "fallback",
   };

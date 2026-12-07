@@ -1,11 +1,23 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useMemo, useState } from "react";
+import { sanitizeRedirectPath } from "@/lib/security";
 import { createClient } from "@/lib/supabase/client";
 
-export default function VerifyMfaPage() {
+function resolveSafeNext(raw: string | null): string {
+  const sanitized = sanitizeRedirectPath(raw, "/");
+  if (sanitized.startsWith("/onboarding/login") || sanitized.startsWith("/onboarding/verify-mfa")) {
+    return "/";
+  }
+  return sanitized;
+}
+
+function VerifyMfaContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const nextPath = resolveSafeNext(searchParams.get("next"));
+  const loginHref = nextPath !== "/" ? `/onboarding/login?next=${encodeURIComponent(nextPath)}` : "/onboarding/login";
   const supabase = useMemo(() => createClient(), []);
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
@@ -49,7 +61,7 @@ export default function VerifyMfaPage() {
       if (newAttempts >= 3) {
         await supabase.auth.signOut();
         setError("인증에 3회 실패했어요. 다시 로그인해 주세요.");
-        setTimeout(() => router.push("/onboarding/login"), 1800);
+        setTimeout(() => router.push(loginHref), 1800);
         return;
       }
       setError(`코드가 올바르지 않아요. (${3 - newAttempts}회 남음)`);
@@ -58,21 +70,21 @@ export default function VerifyMfaPage() {
       return;
     }
 
-    // AAL2 verified — 온보딩 완료 여부에 따라 홈 또는 온보딩으로 이동
+    // AAL2 verified — 온보딩 완료 여부에 따라 원래 목적지(또는 홈)나 온보딩으로 이동
     const { data: userData } = await supabase.auth.getUser();
     const userId = userData.user?.id;
     if (!userId) {
-      router.push("/");
+      router.push(nextPath);
       return;
     }
     const { data: profile } = await supabase.from("profiles").select("onboarded").eq("id", userId).single();
-    router.push(profile?.onboarded ? "/" : "/onboarding/persona");
+    router.push(profile?.onboarded ? nextPath : "/onboarding/persona");
   }
 
   async function switchAccount() {
     setSubmitting(true);
     await supabase.auth.signOut();
-    router.push("/onboarding/login");
+    router.push(loginHref);
   }
 
   return (
@@ -118,5 +130,13 @@ export default function VerifyMfaPage() {
         </button>
       </div>
     </main>
+  );
+}
+
+export default function VerifyMfaPage() {
+  return (
+    <Suspense fallback={<main className="page" />}>
+      <VerifyMfaContent />
+    </Suspense>
   );
 }

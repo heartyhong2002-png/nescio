@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { sanitizeRedirectPath } from "@/lib/security";
 import { updateSession } from "@/lib/supabase/middleware";
 
 // Next.js 16에서 middleware.ts가 proxy.ts로 이름이 바뀌었다(AGENTS.md가 경고하는 breaking
@@ -46,34 +47,51 @@ function copySessionHeaders(from: NextResponse, to: NextResponse): NextResponse 
   return to;
 }
 
+function resolveSafeNext(raw: string | null | undefined): string {
+  const sanitized = sanitizeRedirectPath(raw, "/");
+  if (sanitized.startsWith("/onboarding/login") || sanitized.startsWith("/onboarding/verify-mfa")) {
+    return "/";
+  }
+  return sanitized;
+}
+
 export default async function proxy(request: NextRequest) {
   const { response, user, mfaRequired } = await updateSession(request);
-  const { pathname } = request.nextUrl;
+  const { pathname, search } = request.nextUrl;
 
   // API 라우트는 각 라우트 핸들러의 requireAuth()가 401/403 JSON을 반환하도록 통과시킨다.
   if (pathname.startsWith("/api/")) {
     return response;
   }
 
-  // 비로그인 상태에서 보호 경로 또는 2FA 검증 페이지 접근 시 로그인으로
+  // 비로그인 상태에서 보호 경로 또는 2FA 검증 페이지 접근 시 로그인으로 (?next= 보존)
   if (!user && (isProtected(pathname) || pathname === MFA_PAGE)) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/onboarding/login";
+    const returnTo = isProtected(pathname) ? resolveSafeNext(`${pathname}${search}`) : "/";
+    loginUrl.search = returnTo !== "/" ? `?next=${encodeURIComponent(returnTo)}` : "";
     return copySessionHeaders(response, NextResponse.redirect(loginUrl));
   }
 
   // 2FA(TOTP)가 등록된 계정의 aal1 미완료 세션은 검증 페이지로 강제 이동
   if (user && mfaRequired && !isMfaAllowed(pathname)) {
     const mfaUrl = request.nextUrl.clone();
+    const existingNext = request.nextUrl.searchParams.get("next");
+    const returnTo = existingNext
+      ? resolveSafeNext(existingNext)
+      : !isGuestOnly(pathname)
+        ? resolveSafeNext(`${pathname}${search}`)
+        : "/";
     mfaUrl.pathname = MFA_PAGE;
+    mfaUrl.search = returnTo !== "/" ? `?next=${encodeURIComponent(returnTo)}` : "";
     return copySessionHeaders(response, NextResponse.redirect(mfaUrl));
   }
 
-  // 이미 aal2 완료(또는 2FA 미설정) 사용자는 verify-mfa/게스트 전용 페이지에서 홈으로
+  // 이미 aal2 완료(또는 2FA 미설정) 사용자는 verify-mfa/게스트 전용 페이지에서 원래 목적지(또는 홈)로
   if (user && !mfaRequired && (isGuestOnly(pathname) || pathname === MFA_PAGE)) {
-    const homeUrl = request.nextUrl.clone();
-    homeUrl.pathname = "/";
-    return copySessionHeaders(response, NextResponse.redirect(homeUrl));
+    const nextPath = resolveSafeNext(request.nextUrl.searchParams.get("next"));
+    const targetUrl = new URL(nextPath, request.nextUrl.origin);
+    return copySessionHeaders(response, NextResponse.redirect(targetUrl));
   }
 
   return response;

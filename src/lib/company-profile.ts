@@ -4,9 +4,15 @@ import {
   buildRuleBasedCompanyProfile,
   buildWikiSearchQueries,
   extractInfoboxProducts,
+  extractInfoboxWebsite,
   formatHeadquarters,
   isLikelyCorporateExtract,
+  normalizeOfficerNameForWiki,
+  normalizeWebsiteUrl,
+  selectPrimaryCeoOfficer,
+  stripCorporateLegalSuffix,
   translateSectorToKorean,
+  verifyCeoWikiCandidate,
   type CompanyProductDetail,
   type CompanyProfileData,
   type RawYahooCompanyProfile,
@@ -18,9 +24,12 @@ const yahooFinance = new YahooFinance({ suppressNotices: ["yahooSurvey"] });
 
 const PROFILE_CACHE = new Map<string, { data: CompanyProfileData; expiresAt: number }>();
 const PROFILE_IN_FLIGHT = new Map<string, Promise<CompanyProfileData>>();
+const CEO_IMAGE_CACHE = new Map<string, { url: string | null; expiresAt: number }>();
 const PROFILE_CACHE_TTL_MS = 24 * 60 * 60_000;
+const CEO_IMAGE_TTL_MS = 6 * 60 * 60_000;
 const YAHOO_TIMEOUT_MS = 5000;
 const WIKI_TIMEOUT_MS = 3500;
+const CEO_WIKI_TIMEOUT_MS = 3000;
 const LLM_TIMEOUT_MS = 9500;
 const WIKI_USER_AGENT = "Nescio/1.0 (https://github.com/heartyhong2002-png/nescio)";
 
@@ -71,9 +80,7 @@ async function fetchRawYahooProfile(ticker: string): Promise<RawYahooCompanyProf
       const price = result?.price;
       if (ap && (ap.longBusinessSummary || ap.sector || ap.industry)) {
         const officers = Array.isArray(ap.companyOfficers) ? ap.companyOfficers : [];
-        const ceoOfficer =
-          officers.find((o) => typeof o?.title === "string" && /\b(CEO|Chief Executive|President)\b/i.test(o.title)) ??
-          officers[0];
+        const ceoName = selectPrimaryCeoOfficer(officers);
 
         return {
           name: price?.shortName ?? price?.longName ?? null,
@@ -85,7 +92,7 @@ async function fetchRawYahooProfile(ticker: string): Promise<RawYahooCompanyProf
           state: ap.state ?? null,
           country: ap.country ?? null,
           fullTimeEmployees: typeof ap.fullTimeEmployees === "number" ? ap.fullTimeEmployees : null,
-          ceo: typeof ceoOfficer?.name === "string" ? ceoOfficer.name : null,
+          ceo: ceoName,
         };
       }
     } catch {
@@ -137,6 +144,7 @@ async function fetchWikiContextForLang(
 
         const wikitext = page.revisions?.[0]?.slots?.main?.["*"] ?? "";
         const infoboxProducts = extractInfoboxProducts(wikitext);
+        const infoboxWebsite = extractInfoboxWebsite(wikitext);
         const koLangLinkTitle =
           lang === "en" ? page.langlinks?.find((l) => l.lang === "ko")?.["*"] ?? null : null;
 
@@ -146,6 +154,7 @@ async function fetchWikiContextForLang(
             title: page.title ?? query,
             extract: extract.slice(0, 1200),
             infoboxProducts,
+            infoboxWebsite,
           },
           koLangLinkTitle,
         };
@@ -187,6 +196,7 @@ async function fetchWikiExactTitle(lang: "ko" | "en", title: string): Promise<Wi
       title: page?.title ?? title,
       extract: extract.slice(0, 1200),
       infoboxProducts: extractInfoboxProducts(wikitext),
+      infoboxWebsite: extractInfoboxWebsite(wikitext),
     };
   } catch {
     return null;
@@ -213,6 +223,146 @@ async function fetchCompanyWikipediaContexts(
   }
 
   return [koCtx, enCtx].filter((c): c is WikipediaCompanyContext => c !== null);
+}
+
+type WikiRestSummaryResponse = {
+  type?: string;
+  title?: string;
+  description?: string;
+  extract?: string;
+  thumbnail?: { source?: string };
+};
+
+type WikiSearchImagePage = {
+  index?: number;
+  title?: string;
+  description?: string;
+  extract?: string;
+  thumbnail?: { source?: string };
+};
+
+async function fetchCeoRestSummary(
+  lang: "ko" | "en",
+  title: string,
+  ceoName: string,
+  companyNames: string[],
+  signal: AbortSignal,
+): Promise<string | null> {
+  const url = `https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title.replace(/ /g, "_"))}`;
+  const res = await fetch(url, {
+    headers: { "User-Agent": WIKI_USER_AGENT, Accept: "application/json" },
+    signal,
+  });
+  if (!res.ok) return null;
+  const contentType = res.headers.get("content-type") ?? "";
+  if (!contentType.includes("application/json")) return null;
+
+  const data = (await res.json()) as WikiRestSummaryResponse;
+  return verifyCeoWikiCandidate(
+    {
+      title: data.title,
+      description: data.description,
+      extract: data.extract,
+      thumbnailUrl: data.thumbnail?.source,
+      pageType: data.type,
+    },
+    ceoName,
+    companyNames,
+  );
+}
+
+async function fetchCeoSearchThumbnail(
+  lang: "ko" | "en",
+  query: string,
+  ceoName: string,
+  companyNames: string[],
+  signal: AbortSignal,
+): Promise<string | null> {
+  const url =
+    `https://${lang}.wikipedia.org/w/api.php?action=query&generator=search` +
+    `&gsrsearch=${encodeURIComponent(query)}&gsrlimit=3` +
+    `&prop=pageimages|extracts|description&piprop=thumbnail&pithumbsize=400&exintro=1&explaintext=1&format=json&origin=*`;
+  const res = await fetch(url, {
+    headers: { "User-Agent": WIKI_USER_AGENT, Accept: "application/json" },
+    signal,
+  });
+  if (!res.ok) return null;
+  const contentType = res.headers.get("content-type") ?? "";
+  if (!contentType.includes("application/json")) return null;
+
+  const data = (await res.json()) as { query?: { pages?: Record<string, WikiSearchImagePage> } };
+  const pages = Object.values(data.query?.pages ?? {}).sort((a, b) => (a.index ?? 99) - (b.index ?? 99));
+  for (const page of pages) {
+    const verified = verifyCeoWikiCandidate(
+      {
+        title: page.title,
+        description: page.description,
+        extract: page.extract,
+        thumbnailUrl: page.thumbnail?.source,
+      },
+      ceoName,
+      companyNames,
+    );
+    if (verified) return verified;
+  }
+  return null;
+}
+
+async function fetchCeoPortraitUrl(
+  ceoName: string | null | undefined,
+  companyNames: string[],
+): Promise<string | null> {
+  const variants = normalizeOfficerNameForWiki(ceoName);
+  if (variants.length === 0) return null;
+
+  const cleanCompany = companyNames
+    .map((n) => stripCorporateLegalSuffix(n).trim())
+    .find((n) => n.length >= 2) ?? "";
+  const cacheKey = `${variants[0].toLowerCase()}:${cleanCompany.toLowerCase()}`;
+  const now = Date.now();
+  const cached = CEO_IMAGE_CACHE.get(cacheKey);
+  if (cached && cached.expiresAt > now) {
+    return cached.url;
+  }
+
+  const lookupPromise = (async (): Promise<string | null> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), CEO_WIKI_TIMEOUT_MS);
+    try {
+      const hasHangul = /[가-힣]/.test(variants[0]);
+      const primaryLang: "ko" | "en" = hasHangul ? "ko" : "en";
+
+      // 1단계: REST Summary API 병렬 조회 (리다이렉트 지원: "Jen-Hsun Huang" -> "Jensen Huang")
+      const restSettled = await Promise.allSettled(
+        variants.map((v) => fetchCeoRestSummary(primaryLang, v, ceoName ?? v, companyNames, controller.signal)),
+      );
+      for (const r of restSettled) {
+        if (r.status === "fulfilled" && r.value) return r.value;
+      }
+
+      // 2단계: 동명이인/모호성 해소 또는 404 시 CEO명 + 회사명 검색 (예: "Koji Sato Toyota")
+      const searchQuery = cleanCompany ? `${variants[0]} ${cleanCompany}` : variants[0];
+      const fallbackLangs: Array<"ko" | "en"> = hasHangul ? ["ko", "en"] : ["en"];
+      const searchSettled = await Promise.allSettled(
+        fallbackLangs.map((lang) =>
+          fetchCeoSearchThumbnail(lang, searchQuery, ceoName ?? variants[0], companyNames, controller.signal),
+        ),
+      );
+      for (const r of searchSettled) {
+        if (r.status === "fulfilled" && r.value) return r.value;
+      }
+
+      return null;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  })();
+
+  const result = (await withTimeout(lookupPromise, CEO_WIKI_TIMEOUT_MS)) ?? null;
+  CEO_IMAGE_CACHE.set(cacheKey, { url: result, expiresAt: Date.now() + CEO_IMAGE_TTL_MS });
+  return result;
 }
 
 async function callGroqProfile(prompt: string): Promise<string> {
@@ -299,8 +449,9 @@ async function enrichWithAi(
   displayName: string,
   raw: RawYahooCompanyProfile | null,
   wikis: WikipediaCompanyContext[],
+  ceoImageUrl: string | null,
 ): Promise<CompanyProfileData> {
-  const fallback = buildRuleBasedCompanyProfile(ticker, displayName, raw, wikis);
+  const fallback = buildRuleBasedCompanyProfile(ticker, displayName, raw, wikis, ceoImageUrl);
   const hasAnyText = Boolean(raw?.longBusinessSummary || wikis.length > 0);
   if (!hasAnyText) {
     return fallback;
@@ -391,6 +542,11 @@ async function enrichWithAi(
     if (raw) sources.push("Yahoo Finance");
     if (wikis.length > 0) sources.push("Wikipedia");
 
+    const resolvedWebsite =
+      normalizeWebsiteUrl(raw?.website) ??
+      wikis.map((w) => w.infoboxWebsite).find((url): url is string => Boolean(url)) ??
+      null;
+
     return {
       ticker: ticker.toUpperCase(),
       name: (displayName || raw?.name || ticker).trim(),
@@ -401,10 +557,11 @@ async function enrichWithAi(
       flagshipProducts,
       productDetails,
       businessSegments,
-      ceo: raw?.ceo?.trim() || null,
+      ceo: raw?.ceo?.replace(/\s+/g, " ").trim() || null,
+      ceoImageUrl,
       headquarters: raw ? formatHeadquarters(raw) : null,
       employees: typeof raw?.fullTimeEmployees === "number" && raw.fullTimeEmployees > 0 ? raw.fullTimeEmployees : null,
-      website: raw?.website?.trim() || null,
+      website: resolvedWebsite,
       sources,
       source: "yahoo+ai",
     };
@@ -429,11 +586,19 @@ export async function getCompanyProfile(ticker: string, displayName?: string): P
   const task = (async (): Promise<CompanyProfileData> => {
     const raw = await fetchRawYahooProfile(normalized);
     const effectiveName = (displayName || raw?.name || normalized).trim();
-    const wikis = await fetchCompanyWikipediaContexts(normalized, displayName ?? effectiveName, raw?.name);
+    const companyNames = [raw?.name, displayName, normalized].filter((v): v is string => Boolean(v && v.trim()));
+
+    const [wikisSettled, ceoImgSettled] = await Promise.allSettled([
+      fetchCompanyWikipediaContexts(normalized, displayName ?? effectiveName, raw?.name),
+      fetchCeoPortraitUrl(raw?.ceo, companyNames),
+    ]);
+    const wikis = wikisSettled.status === "fulfilled" ? wikisSettled.value : [];
+    const ceoImageUrl = ceoImgSettled.status === "fulfilled" ? ceoImgSettled.value : null;
+
     const result =
       raw || wikis.length > 0
-        ? await enrichWithAi(normalized, effectiveName, raw, wikis)
-        : buildRuleBasedCompanyProfile(normalized, effectiveName, null, []);
+        ? await enrichWithAi(normalized, effectiveName, raw, wikis, ceoImageUrl)
+        : buildRuleBasedCompanyProfile(normalized, effectiveName, null, [], ceoImageUrl);
 
     const ttl = result.source === "fallback" ? 5 * 60_000 : PROFILE_CACHE_TTL_MS;
     PROFILE_CACHE.set(cacheKey, { data: result, expiresAt: Date.now() + ttl });

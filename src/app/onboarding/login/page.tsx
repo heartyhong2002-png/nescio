@@ -1,15 +1,26 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { FormEvent, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { FormEvent, Suspense, useEffect, useState } from "react";
+import { sanitizeRedirectPath } from "@/lib/security";
 import { useAuth } from "@/lib/storage";
 import { createClient } from "@/lib/supabase/client";
 
 type AuthMode = "otp" | "password-login" | "password-signup";
 
-export default function LoginPage() {
+function resolveSafeNext(raw: string | null): string {
+  const sanitized = sanitizeRedirectPath(raw, "/");
+  if (sanitized.startsWith("/onboarding/login") || sanitized.startsWith("/onboarding/verify-mfa")) {
+    return "/";
+  }
+  return sanitized;
+}
+
+function LoginContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const nextPath = resolveSafeNext(searchParams.get("next"));
   const { sendEmailOtp, verifyEmailOtp, signIn, signUp } = useAuth();
   const [mode, setMode] = useState<AuthMode>("otp");
   const [email, setEmail] = useState("");
@@ -37,7 +48,9 @@ export default function LoginPage() {
     const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
     if (aalData && aalData.currentLevel === "aal1" && aalData.nextLevel === "aal2") {
       setSubmitting(false);
-      router.push("/onboarding/verify-mfa");
+      router.push(
+        nextPath !== "/" ? `/onboarding/verify-mfa?next=${encodeURIComponent(nextPath)}` : "/onboarding/verify-mfa",
+      );
       return;
     }
 
@@ -49,7 +62,7 @@ export default function LoginPage() {
     }
     const { data: profile } = await supabase.from("profiles").select("onboarded").eq("id", userId).single();
     setSubmitting(false);
-    router.push(profile?.onboarded ? "/" : "/onboarding/persona");
+    router.push(profile?.onboarded ? nextPath : "/onboarding/persona");
   }
 
   async function handleSendOtp(event?: FormEvent) {
@@ -308,5 +321,13 @@ export default function LoginPage() {
         </div>
       </div>
     </main>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense fallback={<main className="page" />}>
+      <LoginContent />
+    </Suspense>
   );
 }
