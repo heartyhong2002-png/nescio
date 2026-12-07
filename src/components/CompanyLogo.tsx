@@ -154,6 +154,20 @@ const KNOWN_DOMAINS_BY_TICKER: Record<string, string> = {
   "1155.KL": "maybank.com",
   "1295.KL": "publicbankgroup.com",
   "5347.KL": "tnb.com.my",
+  // 유럽 대표주 (영국·독일·프랑스·네덜란드·스위스)
+  "AZN.L": "astrazeneca.com",
+  "SHEL.L": "shell.com",
+  "HSBA.L": "hsbc.com",
+  "SAP.DE": "sap.com",
+  "SIE.DE": "siemens.com",
+  "ALV.DE": "allianz.com",
+  "MC.PA": "lvmh.com",
+  "RMS.PA": "hermes.com",
+  "OR.PA": "loreal.com",
+  "ASML.AS": "asml.com",
+  "NESN.SW": "nestle.com",
+  "NOVN.SW": "novartis.com",
+  "ROG.SW": "roche.com",
 };
 
 function pushCandidate(list: LogoCandidate[], rawUrl: string, fit: "fill" | "contain", isVector = false) {

@@ -56,6 +56,9 @@ function inferCurrency(ticker: string): Currency {
   if (market === "IDX") return "IDR";
   if (market === "SET") return "THB";
   if (market === "BURSA") return "MYR";
+  if (market === "LSE") return "GBP";
+  if (market === "XETRA" || market === "PAR" || market === "AMS") return "EUR";
+  if (market === "SIX") return "CHF";
   return "KRW";
 }
 

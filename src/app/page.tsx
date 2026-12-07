@@ -31,12 +31,20 @@ type MarketUiIndex = MarketIndex & { country: string; shortLabel: string; flag?:
 
 const US_ORDER = ["S&P500", "나스닥", "다우존스"] as const;
 const ASIA_ORDER = ["니케이225", "상해종합", "심천종합", "대만가권"] as const;
+const EU_ORDER = ["유로스톡스50", "영국FTSE", "독일DAX", "프랑스CAC"] as const;
 const SEA_ORDER = ["스트레이츠타임스", "베트남VN30", "자카르타종합", "SET지수", "KLCI"] as const;
 
 const US_META: Record<(typeof US_ORDER)[number], { country: string; shortLabel: string; flag: string }> = {
   "S&P500": { country: "미국", shortLabel: "S&P 500", flag: "🇺🇸" },
   나스닥: { country: "미국", shortLabel: "NASDAQ", flag: "🇺🇸" },
   다우존스: { country: "미국", shortLabel: "DOW", flag: "🇺🇸" },
+};
+
+const EU_META: Record<(typeof EU_ORDER)[number], { country: string; shortLabel: string; flag: string }> = {
+  유로스톡스50: { country: "유로존", shortLabel: "EURO STOXX", flag: "🇪🇺" },
+  영국FTSE: { country: "영국", shortLabel: "FTSE 100", flag: "🇬🇧" },
+  독일DAX: { country: "독일", shortLabel: "DAX 40", flag: "🇩🇪" },
+  프랑스CAC: { country: "프랑스", shortLabel: "CAC 40", flag: "🇫🇷" },
 };
 
 const SEA_META: Record<(typeof SEA_ORDER)[number], { country: string; shortLabel: string; flag: string }> = {
@@ -204,12 +212,13 @@ function MarketIndexCard({ index }: { index: MarketUiIndex }) {
   );
 }
 
-type MarketRegionTab = "KR" | "US" | "ASIA" | "SEA";
+type MarketRegionTab = "KR" | "US" | "ASIA" | "EU" | "SEA";
 
 const MARKET_REGION_TABS: { key: MarketRegionTab; label: string }[] = [
   { key: "KR", label: "국내" },
   { key: "US", label: "미국" },
   { key: "ASIA", label: "아시아" },
+  { key: "EU", label: "유럽" },
   { key: "SEA", label: "동남아" },
 ];
 
@@ -259,6 +268,11 @@ function MarketIndexStrip({
             item.name === "니케이225" ? "NIKKEI" : item.name === "상해종합" ? "SSE" : item.name === "심천종합" ? "SZSE" : "TAIEX",
           flag: item.name === "니케이225" ? "🇯🇵" : item.name === "대만가권" ? "🇹🇼" : "🇨🇳",
         }));
+    }
+    if (region === "EU") {
+      return EU_ORDER.map((n) => byName.get(n))
+        .filter((item): item is MarketIndex => Boolean(item))
+        .map((item) => ({ ...item, ...EU_META[item.name as (typeof EU_ORDER)[number]] }));
     }
     return SEA_ORDER.map((n) => byName.get(n))
       .filter((item): item is MarketIndex => Boolean(item))

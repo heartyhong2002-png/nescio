@@ -433,7 +433,7 @@ function WatchlistAddContent() {
           ) : tab === "asia" ? (
             <>
               <p className="muted" style={{ fontSize: 13, marginBottom: 12 }}>
-                미국(NASDAQ·NYSE·AMEX) 및 동북아·동남아 대표 종목을 국가별로 담아보세요.
+                미국·유럽(런던·프랑크푸르트·파리·암스테르담·스위스) 및 아시아 대표 종목을 국가별로 담아보세요.
               </p>
               <div className="country-filter-row" role="tablist" aria-label="해외 국가별 종목 보기" style={{ marginBottom: 14 }}>
                 <button

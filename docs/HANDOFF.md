@@ -1,3 +1,22 @@
+# Handoff notes (2026-12-07) — 유럽 증시(4대 지수 · 유럽 통합 탭) UI 통합 & E2E 검수
+
+## 최신 인계 — 유럽 4대 지수 홈 탭 · 현지 뉴스 배지 · 차트 통화/직접 URL 수정 & 프로덕션 E2E (2026-12-07)
+
+- **홈 유럽 4대 지수 탭 (`src/app/page.tsx`)**:
+  - `MarketRegionTab` / `MARKET_REGION_TABS`에 `"EU"` (`유럽`) 탭을 추가하고, `EU_ORDER` (`유로스톡스50`, `영국FTSE`, `독일DAX`, `프랑스CAC`) 및 권역 메타(`유로존`·`영국`·`독일`·`프랑스`)를 기존 4카드 지수 스트립에 연결.
+- **언어 배지·로고·차트 통화·직접 URL 보완**:
+  - `src/components/CauseDetailView.tsx`: `LANGUAGE_BADGES`에 `de: "독일 현지"`, `fr: "프랑스 현지"`, `nl: "네덜란드 현지"` 추가.
+  - `src/app/watchlist/add/page.tsx`: `🇪🇺 유럽` 단일 통합 탭 안내 문구 보완.
+  - `src/components/CompanyLogo.tsx`: 유럽 5개국 주요 종목(`AZN.L`, `SAP.DE`, `MC.PA`, `ASML.AS`, `NESN.SW` 등) 도메인 폴백 매핑 보강.
+  - `src/components/PriceChart.tsx`: `inferCurrency()`에 `LSE` → `GBP`, `XETRA`/`PAR`/`AMS` → `EUR`, `SIX` → `CHF`를 추가해 유럽 종목 차트 요약/현재가가 `"원"` 대신 현지 통화로 표기되도록 수정.
+  - `src/lib/stock-name.ts`: `resolveStockName()`이 전체 목록 조회 실패/미포함 시 `/api/stocks?q=` 단건 검색으로 폴백하도록 개선해 `?name=` 없는 `/stock/AZN.L`, `/stock/ASML.AS` 직접 URL 진입도 정상 로드되도록 수정.
+- **검증 결과**:
+  - `npm audit --omit=dev` (0 vulnerabilities), `npm test` (99/99 통과), `npm run lint`, `npx tsc --noEmit`, `npm run build` (30/30 라우트) 통과.
+  - 프로덕션(`npm run start`) E2E 스모크: `/api/market-indices?phase=indices` 유럽 4대 지수 HTTP 200, `AZN.L` (`145.68 GBP`)·`SAP.DE` (`191.06 EUR`)·`MC.PA` (`396.65 EUR`)·`ASML.AS` (`1235 EUR`)·`NESN.SW` (`88.34 CHF`) 대상 `price-summary`, `price-history`, `valuation`, `consensus`, `signals` 전원 HTTP 200 확인.
+  - 브라우저 UI 검수: `AZN.L`(`🇬🇧 런던`, `145.68 GBP`, 목표가 `GBP`) 및 `ASML.AS` 375px 모바일(`🇳🇱 암스테르담`, `1,235 EUR`, 가로 넘침 0건) 확인.
+
+---
+
 # Handoff notes (2026-12-07) — 토스(Toss) 스타일 + 시그니처 보라색 전면 UI/UX 리디자인
 
 ## 최신 인계 — 미니멀 딥 슬레이트·바이올렛 디자인 시스템 · `Pretendard` · 로고/CEO 프로필 적용 (2026-12-07)
