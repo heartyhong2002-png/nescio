@@ -28,10 +28,25 @@ const OVERSEAS_PEER_GROUPS: Array<{ tickers: string[] }> = [
   { tickers: ["D05.SI", "O39.SI", "U11.SI", "BBCA.JK", "BBRI.JK", "1155.KL", "1295.KL", "VCB.VN"] },
   // 동남아 통신·인프라·에너지
   { tickers: ["Z74.SI", "TLKM.JK", "ADVANC.BK", "PTT.BK", "5347.KL"] },
+  // 유럽 반도체·소프트웨어·테크
+  { tickers: ["ASML.AS", "NVDA", "2330.TW", "8035.T", "6857.T"] },
+  { tickers: ["SAP.DE", "MSFT", "CRM", "ORCL", "ADYEN.AS"] },
+  // 유럽 럭셔리·소비재
+  { tickers: ["MC.PA", "RMS.PA", "OR.PA", "NESN.SW", "ULVR.L"] },
+  // 유럽 제약·바이오
+  { tickers: ["AZN.L", "NOVN.SW", "ROG.SW", "LLY"] },
+  // 유럽 산업·에너지·금융
+  { tickers: ["SHEL.L", "TTE.PA", "XOM", "CVX"] },
+  { tickers: ["SIE.DE", "AIR.PA", "MBG.DE", "ALV.DE", "HSBA.L"] },
 ];
 
 const FALLBACK_MARKET_PEERS: Record<string, string[]> = {
   US: ["AAPL", "NVDA", "MSFT", "GOOGL", "AMZN"],
+  LSE: ["AZN.L", "SHEL.L", "HSBA.L", "ULVR.L", "RIO.L"],
+  XETRA: ["SAP.DE", "SIE.DE", "MBG.DE", "ALV.DE", "DTE.DE"],
+  PAR: ["MC.PA", "OR.PA", "AIR.PA", "RMS.PA", "TTE.PA"],
+  AMS: ["ASML.AS", "ADYEN.AS", "INGA.AS"],
+  SIX: ["NESN.SW", "NOVN.SW", "ROG.SW", "UBSG.SW"],
   TSE: ["7203.T", "6758.T", "8035.T", "8058.T", "9984.T"],
   SSE: ["600519.SS", "601318.SS", "600036.SS", "601899.SS"],
   SZSE: ["300750.SZ", "002594.SZ", "000858.SZ", "000333.SZ"],
@@ -56,6 +71,11 @@ function inferMarketKey(ticker: string): string {
   if (u.endsWith(".JK")) return "IDX";
   if (u.endsWith(".BK")) return "SET";
   if (u.endsWith(".KL")) return "BURSA";
+  if (u.endsWith(".L")) return "LSE";
+  if (u.endsWith(".DE")) return "XETRA";
+  if (u.endsWith(".PA")) return "PAR";
+  if (u.endsWith(".AS")) return "AMS";
+  if (u.endsWith(".SW")) return "SIX";
   if (/^[A-Z]{1,5}(\.[A-Z])?$/.test(u)) return "US";
   return "HKEX";
 }
@@ -109,6 +129,9 @@ function formatCurrencyValue(value: number, currency?: Currency): string {
   if (currency === "IDR") return `${formatted} IDR`;
   if (currency === "THB") return `${formatted} THB`;
   if (currency === "MYR") return `${formatted} MYR`;
+  if (currency === "EUR") return `${formatted} EUR`;
+  if (currency === "GBP") return `${formatted} GBP`;
+  if (currency === "CHF") return `${formatted} CHF`;
   return `${formatted}원`;
 }
 

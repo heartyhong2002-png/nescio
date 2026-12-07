@@ -7,6 +7,7 @@ import {
   extractKoreanSearchName,
   extractLocalNewsConfig,
   extractMajorMediaSiteConfig,
+  isEuropeanTicker,
   LOCAL_NAME_MAP,
   type NewsLanguage,
 } from "./overseas-news-helpers";
@@ -301,7 +302,7 @@ export async function getNewsMultiSource(
   ticker?: string,
   options?: { translate?: boolean },
 ): Promise<NewsItem[]> {
-  const overseas = !!ticker && isOverseasTicker(ticker);
+  const overseas = !!ticker && (isOverseasTicker(ticker) || isEuropeanTicker(ticker));
   const usStock = !!ticker && isUsTicker(ticker);
   const normalizedTicker = ticker ? normalizeOverseasTicker(ticker) : undefined;
   const yahooTicker = normalizedTicker ? toYahooTicker(normalizedTicker) : undefined;

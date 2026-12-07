@@ -41,6 +41,16 @@ const US_INDEXES: Array<{
   { name: "다우존스", ticker: "^DJI" },
 ];
 
+const EUROPE_INDEXES: Array<{
+  name: Extract<MarketIndex["name"], "유로스톡스50" | "영국FTSE" | "독일DAX" | "프랑스CAC">;
+  ticker: string;
+}> = [
+  { name: "유로스톡스50", ticker: "^STOXX50E" },
+  { name: "영국FTSE", ticker: "^FTSE" },
+  { name: "독일DAX", ticker: "^GDAXI" },
+  { name: "프랑스CAC", ticker: "^FCHI" },
+];
+
 const REQUEST_TIMEOUT_MS = 4_500;
 const CACHE_TTL_MS = 3 * 60_000;
 const STALE_TTL_MS = 15 * 60_000;
@@ -55,6 +65,8 @@ let cache: CacheEntry | null = null;
 let inFlight: Promise<MarketIndex[]> | null = null;
 let usCache: CacheEntry | null = null;
 let usInFlight: Promise<MarketIndex[]> | null = null;
+let europeCache: CacheEntry | null = null;
+let europeInFlight: Promise<MarketIndex[]> | null = null;
 
 function withTimeout<T>(promise: Promise<T>, label: string): Promise<T> {
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
@@ -203,4 +215,45 @@ export async function fetchUsIndices(): Promise<MarketIndex[]> {
       usInFlight = null;
     });
   return usInFlight;
+}
+
+async function fetchEuropeIndicesUncached(): Promise<MarketIndex[]> {
+  const settled = await Promise.allSettled(EUROPE_INDEXES.map(fetchIndex));
+  return settled.flatMap((result, index) => {
+    if (result.status === "fulfilled") return result.value ? [result.value] : [];
+    console.warn(
+      `[overseas-indices] ${EUROPE_INDEXES[index].name} 조회 실패:`,
+      result.reason instanceof Error ? result.reason.message : result.reason,
+    );
+    return [];
+  });
+}
+
+/**
+ * 유럽 4대 지수(Euro Stoxx 50 · FTSE 100 · DAX · CAC 40)를 Yahoo Finance로 병렬 조회한다.
+ * 3분 캐시 · 15분 stale 폴백을 적용해 외부 장애 시에도 홈 지수 응답이 끊기지 않게 한다.
+ */
+export async function fetchEuropeIndices(): Promise<MarketIndex[]> {
+  if (europeCache && europeCache.expiresAt > Date.now()) return europeCache.data;
+  if (europeInFlight) return europeInFlight;
+
+  const previous = europeCache;
+  europeInFlight = fetchEuropeIndicesUncached()
+    .then((data) => {
+      if (data.length === 0) {
+        if (previous && previous.staleUntil > Date.now()) return previous.data;
+        return [];
+      }
+      europeCache = { data, expiresAt: Date.now() + CACHE_TTL_MS, staleUntil: Date.now() + STALE_TTL_MS };
+      return data;
+    })
+    .catch((error) => {
+      console.warn("[overseas-indices] 유럽 지수 조회 실패:", error instanceof Error ? error.message : error);
+      if (previous && previous.staleUntil > Date.now()) return previous.data;
+      return [];
+    })
+    .finally(() => {
+      europeInFlight = null;
+    });
+  return europeInFlight;
 }

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   ASIA_FEATURED_STOCKS,
+  EU_FEATURED_STOCKS,
   US_FEATURED_STOCKS,
   OVERSEAS_FEATURED_STOCKS,
   fromYahooTicker,
@@ -18,6 +19,7 @@ import {
   toYahooTicker,
 } from "../src/lib/overseas-stocks.ts";
 import {
+  COUNTRY_FILTERS,
   formatCurrencyLabel,
   formatMarketCap,
   formatPrice,
@@ -223,4 +225,81 @@ test("resolveKoreanOverseasAliasQueries translates Korean nicknames and whitespa
   assert.deepEqual(resolveKoreanOverseasAliasQueries("에이에스엠엘"), ["ASML"]);
   assert.deepEqual(resolveKoreanOverseasAliasQueries("유니클로"), ["Fast Retailing"]);
   assert.deepEqual(resolveKoreanOverseasAliasQueries("아"), []);
+  assert.deepEqual(resolveKoreanOverseasAliasQueries("아스트라제네카"), ["AstraZeneca"]);
+  assert.deepEqual(resolveKoreanOverseasAliasQueries("루이비통"), ["LVMH"]);
+});
+
+test("European 5 exchanges (.L, .DE, .PA, .AS, .SW) map to EU filter, currencies, and market badges", () => {
+  assert.ok(EU_FEATURED_STOCKS.length >= 20);
+  assert.ok(COUNTRY_FILTERS.some((f) => f.code === "EU" && f.label === "🇪🇺 유럽"));
+  assert.ok(OVERSEAS_FEATURED_STOCKS.some((s) => s.ticker === "ASML.AS"));
+
+  const cases = [
+    { ticker: "AZN.L", market: "LSE", currency: "GBP", badge: "🇬🇧 런던" },
+    { ticker: "SAP.DE", market: "XETRA", currency: "EUR", badge: "🇩🇪 프랑크푸르트" },
+    { ticker: "MC.PA", market: "PAR", currency: "EUR", badge: "🇫🇷 파리" },
+    { ticker: "ASML.AS", market: "AMS", currency: "EUR", badge: "🇳🇱 암스테르담" },
+    { ticker: "NESN.SW", market: "SIX", currency: "CHF", badge: "🇨🇭 스위스" },
+  ];
+
+  for (const c of cases) {
+    assert.equal(isOverseasTicker(c.ticker), true);
+    assert.equal(isUsTicker(c.ticker), false);
+    assert.equal(inferMarketFromTicker(c.ticker), c.market);
+    assert.equal(inferCurrencyFromTicker(c.ticker), c.currency);
+    assert.equal(getStockCountry(c.market, c.ticker), "EU");
+    assert.equal(getMarketBadgeLabel(c.market, c.ticker), c.badge);
+  }
+});
+
+test("GBp/GBX pence prices normalize to GBP (/ 100) while preserving marketCap and uppercase GBP", () => {
+  // UK Yahoo quote returns GBp (pence): 14568 GBp -> 145.68 GBP, marketCap stays in pounds
+  const azn = normalizeOverseasQuoteToPrice(
+    {
+      regularMarketPrice: 14568,
+      regularMarketPreviousClose: 14350,
+      regularMarketChangePercent: 1.52,
+      marketCap: 225_938_702_336,
+      currency: "GBp",
+    },
+    "AZN.L",
+  );
+  assert.equal(azn.currency, "GBP");
+  assert.equal(azn.close, 145.68);
+  assert.equal(azn.changeRate, 1.52);
+  assert.equal(azn.marketCap, 225_938_702_336);
+
+  // GBX variant also divides by 100
+  const shel = normalizeOverseasQuoteToPrice(
+    { regularMarketPrice: 2850, regularMarketPreviousClose: 2800, marketCap: 180_000_000_000, currency: "GBX" },
+    "SHEL.L",
+  );
+  assert.equal(shel.currency, "GBP");
+  assert.equal(shel.close, 28.5);
+
+  // Uppercase GBP must NOT be divided by 100
+  const gbpUpper = normalizeOverseasQuoteToPrice(
+    { regularMarketPrice: 145.68, regularMarketPreviousClose: 143.5, currency: "GBP" },
+    "AZN.L",
+  );
+  assert.equal(gbpUpper.close, 145.68);
+
+  // Chart OHLC normalization under GBp
+  const chartPoints = normalizeOverseasChartQuotes(
+    [{ date: new Date("2026-12-04T12:00:00.000Z"), open: 14400, high: 14650, low: 14350, close: 14568, volume: 1200 }],
+    "1주",
+    "AZN.L",
+    "GBp",
+  );
+  assert.equal(chartPoints.length, 1);
+  assert.equal(chartPoints[0].open, 144);
+  assert.equal(chartPoints[0].high, 146.5);
+  assert.equal(chartPoints[0].low, 143.5);
+  assert.equal(chartPoints[0].close, 145.68);
+
+  // EUR / GBP / CHF formatting
+  assert.equal(formatPriceWithUnit(145.68, "GBP"), "145.68 GBP");
+  assert.equal(formatPriceWithUnit(1235, "EUR"), "1,235 EUR");
+  assert.equal(formatPriceWithUnit(88.34, "CHF"), "88.34 CHF");
+  assert.equal(formatMarketCap(225_900_000_000, "GBP"), "2,259억 GBP");
 });

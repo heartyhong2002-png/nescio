@@ -30,6 +30,7 @@ export const VALUE_CHAIN_MAP: ChainCluster[] = [
     anchor: { ticker: "NVDA", name: "엔비디아 (NVIDIA)", market: "NASDAQ", anchorRelationLabel: "핵심 AI 가속기 고객사" },
     nodes: [
       { ticker: "2330.TW", name: "TSMC (대만반도체)", market: "TWSE", relationLabel: "파운드리 핵심 파트너" },
+      { ticker: "ASML.AS", name: "ASML 홀딩 (ASML)", market: "AMS", relationLabel: "EUV 노광장비 독점 공급" },
       { ticker: "000660", name: "SK하이닉스", market: "KOSPI", relationLabel: "HBM 메모리 핵심 공급" },
       { ticker: "005930", name: "삼성전자", market: "KOSPI", relationLabel: "HBM·파운드리 협력/경쟁" },
       { ticker: "8035.T", name: "도쿄일렉트론", market: "TSE", relationLabel: "전공정 반도체 장비 공급" },
@@ -78,6 +79,37 @@ export const VALUE_CHAIN_MAP: ChainCluster[] = [
       { ticker: "BBCA.JK", name: "센트럴아시아은행 (BCA)", market: "IDX", relationLabel: "인도네시아 대표 민영은행" },
       { ticker: "1155.KL", name: "메이뱅크 (Maybank)", market: "BURSA", relationLabel: "말레이시아 최대 금융그룹" },
       { ticker: "8306.T", name: "미쓰비시UFJ (MUFG)", market: "TSE", relationLabel: "일본 1위 메가뱅크" },
+      { ticker: "HSBA.L", name: "HSBC 홀딩스", market: "LSE", relationLabel: "유럽·아시아 글로벌 은행" },
+    ],
+  },
+  {
+    themeLabel: "유럽 명품·글로벌 소비재 밸류체인",
+    anchor: { ticker: "MC.PA", name: "LVMH (루이비통)", market: "PAR", anchorRelationLabel: "글로벌 명품 1위 그룹" },
+    nodes: [
+      { ticker: "RMS.PA", name: "에르메스 (Hermès)", market: "PAR", relationLabel: "하이엔드 럭셔리 경쟁사" },
+      { ticker: "OR.PA", name: "로레알 (L'Oréal)", market: "PAR", relationLabel: "글로벌 뷰티·코스메틱 1위" },
+      { ticker: "NESN.SW", name: "네슬레 (Nestlé)", market: "SIX", relationLabel: "유럽 최대 글로벌 필수소비재" },
+      { ticker: "ULVR.L", name: "유니레버 (Unilever)", market: "LSE", relationLabel: "글로벌 생활·소비재 경쟁사" },
+    ],
+  },
+  {
+    themeLabel: "글로벌 바이오·헬스케어 밸류체인",
+    anchor: { ticker: "AZN.L", name: "아스트라제네카", market: "LSE", anchorRelationLabel: "유럽 대표 글로벌 제약사" },
+    nodes: [
+      { ticker: "NOVN.SW", name: "노바티스 (Novartis)", market: "SIX", relationLabel: "스위스 글로벌 제약 경쟁사" },
+      { ticker: "ROG.SW", name: "로슈 (Roche)", market: "SIX", relationLabel: "항암·진단 글로벌 선도" },
+      { ticker: "LLY", name: "일라이릴리 (Eli Lilly)", market: "NYSE", relationLabel: "비만·당뇨 신약 글로벌 선도" },
+      { ticker: "207940", name: "삼성바이오로직스", market: "KOSPI", relationLabel: "글로벌 바이오 CDMO 파트너" },
+    ],
+  },
+  {
+    themeLabel: "글로벌 엔터프라이즈 소프트웨어·클라우드",
+    anchor: { ticker: "SAP.DE", name: "SAP (에스에이피)", market: "XETRA", anchorRelationLabel: "유럽 1위 기업용 ERP·클라우드" },
+    nodes: [
+      { ticker: "MSFT", name: "마이크로소프트", market: "NASDAQ", relationLabel: "글로벌 클라우드·기업 SW" },
+      { ticker: "CRM", name: "세일즈포스", market: "NYSE", relationLabel: "글로벌 CRM SaaS 경쟁사" },
+      { ticker: "SIE.DE", name: "지멘스 (Siemens)", market: "XETRA", relationLabel: "독일 산업 자동화·디지털 트윈" },
+      { ticker: "ADYEN.AS", name: "아디엔 (Adyen)", market: "AMS", relationLabel: "유럽 핀테크·글로벌 결제 인프라" },
     ],
   },
 ];

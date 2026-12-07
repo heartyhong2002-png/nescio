@@ -81,9 +81,16 @@ async function fetchOverseasTechnicals(normalized: string) {
     };
   }
 
-  const closes = quotes.map((q) => q.close as number);
-  const highs = quotes.map((q) => (typeof q.high === "number" && q.high > 0 ? q.high : (q.close as number)));
-  const lows = quotes.map((q) => (typeof q.low === "number" && q.low > 0 ? q.low : (q.close as number)));
+  const rawCurrency = typeof res?.meta?.currency === "string" ? res.meta.currency : "";
+  const priceDivisor = rawCurrency === "GBp" || rawCurrency === "GBX" || rawCurrency === "GBx" ? 100 : 1;
+
+  const closes = quotes.map((q) => (q.close as number) / priceDivisor);
+  const highs = quotes.map((q) =>
+    (typeof q.high === "number" && q.high > 0 ? q.high : (q.close as number)) / priceDivisor,
+  );
+  const lows = quotes.map((q) =>
+    (typeof q.low === "number" && q.low > 0 ? q.low : (q.close as number)) / priceDivisor,
+  );
   const volumes = quotes.map((q) => (typeof q.volume === "number" && q.volume >= 0 ? q.volume : 0));
 
   const currentPrice = round2(closes[closes.length - 1]);
@@ -151,7 +158,10 @@ async function fetchOverseasPeers(normalized: string): Promise<PeerStockItem[]> 
       const rawSym = typeof rec.symbol === "string" ? rec.symbol : "";
       if (!rawSym) return null;
       const sym = fromYahooTicker(rawSym);
-      const closePrice = finiteNum(rec.regularMarketPrice);
+      const rawPrice = finiteNum(rec.regularMarketPrice);
+      const recCurr = typeof rec.currency === "string" ? rec.currency : "";
+      const divisor = recCurr === "GBp" || recCurr === "GBX" || recCurr === "GBx" ? 100 : 1;
+      const closePrice = rawPrice !== null ? rawPrice / divisor : null;
       const changeRateRaw = finiteNum(rec.regularMarketChangePercent);
       return {
         ticker: sym,

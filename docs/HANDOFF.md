@@ -20,6 +20,26 @@
 
 ---
 
+# Handoff notes (2026-12-07) — 유럽 5대 거래소(`.L`, `.DE`, `.PA`, `.AS`, `.SW`) · 4대 지수 · `GBp → GBP` 정규화 구축
+
+## 최신 인계 — 유럽 증시 데이터·시세·차트·4대 지수·시그널·밸류체인 구축
+
+- **거래소·통화·국가 필터 (`src/lib/types.ts`, `src/lib/format.ts`, `src/lib/compare-analyzer.ts`)**:
+  - `OverseasMarket`에 `"LSE" | "XETRA" | "PAR" | "AMS" | "SIX"` 추가, `Currency`에 `"EUR" | "GBP" | "CHF"` 추가.
+  - `CountryCode` / `COUNTRY_FILTERS`에 단일 통합 탭 `{ code: "EU", label: "🇪🇺 유럽" }` 추가 (`getStockCountry`는 5개 거래소·접미사를 모두 `"EU"`로 반환, `getMarketBadgeLabel`은 `🇬🇧 런던` · `🇩🇪 프랑크푸르트` · `🇫🇷 파리` · `🇳🇱 암스테르담` · `🇨🇭 스위스` 구분 반환).
+- **시세·차트·검색·`GBp → GBP` 정규화 (`src/lib/overseas-stocks.ts`)**:
+  - `.L`(영국), `.DE`(독일), `.PA`(프랑스), `.AS`(네덜란드), `.SW`(스위스) 접미사·타임존·통화 매핑 및 `EU_FEATURED_STOCKS` 22종 + 한글 별칭 추가, `searchOverseasStocks`에서 유럽 5개 거래소(`LSE`, `GER`, `PAR`, `AMS`, `EBS`) `EQUITY`/`ETF` 허용.
+  - 영국 `.L` 종목의 `GBp`/`GBX` 펜스 단위를 `normalizeOverseasQuoteToPrice`와 `normalizeOverseasChartQuotes`(OHLC)에서 `/ 100` 하여 `GBP` 파운드로 정규화(`marketCap`, `eps`, `bps`는 이미 파운드 기준이므로 미나눔, 대문자 `GBP`도 미나눔).
+- **유럽 4대 지수 (`src/lib/overseas-indices.ts`, `src/lib/types.ts`, `src/app/api/market-indices/route.ts`)**:
+  - `MarketIndex["name"]`에 `"유로스톡스50" | "영국FTSE" | "독일DAX" | "프랑스CAC"` 추가, `fetchEuropeIndices()`(`^STOXX50E`, `^FTSE`, `^GDAXI`, `^FCHI`) 신설 및 `/api/market-indices` 해외 병렬 조회에 통합.
+- **유럽 피어·밸류체인 (`src/lib/overseas-signals-helpers.ts`, `src/lib/overseas-signals.ts`, `src/lib/value-chain.ts`)**:
+  - `ASML.AS`, `MC.PA`, `SAP.DE`, `AZN.L`, `SHEL.L`, `SIE.DE` 등 유럽 피어 매핑·`GBp` 시그널 가격 정규화·유럽 밸류체인 클러스터 보강.
+- **실측 & 검증**:
+  - `AZN.L` (`145.68 GBP`, 차트 `145.68`, `eps: 5.27`), `SAP.DE` (`191.06 EUR`), `MC.PA` (`396.65 EUR`), `ASML.AS` (`1235 EUR`), `NESN.SW` (`88.34 CHF`) 및 유럽 4대 지수(`^STOXX50E 6201.54`, `^FTSE 10976.26`, `^GDAXI 25917.05`, `^FCHI 8347.4`) 실측 확인.
+  - `tests/overseas-stocks.test.mjs` 유럽 5개 거래소·`GBp → GBP (/ 100)`·`EUR`/`GBP`/`CHF` 포맷 테스트 추가 및 `npm test` / `npm run lint` / `npx tsc --noEmit` / `npm run build` 통과.
+
+---
+
 # Handoff notes (2026-12-07) — 기업 프로필 CEO 공식 인물 사진(`ceoImageUrl`) & `website` 보강
 
 ## 최신 인계 — `CompanyProfileData` CEO 인물 사진 & 공식 홈페이지 보강 (`src/lib/company-profile.ts`, `src/lib/company-profile-helpers.ts`)
@@ -73,6 +93,33 @@
   - SSR 페이지 HTTP `200`: `/geopolitics`, `/exchange-rates`, `/compare`, `/ipo`.
   - API 8개국 전체 HTTP `200` (500/502 **0건**): `US`, `CN`, `JP`, `EU`(Groq 120B 정상), `UK`(룰베이스 폴백 정상), `IN`·`RU`·`KR`(외부 네트워크 일시 지연/단절 구간에서도 룰베이스 폴백 `200` + `RU` `indexValue: null`/`feedNotice: true` 정상). 잘못된 코드 `?country=XX` HTTP `400` 확인.
   - `npm audit --omit=dev`: **0 vulnerabilities**, `npx tsc --noEmit`: 통과, `npm run lint`: 통과(0 errors, 0 warnings), `npm test`: **92/92 통과**(`tests/security-hardening.test.mjs` 포함), `npm run build`: 30개 라우트 빌드 완료.
+
+---
+
+# Handoff notes (2026-12-07) — 유럽 5대 거래소 다국어 뉴스 · 컨센서스(GBp 보정) · AI 원인 분석 구축
+
+## 최신 인계 — 유럽 증시(`.L`, `.DE`, `.PA`, `.AS`, `.SW`) 다국어 뉴스·컨센서스·AI 브리핑
+
+### 1. 유럽 다국어 뉴스 수집·번역 (`src/lib/overseas-news-helpers.ts`, `src/lib/news-sources.ts`, `src/lib/news-translator.ts`)
+- **`GLOBAL_NAME_MAP` / `LOCAL_NAME_MAP` / 한글명 매핑 확장**: 영국(`AZN.L`, `SHEL.L` 등), 독일(`SAP.DE`, `SIE.DE` 등), 프랑스(`MC.PA`, `RMS.PA`, `OR.PA` 등), 네덜란드(`ASML.AS` 등), 스위스(`NESN.SW`, `NOVN.SW` 등) 대표주 등록.
+- **유럽 로케일 Google News RSS & 메이저 언론사 필터 추가**:
+  - `.L` (`en-GB`, `FT/Reuters/BBC`), `.DE` (`de`, `Handelsblatt/FAZ`), `.PA` (`fr`, `LesEchos/LeFigaro`), `.AS` (`nl`, `FD/NU`), `.SW` (`de-CH`, `NZZ/Swissinfo`).
+  - 미국 클래스주 정규식(`/^[A-Z]{1,5}(\.[A-Z])?$/`)이 영국 `.L` 티커(`AZN.L` 등)를 오매칭하던 엣지케이스를 `!isEuropeanTicker(normalized)` 가드로 수정.
+- **`NewsLanguage` & 통화 오역 차단**: `de`, `fr`, `nl` 언어 지원 및 `EUR(유로)`, `GBP/GBp/GBX(파운드·펜스)`, `CHF(스위스프랑)`이 한국 `'원'`으로 오역되는 것을 차단하는 가드 추가.
+
+### 2. 유럽 애널리스트 컨센서스 & 영국 `GBp` 목표가 보정 (`src/app/api/stock/[ticker]/consensus/route.ts`, `src/lib/consensus-analyzer.ts`)
+- **유럽 티커(`LSE`, `XETRA`, `PAR`, `AMS`, `SIX`) 지원**: `Yahoo quoteSummary`(`financialData`, `recommendationTrend`, `earningsTrend`) + Google News 애널리스트 목표가/투자의견 뉴스를 결합해 한국어 3줄 AI 컨센서스 생성.
+- **영국 `.L` 종목 `GBp`/`GBX` → `GBP` 정규화 (`shouldScaleUkPenceToGbp`, `normalizeUkPencePrices`)**:
+  - `yahooFinance.quote(ticker)`의 `currency`가 `"GBp"`/`"GBX"`이거나 `fd.currentPrice / quote.regularMarketPrice`가 100배 범위(80~125)일 때 `currentPrice`, `targetMeanPrice`, `targetHighPrice`, `targetLowPrice`를 `/ 100`하여 파운드(`GBP`) 단위로 정규화.
+  - 실측 확인: `AZN.L` (`GBp` 원시 `14568` / 목표 `16475.55` → `145.68 GBP` / 목표 `164.77 GBP`, 애널리스트 22명 `buy`).
+
+### 3. 유럽 주식 AI 원인 분석 (`src/app/api/analyze/route.ts`)
+- `OVERSEAS_MARKET_META`에 `LSE(GBP 파운드)`, `XETRA(EUR 유로)`, `PAR(EUR 유로)`, `AMS(EUR 유로)`, `SIX(CHF 스위스프랑)` 추가 및 1단계 프롬프트에 `de`/`fr`/`nl` 기사 해석·유럽 환율(원/유로, 원/파운드, 원/스위스프랑) 맥락 반영.
+
+### 4. 테스트 및 품질 게이트
+- `tests/overseas-briefing.test.mjs`: 유럽 5대 거래소 로케일·메이저 언론·통화 추론, `de`/`fr`/`nl` 번역 대상·유럽 통화 원화 오역 차단, 영국 `.L` `GBp → GBP` `/100` 정규화 단위 테스트 추가 (6/6 통과).
+- 실측 확인: `AZN.L` (`GBP`), `SAP.DE` (`EUR`), `MC.PA` (`EUR`), `ASML.AS` (`EUR`), `NESN.SW` (`CHF`) 뉴스·번역·컨센서스 검증 완료.
+- `npm test` / `npm run lint` / `npx tsc --noEmit` / `npm run build` 전부 통과.
 
 ---
 

@@ -10,7 +10,14 @@ import {
   extractEnglishSearchName,
   extractKoreanSearchName,
   extractLocalNewsConfig,
+  extractMajorMediaSiteConfig,
+  inferEuropeanCurrencyFromTicker,
+  inferEuropeanMarketFromTicker,
+  isEuropeanTicker,
+  normalizeUkPencePrices,
+  shouldScaleUkPenceToGbp,
 } from "../src/lib/overseas-news-helpers.ts";
+import { isSaneKoreanTranslation, needsKoreanTranslation } from "../src/lib/news-translator.ts";
 import { calculateOverseasConsensusScore } from "../src/lib/consensus-types.ts";
 
 test("client-safe overseas ticker helpers identify Asian markets and format currencies", () => {
@@ -181,4 +188,90 @@ test("calculateOverseasConsensusScore computes weighted score from trend or reco
     recommendationTrend: null,
   });
   assert.equal(keyOnlyScore, 2.5);
+});
+
+test("유럽 5대 거래소(.L/.DE/.PA/.AS/.SW) 로케일 뉴스 설정·메이저 언론·통화 추론이 정확히 동작한다", () => {
+  const cases = [
+    { ticker: "AZN.L", name: "아스트라제네카", hl: "en-GB", gl: "GB", ceid: "GB:en", lang: "en", market: "LSE", currency: "GBP", en: "AstraZeneca" },
+    { ticker: "SAP.DE", name: "SAP", hl: "de", gl: "DE", ceid: "DE:de", lang: "de", market: "XETRA", currency: "EUR", en: "SAP" },
+    { ticker: "MC.PA", name: "LVMH", hl: "fr", gl: "FR", ceid: "FR:fr", lang: "fr", market: "PAR", currency: "EUR", en: "LVMH" },
+    { ticker: "ASML.AS", name: "ASML", hl: "nl", gl: "NL", ceid: "NL:nl", lang: "nl", market: "AMS", currency: "EUR", en: "ASML" },
+    { ticker: "NESN.SW", name: "네슬레", hl: "de-CH", gl: "CH", ceid: "CH:de", lang: "de", market: "SIX", currency: "CHF", en: "Nestle" },
+  ];
+
+  for (const c of cases) {
+    assert.equal(isEuropeanTicker(c.ticker), true);
+    assert.equal(inferEuropeanMarketFromTicker(c.ticker), c.market);
+    assert.equal(inferEuropeanCurrencyFromTicker(c.ticker), c.currency);
+    assert.equal(extractEnglishSearchName(c.name, c.ticker), c.en);
+
+    const cfg = extractLocalNewsConfig(c.name, c.ticker);
+    assert.ok(cfg);
+    assert.equal(cfg.hl, c.hl);
+    assert.equal(cfg.gl, c.gl);
+    assert.equal(cfg.ceid, c.ceid);
+    assert.equal(cfg.language, c.lang);
+
+    const siteCfg = extractMajorMediaSiteConfig(c.name, c.ticker);
+    assert.ok(siteCfg);
+    assert.ok(siteCfg.query.includes("site:"));
+  }
+
+  assert.equal(needsKoreanTranslation({ title: "SAP steigert Umsatz im dritten Quartal", language: "de" }), true);
+  assert.equal(needsKoreanTranslation({ title: "LVMH publie ses résultats annuels", language: "fr" }), true);
+  assert.equal(needsKoreanTranslation({ title: "ASML boekt recordomzet in Europa", language: "nl" }), true);
+
+  // 유럽 통화(EUR/GBP/CHF) 원화 오역 차단 검증
+  assert.equal(isSaneKoreanTranslation("ASML 매출 50억 원 달성", "ASML posts €5B revenue"), false);
+  assert.equal(isSaneKoreanTranslation("ASML 매출 50억 유로 달성", "ASML posts €5B revenue"), true);
+  assert.equal(isSaneKoreanTranslation("아스트라제네카 목표가 165만 원", "AstraZeneca target GBP 165"), false);
+  assert.equal(isSaneKoreanTranslation("아스트라제네카 목표가 165 파운드", "AstraZeneca target GBP 165"), true);
+  assert.equal(isSaneKoreanTranslation("네슬레 배당 3,000원", "Nestle dividend CHF 3.0"), false);
+  assert.equal(isSaneKoreanTranslation("네슬레 배당 3 스위스프랑(CHF)", "Nestle dividend CHF 3.0"), true);
+});
+
+test("영국(.L) 종목의 펜스(GBp/GBX) 단위 현재가·목표가는 파운드(GBP) 단위로 /100 정규화된다", () => {
+  const shouldScale = shouldScaleUkPenceToGbp({
+    ticker: "AZN.L",
+    quoteCurrency: "GBp",
+    quoteRegularMarketPrice: 14568,
+    fdCurrentPrice: 14568,
+  });
+  assert.equal(shouldScale, true);
+
+  const normalized = normalizeUkPencePrices(
+    {
+      currency: "GBP",
+      currentPrice: 14568,
+      averageTargetPrice: 16475.547,
+      highTargetPrice: 21165.629,
+      lowTargetPrice: 12340.955,
+    },
+    shouldScale,
+  );
+
+  assert.equal(normalized.currentPrice, 145.68);
+  assert.equal(normalized.averageTargetPrice, 164.76);
+  assert.equal(normalized.highTargetPrice, 211.66);
+  assert.equal(normalized.lowTargetPrice, 123.41);
+
+  // 이미 GBP(파운드)로 정규화된 종목이나 비영국 종목(.DE)은 건드리지 않음
+  assert.equal(
+    shouldScaleUkPenceToGbp({
+      ticker: "SAP.DE",
+      quoteCurrency: "EUR",
+      quoteRegularMarketPrice: 191.06,
+      fdCurrentPrice: 191.06,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldScaleUkPenceToGbp({
+      ticker: "AZN.L",
+      quoteCurrency: "GBP",
+      quoteRegularMarketPrice: 145.68,
+      fdCurrentPrice: 145.68,
+    }),
+    false,
+  );
 });

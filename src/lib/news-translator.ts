@@ -1,7 +1,12 @@
 import type { NewsItem } from "./types";
 
-async function loadEnvHelpers() {
-  return import("./server-env");
+async function loadEnvHelpers(): Promise<typeof import("./server-env")> {
+  try {
+    return await import("./server-env");
+  } catch {
+    const tsSpec = "./server-env" + ".ts";
+    return (await import(/* webpackIgnore: true */ tsSpec)) as typeof import("./server-env");
+  }
 }
 
 /**
@@ -83,6 +88,16 @@ export function isSaneKoreanTranslation(translated: string, original: string): b
   if ((/\bMYR\b|\bRM\s*\d/i.test(orig)) && hasKrwAmount && !/(?:링깃|MYR)/i.test(ko)) {
     return false;
   }
+  // 유럽 통화(EUR 유로, GBP/GBp/GBX 파운드/펜스, CHF 스위스프랑) 오역 차단
+  if ((/\bEUR\b|€|\beuro/i.test(orig)) && hasKrwAmount && !/(?:유로|EUR)/i.test(ko)) {
+    return false;
+  }
+  if ((/\b(?:GBP|GBp|GBX)\b|£|\bpounds?\b|\bpence\b/i.test(orig)) && hasKrwAmount && !/(?:파운드|펜스|GBP)/i.test(ko)) {
+    return false;
+  }
+  if ((/\bCHF\b|\bFr\.?\s*\d|\bswiss\s*franc/i.test(orig)) && hasKrwAmount && !/(?:프랑|CHF)/i.test(ko)) {
+    return false;
+  }
   return true;
 }
 
@@ -104,14 +119,17 @@ export function parseTranslationBatch(raw: string, expectedCount: number): strin
 }
 
 const SYSTEM_PROMPT =
-  "너는 아시아(일본·중국·대만·홍콩·싱가포르·베트남·인도네시아·태국·말레이시아) 및 글로벌 증시 뉴스 전문 번역가다. " +
+  "너는 아시아(일본·중국·대만·홍콩·싱가포르·베트남·인도네시아·태국·말레이시아), 유럽(영국·독일·프랑스·네덜란드·스위스) 및 글로벌 증시 뉴스 전문 번역가다. " +
   "입력으로 주어지는 외국어 뉴스 제목 배열을 자연스러운 한국어 증시 헤드라인으로 번역하라. " +
   "현지 증시 용어를 한국 투자자가 바로 이해할 수 있게 의역하라: " +
   "(중·대만) 重訊→공시, 外資提款→외국인 순매도, 下方修正→실적 하향, 破發→공모가 하회, 目標價→목표주가; " +
+  "(독일) Umsatz→매출, Gewinn→순이익/이익, Dividende→배당, Kursziel→목표주가, Quartalszahlen→분기 실적; " +
+  "(프랑스) chiffre d'affaires→매출, bénéfice→순이익/이익, dividende→배당, objectif de cours→목표주가; " +
+  "(네덜란드) omzet→매출, winst→순이익/이익, dividend→배당, koersdoel→목표주가; " +
   "(베트남) cổ phiếu→주식/주가, lợi nhuận→순이익/이익, doanh thu→매출, cổ tức→배당, khối ngoại→외국인 수급, tăng trần→상한가; " +
   "(인도네시아) saham→주식/주가, laba bersih→순이익, pendapatan→매출, dividen→배당; " +
   "(태국) หุ้น→주식/주가, กำไร→이익/순이익, รายได้→매출, ปันผล→배당, ลบ.→백만 바트. " +
-  "통화 단위(億円→억 엔, 兆円→조 엔, 元/人民币→위안, TWD/新台幣→대만달러, HKD→홍콩달러, VND/tỷ đồng→동/억 동(VND), IDR/Rp/rupiah→루피아(IDR), THB/บาท→바트(THB), SGD/S$→싱가포르달러(SGD), MYR/RM→링깃(MYR))를 절대 '원'으로 바꾸지 말고 현지 통화 그대로 표기하라. " +
+  "통화 단위(億円→억 엔, 兆円→조 엔, 元/人民币→위안, TWD/新台幣→대만달러, HKD→홍콩달러, VND/tỷ đồng→동/억 동(VND), IDR/Rp/rupiah→루피아(IDR), THB/บาท→바트(THB), SGD/S$→싱가포르달러(SGD), MYR/RM→링깃(MYR), EUR/€→유로(EUR), GBP/£→파운드(GBP), GBp/pence→펜스(또는 파운드), CHF→스위스프랑(CHF))를 절대 '원'으로 바꾸지 말고 현지 통화 그대로 표기하라. " +
   '반드시 {"translations": ["번역1", "번역2", ...]} JSON 형식으로만 응답하고, 배열 길이는 입력과 정확히 일치시켜라.';
 
 async function callOllamaTranslate(titles: string[]): Promise<string> {

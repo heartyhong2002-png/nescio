@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import YahooFinance from "yahoo-finance2";
 import { scrapeAnalystReports } from "@/lib/consensus-scraper";
-import { analyzeConsensus, analyzeOverseasConsensus } from "@/lib/consensus-analyzer";
+import {
+  analyzeConsensus,
+  analyzeOverseasConsensus,
+} from "@/lib/consensus-analyzer";
+import type { Currency } from "@/lib/types";
 import { fetchCurrentPrice } from "@/lib/kis";
 import {
   AnalystReport,
@@ -17,7 +21,13 @@ import { fetchTwseDividend } from "@/lib/twse-dividend";
 import { fetchTwseMonthlyRevenue } from "@/lib/twse-monthly-revenue";
 import { fetchVndirectReports } from "@/lib/vndirect-reports";
 import { getNewsFromGoogleNews } from "@/lib/news-sources";
-import { extractEnglishSearchName } from "@/lib/overseas-news-helpers";
+import {
+  extractEnglishSearchName,
+  inferEuropeanCurrencyFromTicker,
+  isEuropeanTicker,
+  normalizeUkPencePrices,
+  shouldScaleUkPenceToGbp,
+} from "@/lib/overseas-news-helpers";
 import { inferCurrencyFromTicker, isOverseasTicker, isUsTicker, normalizeOverseasTicker, toYahooTicker } from "@/lib/overseas-stocks";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { isValidTicker } from "@/lib/security";
@@ -128,6 +138,21 @@ export function extractUsIbReports(summaryRes: Record<string, unknown> | null | 
   return reports;
 }
 
+async function fetchYahooOverseasQuote(
+  normalized: string,
+): Promise<{ currency?: string; regularMarketPrice?: number } | null> {
+  const yahooTicker = toYahooTicker(normalized);
+  try {
+    const res = (await Promise.race([
+      yahooFinance.quote(yahooTicker),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), OVERSEAS_CONSENSUS_TIMEOUT_MS)),
+    ])) as { currency?: string; regularMarketPrice?: number } | null;
+    return res ?? null;
+  } catch {
+    return null;
+  }
+}
+
 async function fetchYahooOverseasSummary(normalized: string): Promise<Record<string, unknown> | null> {
   const yahooTicker = toYahooTicker(normalized);
   const usStock = isUsTicker(normalized);
@@ -167,23 +192,27 @@ async function fetchYahooOverseasSummary(normalized: string): Promise<Record<str
 async function fetchOverseasConsensus(ticker: string): Promise<StockConsensus> {
   const normalized = normalizeOverseasTicker(ticker);
   const usStock = isUsTicker(normalized);
-  // 거래소 거래 통화 기준(예: 0700.HK는 재무보고 통화가 CNY이지만 주가·목표가는 HKD)
-  const currency = inferCurrencyFromTicker(normalized);
-  const englishName = usStock ? extractEnglishSearchName(normalized, normalized) : undefined;
+  const euStock = isEuropeanTicker(normalized);
+  const ukStock = normalized.endsWith(".L");
+  // 거래소 거래 통화 기준(예: 0700.HK는 HKD, AZN.L은 GBP 파운드, SAP.DE는 EUR 유로)
+  const currency = (inferEuropeanCurrencyFromTicker(normalized) ?? inferCurrencyFromTicker(normalized)) as Currency;
+  const englishName = usStock || euStock ? extractEnglishSearchName(normalized, normalized) : undefined;
+  const fetchAsianExtras = !usStock && !euStock;
 
-  // Yahoo 글로벌 컨센서스 + (미국: analyst target 뉴스) + (아시아: 현지 리포트/공시) 병렬 수집
-  const [summaryRes, analystNews, cnReports, vnReports, cnAnnouncements, twseMonthlyRevenue, twseDividend, tdnetDisclosures] =
+  // Yahoo 글로벌 컨센서스 + (영국 .L: GBp 여부 확인용 quote) + (미국/유럽: analyst target 뉴스) + (아시아: 현지 리포트/공시) 병렬 수집
+  const [summaryRes, ukQuote, analystNews, cnReports, vnReports, cnAnnouncements, twseMonthlyRevenue, twseDividend, tdnetDisclosures] =
     await Promise.all([
       fetchYahooOverseasSummary(normalized),
-      usStock
+      ukStock ? fetchYahooOverseasQuote(normalized) : Promise.resolve(null),
+      usStock || euStock
         ? getNewsFromGoogleNews(`${englishName || normalized} analyst price target OR upgrade OR downgrade`, "en", 5).catch(() => [])
         : Promise.resolve([]),
-      !usStock ? fetchEastmoneyReports(normalized, 5).catch((): AnalystReport[] => []) : Promise.resolve([]),
-      !usStock ? fetchVndirectReports(normalized, 5).catch((): AnalystReport[] => []) : Promise.resolve([]),
-      !usStock ? fetchCnAnnouncements(normalized, 5).catch(() => []) : Promise.resolve([]),
-      !usStock ? fetchTwseMonthlyRevenue(normalized).catch(() => null) : Promise.resolve(null),
-      !usStock ? fetchTwseDividend(normalized).catch(() => null) : Promise.resolve(null),
-      !usStock ? fetchTdnetDisclosures(normalized, 5).catch(() => []) : Promise.resolve([]),
+      fetchAsianExtras ? fetchEastmoneyReports(normalized, 5).catch((): AnalystReport[] => []) : Promise.resolve([]),
+      fetchAsianExtras ? fetchVndirectReports(normalized, 5).catch((): AnalystReport[] => []) : Promise.resolve([]),
+      fetchAsianExtras ? fetchCnAnnouncements(normalized, 5).catch(() => []) : Promise.resolve([]),
+      fetchAsianExtras ? fetchTwseMonthlyRevenue(normalized).catch(() => null) : Promise.resolve(null),
+      fetchAsianExtras ? fetchTwseDividend(normalized).catch(() => null) : Promise.resolve(null),
+      fetchAsianExtras ? fetchTdnetDisclosures(normalized, 5).catch(() => []) : Promise.resolve([]),
     ]);
   const usIbReports = usStock ? extractUsIbReports(summaryRes, 6) : [];
   const localReports = usStock ? usIbReports : cnReports.length > 0 ? cnReports : vnReports;
@@ -203,17 +232,28 @@ async function fetchOverseasConsensus(ticker: string): Promise<StockConsensus> {
   const trendTotal = trend ? trend.strongBuy + trend.buy + trend.hold + trend.sell + trend.strongSell : 0;
   const earningsRevision = extractEarningsRevision(summaryRes);
 
-  const overseasSummary: OverseasConsensusSummary = {
-    currency,
-    currentPrice: finitePositive(fd?.currentPrice),
-    averageTargetPrice: finitePositive(fd?.targetMeanPrice),
-    highTargetPrice: finitePositive(fd?.targetHighPrice),
-    lowTargetPrice: finitePositive(fd?.targetLowPrice),
-    analystCount: finitePositive(fd?.numberOfAnalystOpinions) ?? (trendTotal > 0 ? trendTotal : null),
-    recommendationKey: typeof fd?.recommendationKey === "string" && fd.recommendationKey !== "none" ? fd.recommendationKey : null,
-    recommendationTrend: trendTotal > 0 ? trend : null,
-    earningsRevision,
-  };
+  const fdCurrentPrice = finitePositive(fd?.currentPrice);
+  const scaleUkPence = shouldScaleUkPenceToGbp({
+    ticker: normalized,
+    quoteCurrency: ukQuote?.currency ?? null,
+    quoteRegularMarketPrice: ukQuote?.regularMarketPrice ?? null,
+    fdCurrentPrice,
+  });
+
+  const overseasSummary: OverseasConsensusSummary = normalizeUkPencePrices(
+    {
+      currency,
+      currentPrice: fdCurrentPrice,
+      averageTargetPrice: finitePositive(fd?.targetMeanPrice),
+      highTargetPrice: finitePositive(fd?.targetHighPrice),
+      lowTargetPrice: finitePositive(fd?.targetLowPrice),
+      analystCount: finitePositive(fd?.numberOfAnalystOpinions) ?? (trendTotal > 0 ? trendTotal : null),
+      recommendationKey: typeof fd?.recommendationKey === "string" && fd.recommendationKey !== "none" ? fd.recommendationKey : null,
+      recommendationTrend: trendTotal > 0 ? trend : null,
+      earningsRevision,
+    },
+    scaleUkPence,
+  );
 
   const hasData =
     overseasSummary.averageTargetPrice !== null ||
@@ -225,7 +265,7 @@ async function fetchOverseasConsensus(ticker: string): Promise<StockConsensus> {
   const aiAnalysis = hasData
     ? await analyzeOverseasConsensus(normalized, overseasSummary, {
         reports: usStock ? usIbReports : undefined,
-        analystNews: usStock ? analystNews : undefined,
+        analystNews: usStock || euStock ? analystNews : undefined,
       })
     : null;
 
@@ -266,10 +306,10 @@ export async function GET(request: Request, context: { params: Promise<{ ticker:
       return NextResponse.json({ error: "올바르지 않은 종목 코드예요." }, { status: 400 });
     }
 
-    // 해외 상장 종목(.T/.SS/.SZ/.HK/.TW/.TWO)은 Yahoo Finance quoteSummary 기반 글로벌 컨센서스를 제공한다.
-    if (isOverseasTicker(ticker)) {
+    // 해외 상장 종목(미국·유럽·아시아)은 Yahoo Finance quoteSummary 기반 글로벌 컨센서스를 제공한다.
+    if (isOverseasTicker(ticker) || isEuropeanTicker(ticker)) {
       const normalized = normalizeOverseasTicker(ticker);
-      const cacheKey = `consensus:overseas:${normalized}:v6`;
+      const cacheKey = `consensus:overseas:${normalized}:v7`;
       const now = Date.now();
       const cached = cache.get(cacheKey);
       if (cached && cached.expiry > now) {

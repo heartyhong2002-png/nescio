@@ -97,6 +97,11 @@ const OVERSEAS_SUFFIX_RULES: Array<{
   { suffix: ".JK", market: "IDX", currency: "IDR", timeZone: "Asia/Jakarta" },
   { suffix: ".BK", market: "SET", currency: "THB", timeZone: "Asia/Bangkok" },
   { suffix: ".KL", market: "BURSA", currency: "MYR", timeZone: "Asia/Kuala_Lumpur" },
+  { suffix: ".L", market: "LSE", currency: "GBP", timeZone: "Europe/London" },
+  { suffix: ".DE", market: "XETRA", currency: "EUR", timeZone: "Europe/Berlin" },
+  { suffix: ".PA", market: "PAR", currency: "EUR", timeZone: "Europe/Paris" },
+  { suffix: ".AS", market: "AMS", currency: "EUR", timeZone: "Europe/Amsterdam" },
+  { suffix: ".SW", market: "SIX", currency: "CHF", timeZone: "Europe/Zurich" },
 ];
 
 export function normalizeOverseasTicker(ticker: string): string {
@@ -183,7 +188,31 @@ const SUPPORTED_CURRENCIES = new Set<Currency>([
   "IDR",
   "THB",
   "MYR",
+  "EUR",
+  "GBP",
+  "CHF",
 ]);
+
+function isPenceCurrency(raw: unknown): boolean {
+  return raw === "GBp" || raw === "GBX" || raw === "GBx";
+}
+
+function normalizeCurrencyAndFactor(
+  raw: unknown,
+  fallbackTicker: string,
+): { currency: Currency; priceDivisor: number } {
+  if (isPenceCurrency(raw)) {
+    return { currency: "GBP", priceDivisor: 100 };
+  }
+  return {
+    currency: toSupportedCurrency(typeof raw === "string" ? raw : undefined, fallbackTicker),
+    priceDivisor: 1,
+  };
+}
+
+function roundNormalizedPrice(value: number): number {
+  return Math.round(value * 10_000) / 10_000;
+}
 
 function toSupportedCurrency(raw: string | undefined, fallbackTicker: string): Currency {
   const upper = raw?.toUpperCase() as Currency | undefined;
@@ -316,8 +345,40 @@ export const US_FEATURED_STOCKS: Stock[] = [
   { ticker: "TLT", name: "iShares 20+ Year Treasury ETF (TLT)", market: "NASDAQ" },
 ];
 
+// 유럽 5대 거래소 대표주 (영국 LSE · 독일 XETRA · 프랑스 PAR · 네덜란드 AMS · 스위스 SIX)
+export const EU_FEATURED_STOCKS: Stock[] = [
+  // 영국 (LSE, .L)
+  { ticker: "AZN.L", name: "아스트라제네카 (AstraZeneca)", market: "LSE" },
+  { ticker: "SHEL.L", name: "쉘 (Shell)", market: "LSE" },
+  { ticker: "HSBA.L", name: "HSBC 홀딩스 (HSBC)", market: "LSE" },
+  { ticker: "ULVR.L", name: "유니레버 (Unilever)", market: "LSE" },
+  { ticker: "RIO.L", name: "리오틴토 (Rio Tinto)", market: "LSE" },
+  // 독일 (XETRA, .DE)
+  { ticker: "SAP.DE", name: "SAP (에스에이피)", market: "XETRA" },
+  { ticker: "SIE.DE", name: "지멘스 (Siemens)", market: "XETRA" },
+  { ticker: "MBG.DE", name: "메르세데스-벤츠 (Mercedes-Benz)", market: "XETRA" },
+  { ticker: "ALV.DE", name: "알리안츠 (Allianz)", market: "XETRA" },
+  { ticker: "DTE.DE", name: "도이체텔레콤 (Deutsche Telekom)", market: "XETRA" },
+  // 프랑스 (PAR, .PA)
+  { ticker: "MC.PA", name: "LVMH (루이비통 모에헤네시)", market: "PAR" },
+  { ticker: "OR.PA", name: "로레알 (L'Oréal)", market: "PAR" },
+  { ticker: "AIR.PA", name: "에어버스 (Airbus)", market: "PAR" },
+  { ticker: "RMS.PA", name: "에르메스 (Hermès)", market: "PAR" },
+  { ticker: "TTE.PA", name: "토탈에너지스 (TotalEnergies)", market: "PAR" },
+  // 네덜란드 (AMS, .AS)
+  { ticker: "ASML.AS", name: "ASML 홀딩 (ASML)", market: "AMS" },
+  { ticker: "ADYEN.AS", name: "아디엔 (Adyen)", market: "AMS" },
+  { ticker: "INGA.AS", name: "ING 그룹 (ING)", market: "AMS" },
+  // 스위스 (SIX, .SW)
+  { ticker: "NESN.SW", name: "네슬레 (Nestlé)", market: "SIX" },
+  { ticker: "NOVN.SW", name: "노바티스 (Novartis)", market: "SIX" },
+  { ticker: "ROG.SW", name: "로슈 (Roche)", market: "SIX" },
+  { ticker: "UBSG.SW", name: "UBS 그룹 (UBS)", market: "SIX" },
+];
+
 export const OVERSEAS_FEATURED_STOCKS: Stock[] = [
   ...US_FEATURED_STOCKS,
+  ...EU_FEATURED_STOCKS,
   ...ASIA_FEATURED_STOCKS,
 ];
 
@@ -368,16 +429,16 @@ export function normalizeOverseasQuoteToPrice(
   quote: Record<string, unknown> | null | undefined,
   ticker: string,
 ): Price {
-  const currency = toSupportedCurrency(
-    typeof quote?.currency === "string" ? quote.currency : undefined,
-    ticker,
-  );
-  const close = positiveOrNull(quote?.regularMarketPrice);
+  const { currency, priceDivisor } = normalizeCurrencyAndFactor(quote?.currency, ticker);
+  const rawClose = positiveOrNull(quote?.regularMarketPrice);
+  const close = rawClose !== null ? roundNormalizedPrice(rawClose / priceDivisor) : null;
   const reportedChange = finiteOrNull(quote?.regularMarketChangePercent);
-  const prevClose = positiveOrNull(quote?.regularMarketPreviousClose);
+  const rawPrevClose = positiveOrNull(quote?.regularMarketPreviousClose);
+  const prevClose = rawPrevClose !== null ? rawPrevClose / priceDivisor : null;
   const changeRate =
     reportedChange ??
     (close !== null && prevClose !== null ? ((close - prevClose) / prevClose) * 100 : null);
+  // 시가총액(marketCap)은 영국 종목(.L)도 이미 GBP 총액이므로 나누지 않는다.
   const marketCap = positiveOrNull(quote?.marketCap);
 
   return {
@@ -417,8 +478,10 @@ export function normalizeOverseasChartQuotes(
   }>,
   range: string,
   ticker: string,
+  rawCurrency?: string,
 ): PricePoint[] {
   const timeZone = inferTimezoneFromTicker(ticker);
+  const { priceDivisor } = normalizeCurrencyAndFactor(rawCurrency, ticker);
   const validRows: Array<{
     ymd: string;
     hm: string;
@@ -430,18 +493,22 @@ export function normalizeOverseasChartQuotes(
   }> = [];
 
   for (const row of quotes) {
-    const close = positiveOrNull(row.close);
-    if (close === null || row.date == null) continue;
+    const rawClose = positiveOrNull(row.close);
+    if (rawClose === null || row.date == null) continue;
     const dt = row.date instanceof Date ? row.date : new Date(row.date);
     if (Number.isNaN(dt.getTime())) continue;
+    const close = roundNormalizedPrice(rawClose / priceDivisor);
+    const rawOpen = positiveOrNull(row.open);
+    const rawHigh = positiveOrNull(row.high);
+    const rawLow = positiveOrNull(row.low);
     const { ymd, hm } = formatDateParts(dt, timeZone);
     validRows.push({
       ymd,
       hm,
       close,
-      open: positiveOrNull(row.open) ?? close,
-      high: positiveOrNull(row.high) ?? close,
-      low: positiveOrNull(row.low) ?? close,
+      open: rawOpen !== null ? roundNormalizedPrice(rawOpen / priceDivisor) : close,
+      high: rawHigh !== null ? roundNormalizedPrice(rawHigh / priceDivisor) : close,
+      low: rawLow !== null ? roundNormalizedPrice(rawLow / priceDivisor) : close,
       volume: finiteOrNull(row.volume) && (row.volume as number) >= 0 ? (row.volume as number) : 0,
     });
   }
@@ -574,6 +641,21 @@ const KOREAN_OVERSEAS_ALIASES: ReadonlyArray<{ ko: string[]; yahoo: string }> = 
   { ko: ["빈그룹"], yahoo: "Vingroup" },
   { ko: ["태국석유"], yahoo: "PTT" },
   { ko: ["메이뱅크"], yahoo: "Maybank" },
+  { ko: ["아스트라제네카"], yahoo: "AstraZeneca" },
+  { ko: ["쉘", "로열더치쉘"], yahoo: "Shell" },
+  { ko: ["유니레버"], yahoo: "Unilever" },
+  { ko: ["에스에이피", "sap"], yahoo: "SAP" },
+  { ko: ["지멘스"], yahoo: "Siemens" },
+  { ko: ["벤츠", "메르세데스", "메르세데스벤츠"], yahoo: "Mercedes-Benz" },
+  { ko: ["알리안츠"], yahoo: "Allianz" },
+  { ko: ["루이비통", "lvmh"], yahoo: "LVMH" },
+  { ko: ["로레알"], yahoo: "L'Oreal" },
+  { ko: ["에어버스"], yahoo: "Airbus" },
+  { ko: ["에르메스"], yahoo: "Hermes" },
+  { ko: ["아디엔"], yahoo: "Adyen" },
+  { ko: ["네슬레"], yahoo: "Nestle" },
+  { ko: ["노바티스"], yahoo: "Novartis" },
+  { ko: ["로슈"], yahoo: "Roche" },
 ];
 
 function compactText(value: string): string {
@@ -664,7 +746,9 @@ export async function searchOverseasStocks(query: string): Promise<Stock[]> {
           market = US_EXCHANGE_MAP[exch] ?? null;
           if (!market) continue; // 미국 정규 거래소 외 OTC/기타 제외
         } else {
-          if (q.quoteType !== "EQUITY") continue;
+          const exch = (q.exchange ?? "").toUpperCase();
+          const isEuExch = exch === "LSE" || exch === "GER" || exch === "PAR" || exch === "AMS" || exch === "EBS";
+          if (q.quoteType !== "EQUITY" && !(isEuExch && q.quoteType === "ETF")) continue;
           market = inferMarketFromTicker(ticker);
         }
         if (!market) continue;
@@ -734,7 +818,8 @@ export async function fetchOverseasPriceHistory(ticker: string, range: string): 
       `${normalized} 차트(${range})`,
     );
     const quotes = Array.isArray(chart?.quotes) ? chart.quotes : [];
-    return normalizeOverseasChartQuotes(quotes, range, normalized);
+    const metaCurrency = typeof chart?.meta?.currency === "string" ? chart.meta.currency : undefined;
+    return normalizeOverseasChartQuotes(quotes, range, normalized, metaCurrency);
   });
 }
 
@@ -745,6 +830,7 @@ export async function fetchOverseasValuation(ticker: string): Promise<Valuation>
   return cached(`overseas-valuation:${normalized}`, VALUATION_CACHE_TTL_MS, async () => {
     const quote = await withTimeout(yahooFinance.quote(yahooSymbol), `${normalized} 밸류에이션`);
 
+    // Yahoo Finance의 영국(.L) 종목도 epsTrailingTwelveMonths/bookValue/marketCap은 이미 파운드(GBP) 기준이다.
     let per = positiveOrNull(quote?.trailingPE) ?? positiveOrNull(quote?.forwardPE);
     let pbr = positiveOrNull(quote?.priceToBook);
     const eps = finiteOrNull(quote?.epsTrailingTwelveMonths);

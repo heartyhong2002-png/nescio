@@ -69,6 +69,9 @@ const CURRENCY_UNIT: Record<Currency, string> = {
   IDR: "IDR",
   THB: "THB",
   MYR: "MYR",
+  EUR: "EUR",
+  GBP: "GBP",
+  CHF: "CHF",
 };
 
 function formatCompactPrice(price: number | null | undefined, currency?: Currency): string {

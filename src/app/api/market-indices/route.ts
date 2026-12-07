@@ -3,7 +3,7 @@ import { getMarketIndices } from "@/lib/krx";
 import { fetchDomesticIndices, fetchOverseasIndicesDebug } from "@/lib/kis";
 import { getMarketComment } from "@/lib/market-comment";
 import { fetchNaverDomesticIndices } from "@/lib/naver-stock";
-import { fetchAsiaIndices, fetchDomesticIndicesYahooFallback, fetchUsIndices } from "@/lib/overseas-indices";
+import { fetchAsiaIndices, fetchDomesticIndicesYahooFallback, fetchEuropeIndices, fetchUsIndices } from "@/lib/overseas-indices";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { MarketIndex } from "@/lib/types";
 
@@ -124,7 +124,7 @@ async function loadOverseasIndices(): Promise<MarketIndex[]> {
   if (overseasRequest) return overseasRequest;
 
   overseasRequest = (async () => {
-    const [us, asia] = await Promise.all([
+    const [us, asia, europe] = await Promise.all([
       fetchUsIndices().catch((error) => {
         console.warn("[market-indices] 미국 지수 실패, 생략:", error);
         return [] as MarketIndex[];
@@ -133,8 +133,12 @@ async function loadOverseasIndices(): Promise<MarketIndex[]> {
         console.warn("[market-indices] 아시아 지수 실패, 생략:", error);
         return [] as MarketIndex[];
       }),
+      fetchEuropeIndices().catch((error) => {
+        console.warn("[market-indices] 유럽 지수 실패, 생략:", error);
+        return [] as MarketIndex[];
+      }),
     ]);
-    const data = [...us, ...asia];
+    const data = [...us, ...asia, ...europe];
     overseasCache = { data, expiresAt: Date.now() + CACHE_TTL_MS };
     return data;
   })().finally(() => {

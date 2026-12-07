@@ -8,6 +8,11 @@ import { formatCurrencyLabel, formatMarketCap, formatPrice } from "@/lib/format"
 import { getNewsMultiSource } from "@/lib/news-sources";
 import { translateOverseasNewsTitles } from "@/lib/news-translator";
 import {
+  inferEuropeanCurrencyFromTicker,
+  inferEuropeanMarketFromTicker,
+  isEuropeanTicker,
+} from "@/lib/overseas-news-helpers";
+import {
   fetchOverseasPriceSummary,
   inferCurrencyFromTicker,
   inferMarketFromTicker,
@@ -19,7 +24,7 @@ import { isValidTicker, maskApiError } from "@/lib/security";
 import { fetchStockMultiSignals, formatSignalsForPrompt, StockMultiSignals } from "@/lib/stock-signals";
 import { fetchOverseasMultiSignals, formatOverseasSignalsForPrompt } from "@/lib/overseas-signals";
 import { createClient as createServerSupabaseClient } from "@/lib/supabase/server";
-import { Briefing, Cause, NewsItem, Price } from "@/lib/types";
+import { Briefing, Cause, Currency, NewsItem, Price } from "@/lib/types";
 
 export const maxDuration = 60;
 
@@ -451,6 +456,26 @@ const OVERSEAS_MARKET_META: Record<string, { label: string; fxHint: string }> = 
     label: "미국 아메리칸증권거래소(AMEX, USD 달러)",
     fxHint: "원/달러(USD) 환율 흐름과 미국 정규장(한국시간 밤~새벽 마감, 시차 반영) 기준 시세·ETF/지수 흐름과의 연관성이 확인될 때 자연스럽게 연결해라.",
   },
+  LSE: {
+    label: "영국 런던증권거래소(LSE, GBP 파운드)",
+    fxHint: "원/파운드(GBP) 및 파운드/달러 환율, 영란은행(BOE) 통화정책 및 영국·글로벌 제약·에너지·금융 업황과의 연관성이 확인될 때 자연스럽게 연결해라. (GBp 펜스 호가와 GBP 파운드 단위를 혼동하지 마라.)",
+  },
+  XETRA: {
+    label: "독일 프랑크푸르트증권거래소(XETRA, EUR 유로)",
+    fxHint: "원/유로(EUR) 환율, 유럽중앙은행(ECB) 통화정책 및 유럽 제조·엔터프라이즈 소프트웨어·자동차 업황과의 연관성이 확인될 때 자연스럽게 연결해라.",
+  },
+  PAR: {
+    label: "프랑스 파리 유로넥스트(PAR, EUR 유로)",
+    fxHint: "원/유로(EUR) 환율, 유럽중앙은행(ECB) 정책 및 글로벌 명품·소비재·항공·에너지 수요 흐름과의 연관성이 확인될 때 자연스럽게 연결해라.",
+  },
+  AMS: {
+    label: "네덜란드 암스테르담 유로넥스트(AMS, EUR 유로)",
+    fxHint: "원/유로(EUR) 환율, 글로벌 반도체 노광장비·AI 설비투자 사이클 및 유럽 기술주 흐름과의 연관성이 확인될 때 자연스럽게 연결해라.",
+  },
+  SIX: {
+    label: "스위스증권거래소(SIX, CHF 스위스프랑)",
+    fxHint: "원/스위스프랑(CHF) 환율, 스위스중앙은행(SNB) 정책 및 글로벌 헬스케어·필수소비재·금융 업황과의 연관성이 확인될 때 자연스럽게 연결해라.",
+  },
 };
 
 function buildRawAnalysisPrompt(
@@ -463,8 +488,8 @@ function buildRawAnalysisPrompt(
   historySummary: string,
   signalsSummary: string,
 ) {
-  const overseas = isOverseasTicker(ticker);
-  const currency = price.currency ?? inferCurrencyFromTicker(ticker);
+  const overseas = isOverseasTicker(ticker) || isEuropeanTicker(ticker);
+  const currency = (price.currency ?? inferEuropeanCurrencyFromTicker(ticker) ?? inferCurrencyFromTicker(ticker)) as Currency;
   const unitLabel = formatCurrencyLabel(currency);
   const closeStr = price.close !== null ? `${formatPrice(price.close, currency)} ${unitLabel} (${currency})` : "데이터 없음";
   const capStr = price.marketCap !== null ? formatMarketCap(price.marketCap, currency) : "데이터 없음";
@@ -488,15 +513,15 @@ function buildRawAnalysisPrompt(
     : "";
 
   if (overseas) {
-    const market = inferMarketFromTicker(ticker) ?? "TSE";
+    const market = inferEuropeanMarketFromTicker(ticker) ?? inferMarketFromTicker(ticker) ?? "TSE";
     const meta = OVERSEAS_MARKET_META[market] ?? {
       label: `해외 거래소(${market}, ${currency})`,
       fxHint: "해당 국가 환율과 글로벌 거시·업종 흐름을 연관성이 확인될 때 자연스럽게 연결해라.",
     };
     const system =
-      "너는 아시아·글로벌 주식 리서치 애널리스트다. 제공된 해외 종목의 현지 통화 시세, 현지어(일본어·중국어·베트남어·인도네시아어·태국어)·영문·국문 뉴스, 주요 환율 및 국제금리를 종합해 " +
+      "너는 아시아·유럽·미국 글로벌 주식 리서치 애널리스트다. 제공된 해외 종목의 현지 통화 시세, 현지어(일본어·중국어·베트남어·인도네시아어·태국어·독일어·프랑스어·네덜란드어)·영문·국문 뉴스, 주요 환율(USD·EUR·GBP·CHF·JPY·CNY 등) 및 국제금리를 종합해 " +
       "한국 투자자가 이해하기 쉽게 한국어로 분석하라. 외국어 기사 원문을 한국어로 정확히 해석하되 확인된 사실만 추출하고, " +
-      "특히 VND(동)·IDR(루피아)처럼 0이 많은 현지 통화나 엔(JPY)·위안(CNY)·바트(THB)·싱가포르달러(SGD)·링깃(MYR)을 절대 한국 '원'으로 오기하거나 임의 환산하지 마라. " +
+      "특히 VND(동)·IDR(루피아)처럼 0이 많은 현지 통화나 엔(JPY)·위안(CNY)·바트(THB)·싱가포르달러(SGD)·링깃(MYR)·유로(EUR)·파운드(GBP)·스위스프랑(CHF)을 절대 한국 '원'으로 오기하거나 임의 환산하지 마라. " +
       "없는 국내 수급·DART 공시를 지어내지 말고, 확인된 사실과 해석을 구분하며 투자 매수·매도 권유나 확정적 예측은 하지 말라.";
     const prompt = `다음은 ${meta.label} 상장 종목 ${name}(${ticker})의 최근 시세, 관련 뉴스(현지어·영문·국문), 그리고 오늘의 주요 환율·국제금리다.
 
@@ -514,7 +539,7 @@ ${newsText}
 
 아래 형식으로 한국어 종합 분석을 작성해라.
 1. 최근 주가 흐름 (현지 통화 ${unitLabel} 기준 가격과 등락률 정확히 표기)
-2. 핵심 뉴스 및 실적·업황 이슈 요약 (외국어[ja/zh-CN/zh-TW/vi/id/th/en] 기사 원문을 한국어로 정확히 해석하되 확인된 사실만 추출)
+2. 핵심 뉴스 및 실적·업황 이슈 요약 (외국어[ja/zh-CN/zh-TW/vi/id/th/de/fr/nl/en] 기사 원문을 한국어로 정확히 해석하되 확인된 사실만 추출)
 3. 주가 변동 원인: 뉴스·실적·업종 흐름·거시/환율 요인을 연결한 원인 분석.
    ${meta.fxHint}
 4. 긍정 요인과 부정 요인
@@ -836,10 +861,15 @@ async function saveAnalysisForUser(userId: string, ticker: string, name: string,
 }
 
 async function generateAnalysis(userId: string, name: string, ticker: string, tone: Tone): Promise<AnalysisResponseData> {
-  const overseas = isOverseasTicker(ticker);
+  const overseas = isOverseasTicker(ticker) || isEuropeanTicker(ticker);
   const normalizedTicker = overseas ? normalizeOverseasTicker(ticker) : ticker;
   const fallbackPrice: Price = overseas
-    ? { close: null, changeRate: null, marketCap: null, currency: inferCurrencyFromTicker(normalizedTicker) }
+    ? {
+        close: null,
+        changeRate: null,
+        marketCap: null,
+        currency: (inferEuropeanCurrencyFromTicker(normalizedTicker) ?? inferCurrencyFromTicker(normalizedTicker)) as Currency,
+      }
     : { close: null, changeRate: null, marketCap: null };
 
   // 1단계 파이프라인: 원시 데이터(뉴스·시세·환율·금리·이력·시그널) 병렬 수집 (번역 대기 분리로 수집 타임아웃 방지)
@@ -979,7 +1009,9 @@ export async function POST(request: Request) {
     if (rawTicker && !isValidTicker(rawTicker)) {
       return NextResponse.json({ error: "올바르지 않은 종목 코드예요." }, { status: 400 });
     }
-    const tickerKey = isOverseasTicker(rawTicker) ? normalizeOverseasTicker(rawTicker) : rawTicker;
+    const tickerKey = isOverseasTicker(rawTicker) || isEuropeanTicker(rawTicker)
+      ? normalizeOverseasTicker(rawTicker)
+      : rawTicker;
     const cacheKey = `${auth.user.id}:${tickerKey || name}:${tone}`;
 
     if (!forceRefresh) {

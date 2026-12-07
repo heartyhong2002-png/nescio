@@ -113,6 +113,43 @@ export const GLOBAL_NAME_MAP: Record<string, string> = {
   WMT: "Walmart",
   DIS: "Disney",
   BA: "Boeing",
+
+  // 영국 (LSE)
+  "AZN.L": "AstraZeneca",
+  "SHEL.L": "Shell",
+  "HSBA.L": "HSBC",
+  "ULVR.L": "Unilever",
+  "BP.L": "BP",
+  "RIO.L": "Rio Tinto",
+
+  // 독일 (XETRA)
+  "SAP.DE": "SAP",
+  "SIE.DE": "Siemens",
+  "ALV.DE": "Allianz",
+  "DTE.DE": "Deutsche Telekom",
+  "MBG.DE": "Mercedes-Benz",
+  "BMW.DE": "BMW",
+
+  // 프랑스 (PAR)
+  "MC.PA": "LVMH",
+  "RMS.PA": "Hermes",
+  "OR.PA": "L'Oreal",
+  "TTE.PA": "TotalEnergies",
+  "SAN.PA": "Sanofi",
+  "AIR.PA": "Airbus",
+
+  // 네덜란드 (AMS)
+  "ASML.AS": "ASML",
+  "INGA.AS": "ING Groep",
+  "ADYEN.AS": "Adyen",
+  "PHIA.AS": "Philips",
+
+  // 스위스 (SIX)
+  "NESN.SW": "Nestle",
+  "NOVN.SW": "Novartis",
+  "ROG.SW": "Roche",
+  "UBSG.SW": "UBS",
+  "ABBN.SW": "ABB",
 };
 
 const US_KO_NAME_MAP: Record<string, string> = {
@@ -136,6 +173,22 @@ const US_KO_NAME_MAP: Record<string, string> = {
   V: "비자",
   COST: "코스트코",
   MU: "마이크론",
+
+  // 유럽 주요 대표주
+  "AZN.L": "아스트라제네카",
+  "SHEL.L": "쉘",
+  "HSBA.L": "HSBC",
+  "SAP.DE": "SAP",
+  "SIE.DE": "지멘스",
+  "ALV.DE": "알리안츠",
+  "MC.PA": "LVMH 루이비통",
+  "RMS.PA": "에르메스",
+  "OR.PA": "로레알",
+  "TTE.PA": "토탈에너지스",
+  "ASML.AS": "ASML",
+  "NESN.SW": "네슬레",
+  "NOVN.SW": "노바티스",
+  "ROG.SW": "로슈",
 };
 
 function hasHangul(value: string): boolean {
@@ -253,9 +306,113 @@ export const LOCAL_NAME_MAP: Record<string, string> = {
   "1155.KL": "Maybank",
   "1295.KL": "Public Bank",
   "5347.KL": "Tenaga Nasional",
+
+  // 유럽 5대 거래소 (.L / .DE / .PA / .AS / .SW)
+  "AZN.L": "AstraZeneca",
+  "SHEL.L": "Shell",
+  "SAP.DE": "SAP",
+  "SIE.DE": "Siemens",
+  "MC.PA": "LVMH",
+  "RMS.PA": "Hermès",
+  "OR.PA": "L'Oréal",
+  "ASML.AS": "ASML",
+  "NESN.SW": "Nestlé",
+  "NOVN.SW": "Novartis",
 };
 
-export type NewsLanguage = "ko" | "en" | "ja" | "zh-CN" | "zh-TW" | "vi" | "id" | "th";
+export type NewsLanguage =
+  | "ko"
+  | "en"
+  | "ja"
+  | "zh-CN"
+  | "zh-TW"
+  | "vi"
+  | "id"
+  | "th"
+  | "de"
+  | "fr"
+  | "nl";
+
+const EU_SUFFIX_META: Record<
+  string,
+  { market: "LSE" | "XETRA" | "PAR" | "AMS" | "SIX"; currency: "GBP" | "EUR" | "CHF" }
+> = {
+  ".L": { market: "LSE", currency: "GBP" },
+  ".DE": { market: "XETRA", currency: "EUR" },
+  ".PA": { market: "PAR", currency: "EUR" },
+  ".AS": { market: "AMS", currency: "EUR" },
+  ".SW": { market: "SIX", currency: "CHF" },
+};
+
+export function isEuropeanTicker(ticker: string): boolean {
+  const normalized = ticker.trim().toUpperCase();
+  return Object.keys(EU_SUFFIX_META).some((suffix) => normalized.endsWith(suffix));
+}
+
+export function inferEuropeanMarketFromTicker(
+  ticker: string,
+): "LSE" | "XETRA" | "PAR" | "AMS" | "SIX" | null {
+  const normalized = ticker.trim().toUpperCase();
+  for (const [suffix, meta] of Object.entries(EU_SUFFIX_META)) {
+    if (normalized.endsWith(suffix)) return meta.market;
+  }
+  return null;
+}
+
+export function inferEuropeanCurrencyFromTicker(ticker: string): "GBP" | "EUR" | "CHF" | null {
+  const normalized = ticker.trim().toUpperCase();
+  for (const [suffix, meta] of Object.entries(EU_SUFFIX_META)) {
+    if (normalized.endsWith(suffix)) return meta.currency;
+  }
+  return null;
+}
+
+/**
+ * 영국 LSE(.L) 종목의 Yahoo Finance 펜스(GBp/GBX) 단위 호가·목표가를 파운드(GBP)로 정규화할지 판별한다.
+ */
+export function shouldScaleUkPenceToGbp(params: {
+  ticker: string;
+  quoteCurrency?: string | null;
+  quoteRegularMarketPrice?: number | null;
+  fdCurrentPrice?: number | null;
+}): boolean {
+  const normalized = params.ticker.trim().toUpperCase();
+  if (!normalized.endsWith(".L")) return false;
+  const qCur = (params.quoteCurrency ?? "").trim();
+  if (qCur === "GBp" || qCur === "GBX") return true;
+  if (
+    typeof params.quoteRegularMarketPrice === "number" &&
+    params.quoteRegularMarketPrice > 0 &&
+    typeof params.fdCurrentPrice === "number" &&
+    params.fdCurrentPrice > 0
+  ) {
+    const ratio = params.fdCurrentPrice / params.quoteRegularMarketPrice;
+    if (ratio >= 80 && ratio <= 125) return true;
+  }
+  return false;
+}
+
+/**
+ * 영국 .L 종목 펜스(GBp) 기준 현재가·목표가를 100으로 나누어 파운드(GBP) 단위로 정규화한다.
+ */
+export function normalizeUkPencePrices<
+  T extends {
+    currentPrice: number | null;
+    averageTargetPrice: number | null;
+    highTargetPrice: number | null;
+    lowTargetPrice: number | null;
+  },
+>(summary: T, scaleToGbp: boolean): T {
+  if (!scaleToGbp) return summary;
+  const div100 = (v: number | null) => (v !== null ? Math.round((v / 100) * 100) / 100 : null);
+  return {
+    ...summary,
+    currentPrice: div100(summary.currentPrice),
+    averageTargetPrice: div100(summary.averageTargetPrice),
+    highTargetPrice: div100(summary.highTargetPrice),
+    lowTargetPrice: div100(summary.lowTargetPrice),
+  };
+}
 
 export type LocalNewsLocaleConfig = {
   query: string;
@@ -280,7 +437,7 @@ export function extractLocalNewsConfig(
   const normalized = ticker.trim().toUpperCase();
 
   // 미국 주식/ETF (접미사 없음 또는 클래스주 .A/.B 형태): 미국 영문 Google News RSS
-  if (/^[A-Z]{1,5}(\.[A-Z])?$/.test(normalized)) {
+  if (!isEuropeanTicker(normalized) && /^[A-Z]{1,5}(\.[A-Z])?$/.test(normalized)) {
     const englishName = (shortName || extractEnglishSearchName(name, normalized) || "").trim();
     const query = englishName ? `${englishName} OR ${normalized} stock` : `${normalized} stock`;
     return {
@@ -318,6 +475,16 @@ export function extractLocalNewsConfig(
     locale = { hl: "th", gl: "TH", ceid: "TH:th", language: "th", label: "구글뉴스(태국어)" };
   } else if (suffix === ".KL") {
     locale = { hl: "en-MY", gl: "MY", ceid: "MY:en", language: "en", label: "구글뉴스(말레이시아)" };
+  } else if (suffix === ".L") {
+    locale = { hl: "en-GB", gl: "GB", ceid: "GB:en", language: "en", label: "구글뉴스(영국)" };
+  } else if (suffix === ".DE") {
+    locale = { hl: "de", gl: "DE", ceid: "DE:de", language: "de", label: "구글뉴스(독일어)" };
+  } else if (suffix === ".PA") {
+    locale = { hl: "fr", gl: "FR", ceid: "FR:fr", language: "fr", label: "구글뉴스(프랑스어)" };
+  } else if (suffix === ".AS") {
+    locale = { hl: "nl", gl: "NL", ceid: "NL:nl", language: "nl", label: "구글뉴스(네덜란드어)" };
+  } else if (suffix === ".SW") {
+    locale = { hl: "de-CH", gl: "CH", ceid: "CH:de", language: "de", label: "구글뉴스(스위스)" };
   }
   if (!locale) return null;
 
@@ -345,7 +512,7 @@ export function extractMajorMediaSiteConfig(
 
   let sitesQuery = "";
   let label = "메이저 언론 지정";
-  if (/^[A-Z]{1,5}(\.[A-Z])?$/.test(normalized)) {
+  if (!isEuropeanTicker(normalized) && /^[A-Z]{1,5}(\.[A-Z])?$/.test(normalized)) {
     sitesQuery =
       "(site:cnn.com OR site:reuters.com OR site:wsj.com OR site:bloomberg.com OR site:nytimes.com OR site:apnews.com)";
     label = "미국 메이저 언론(CNN/Reuters/WSJ)";
@@ -374,6 +541,21 @@ export function extractMajorMediaSiteConfig(
   } else if (normalized.endsWith(".KL")) {
     sitesQuery = "(site:thestar.com.my OR site:nst.com.my OR site:theedgemalaysia.com)";
     label = "말련 메이저 언론(TheStar/NST/TheEdge)";
+  } else if (normalized.endsWith(".L")) {
+    sitesQuery = "(site:ft.com OR site:reuters.com OR site:bbc.com OR site:theguardian.com)";
+    label = "영국 메이저 언론(FT/Reuters/BBC)";
+  } else if (normalized.endsWith(".DE")) {
+    sitesQuery = "(site:handelsblatt.com OR site:faz.net OR site:manager-magazin.de OR site:boersen-zeitung.de)";
+    label = "독일 메이저 언론(Handelsblatt/FAZ)";
+  } else if (normalized.endsWith(".PA")) {
+    sitesQuery = "(site:lesechos.fr OR site:lefigaro.fr OR site:bfmtv.com OR site:boursorama.com)";
+    label = "프랑스 메이저 언론(LesEchos/LeFigaro)";
+  } else if (normalized.endsWith(".AS")) {
+    sitesQuery = "(site:fd.nl OR site:nu.nl OR site:nos.nl)";
+    label = "네덜란드 메이저 언론(FD/NU)";
+  } else if (normalized.endsWith(".SW")) {
+    sitesQuery = "(site:nzz.ch OR site:swissinfo.ch OR site:fuw.ch)";
+    label = "스위스 메이저 언론(NZZ/Swissinfo)";
   }
 
   if (!sitesQuery) return null;
