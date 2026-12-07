@@ -110,6 +110,7 @@ export interface AnalyzeGeopoliticsOptions {
   llmCaller?: (
     system: string,
     prompt: string,
+    country?: CountryKey,
   ) => Promise<{ raw: string; provider: string } | null>;
 }
 
@@ -117,6 +118,66 @@ const AI_CACHE_TTL_MS = 60 * 60 * 1000; // 60분 캐시
 const RULE_CACHE_TTL_MS = 60 * 1000; // 룰베이스 폴백은 1분만 유지(일시 장애 시 빠른 복구)
 const LLM_TIMEOUT_MS = 14_000;
 const DEFAULT_NVIDIA_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b";
+const GROQ_QWEN_MODEL = "qwen/qwen3.8-27b";
+// Groq 무료 티어의 Qwen3.8-27B는 분당 출력 토큰(OTPM) 한도가 1,000이라 max_tokens를 넘기면 429로 거절된다.
+const QWEN_GROQ_MAX_TOKENS = 950;
+const DEFAULT_EXAONE_MODEL = "exaone3.5:7.8b";
+
+type ProviderAttempt =
+  | { kind: "deepseek"; model: string }
+  | { kind: "exaone"; model: string }
+  | { kind: "groq"; model: string; reasoningEffort?: "low" | "none"; maxTokens?: number }
+  | { kind: "nvidia"; model: string }
+  | { kind: "gemini"; model: string };
+
+/**
+ * 국가/권역별 최적 모델 라우팅 정책.
+ * - CN: DeepSeek(키 설정 시) -> Groq Qwen3.8-27B -> NVIDIA GLM-5.3-Flash -> Groq GPT-OSS-120B -> Gemini
+ * - JP: Groq Qwen3.8-27B(CJK·일본어 문맥 우수) -> Gemini Flash -> NVIDIA Nemotron -> Gemini Lite
+ * - KR / RU: EXAONE(EXAONE_BASE_URL 또는 OLLAMA_BASE_URL 설정 시) -> Groq GPT-OSS-120B -> NVIDIA Nemotron -> Gemini
+ * - 기타(US, EU, UK, IN): Groq GPT-OSS-120B -> NVIDIA Nemotron -> Gemini -> Gemini Lite
+ */
+export function getCountryProviderChain(
+  country: CountryKey,
+  groqDefaultModel: string,
+  nvidiaDefaultModel: string,
+  geminiDefaultModel: string,
+): ProviderAttempt[] {
+  if (country === "CN") {
+    return [
+      { kind: "deepseek", model: "deepseek-chat" },
+      { kind: "groq", model: GROQ_QWEN_MODEL, reasoningEffort: "none", maxTokens: QWEN_GROQ_MAX_TOKENS },
+      { kind: "nvidia", model: "z-ai/glm-5.3-flash" },
+      { kind: "groq", model: groqDefaultModel, reasoningEffort: "low" },
+      { kind: "nvidia", model: nvidiaDefaultModel },
+      { kind: "gemini", model: geminiDefaultModel },
+    ];
+  }
+  if (country === "JP") {
+    return [
+      { kind: "groq", model: GROQ_QWEN_MODEL, reasoningEffort: "none", maxTokens: QWEN_GROQ_MAX_TOKENS },
+      { kind: "nvidia", model: nvidiaDefaultModel },
+      { kind: "groq", model: groqDefaultModel, reasoningEffort: "low" },
+      { kind: "gemini", model: "gemini-3.5-flash-lite" },
+      { kind: "gemini", model: geminiDefaultModel },
+    ];
+  }
+  if (country === "KR" || country === "RU") {
+    return [
+      { kind: "exaone", model: DEFAULT_EXAONE_MODEL },
+      { kind: "groq", model: groqDefaultModel, reasoningEffort: "low" },
+      { kind: "nvidia", model: nvidiaDefaultModel },
+      { kind: "gemini", model: geminiDefaultModel },
+      { kind: "gemini", model: "gemini-3.5-flash-lite" },
+    ];
+  }
+  return [
+    { kind: "groq", model: groqDefaultModel, reasoningEffort: "low" },
+    { kind: "nvidia", model: nvidiaDefaultModel },
+    { kind: "gemini", model: geminiDefaultModel },
+    { kind: "gemini", model: "gemini-3.5-flash-lite" },
+  ];
+}
 
 interface CacheEntry {
   value: GeopoliticsBriefing;
@@ -488,116 +549,159 @@ async function loadServerEnv(): Promise<typeof import("./server-env")> {
   }
 }
 
+async function callOpenAiCompatibleJson(params: {
+  url: string;
+  apiKey?: string;
+  model: string;
+  system: string;
+  prompt: string;
+  maxTokens?: number;
+  extraBody?: Record<string, unknown>;
+}): Promise<string | null> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (params.apiKey) headers.Authorization = `Bearer ${params.apiKey}`;
+  const res = await fetch(params.url, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      model: params.model,
+      temperature: 0.2,
+      max_tokens: params.maxTokens ?? 1800,
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: params.system },
+        { role: "user", content: params.prompt },
+      ],
+      ...(params.extraBody ?? {}),
+    }),
+    cache: "no-store",
+    signal: AbortSignal.timeout(LLM_TIMEOUT_MS),
+  });
+  if (!res.ok) {
+    console.warn(`[geopolitics-analyzer] ${params.model} HTTP ${res.status} -> 다음 폴백`);
+    return null;
+  }
+  const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
+  const content = json.choices?.[0]?.message?.content || null;
+  // 토큰 한도로 잘린 불완전 JSON은 다음 모델로 넘긴다.
+  return content && extractJsonObject(content) ? content : null;
+}
+
 async function callGeopoliticsLlmChain(
   system: string,
   prompt: string,
+  country: CountryKey = "US",
 ): Promise<{ raw: string; provider: string } | null> {
   const { serverEnv, resolveGroqModel, resolveGeminiModel } = await loadServerEnv();
 
-  // 1순위: Groq (openai/gpt-oss-120b) — 저지연·안정적 JSON 구조화 출력
-  const groqKey = serverEnv("GROQ_API_KEY");
-  if (groqKey) {
+  const groqDefault = resolveGroqModel();
+  const configuredNvidia = serverEnv("NVIDIA_MODEL");
+  const nvidiaDefault =
+    !configuredNvidia || configuredNvidia === "nvidia/nemotron-3-super-120b-a12b"
+      ? DEFAULT_NVIDIA_MODEL
+      : configuredNvidia;
+  const geminiDefault = resolveGeminiModel();
+
+  const chain = getCountryProviderChain(country, groqDefault, nvidiaDefault, geminiDefault);
+
+  for (const attempt of chain) {
     try {
-      const model = resolveGroqModel();
-      const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${groqKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model,
-          temperature: 0.2,
-          max_tokens: 1800,
-          reasoning_effort: "low",
-          response_format: { type: "json_object" },
-          messages: [
-            { role: "system", content: system },
-            { role: "user", content: prompt },
-          ],
-        }),
-        cache: "no-store",
-        signal: AbortSignal.timeout(LLM_TIMEOUT_MS),
-      });
-      if (res.ok) {
-        const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
-        const content = json.choices?.[0]?.message?.content;
-        if (content) return { raw: content, provider: `groq:${model}` };
-      }
-    } catch (err) {
-      console.warn("[geopolitics-analyzer] Groq 실패 -> NVIDIA 폴백:", err instanceof Error ? err.message : err);
-    }
-  }
-
-  // 2순위: NVIDIA NIM (nemotron-3.5-super-vl-120b-a12b)
-  const nvidiaKey = serverEnv("NVIDIA_API_KEY");
-  if (nvidiaKey) {
-    try {
-      const configured = serverEnv("NVIDIA_MODEL");
-      const model =
-        !configured || configured === "nvidia/nemotron-3-super-120b-a12b"
-          ? DEFAULT_NVIDIA_MODEL
-          : configured;
-      const res = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${nvidiaKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model,
-          temperature: 0.2,
-          max_tokens: 1800,
-          response_format: { type: "json_object" },
-          chat_template_kwargs: { enable_thinking: false },
-          messages: [
-            { role: "system", content: system },
-            { role: "user", content: prompt },
-          ],
-        }),
-        cache: "no-store",
-        signal: AbortSignal.timeout(LLM_TIMEOUT_MS),
-      });
-      if (res.ok) {
-        const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
-        const content = json.choices?.[0]?.message?.content;
-        if (content) return { raw: content, provider: `nvidia:${model}` };
-      }
-    } catch (err) {
-      console.warn("[geopolitics-analyzer] NVIDIA 실패 -> Gemini 폴백:", err instanceof Error ? err.message : err);
-    }
-  }
-
-  // 3순위 & 4순위: Gemini (resolveGeminiModel -> gemini-3.5-flash-lite)
-  const geminiKey = serverEnv("GEMINI_API_KEY");
-  if (geminiKey) {
-    const primaryModel = resolveGeminiModel();
-    const candidates = primaryModel === "gemini-3.5-flash-lite"
-      ? [primaryModel]
-      : [primaryModel, "gemini-3.5-flash-lite"];
-
-    for (const model of candidates) {
-      try {
-        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-          method: "POST",
-          headers: { "x-goog-api-key": geminiKey, "Content-Type": "application/json" },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: system }] },
-            contents: [{ role: "user", parts: [{ text: prompt }] }],
-            generationConfig: {
-              temperature: 0.2,
-              thinkingConfig: { thinkingLevel: "low" },
-              maxOutputTokens: 1800,
-              responseMimeType: "application/json",
-            },
-          }),
-          cache: "no-store",
-          signal: AbortSignal.timeout(LLM_TIMEOUT_MS),
+      if (attempt.kind === "deepseek") {
+        const deepseekKey = serverEnv("DEEPSEEK_API_KEY");
+        if (!deepseekKey) continue;
+        const content = await callOpenAiCompatibleJson({
+          url: "https://api.deepseek.com/v1/chat/completions",
+          apiKey: deepseekKey,
+          model: serverEnv("DEEPSEEK_MODEL") || attempt.model,
+          system,
+          prompt,
         });
+        if (content) return { raw: content, provider: `deepseek:${serverEnv("DEEPSEEK_MODEL") || attempt.model}` };
+      } else if (attempt.kind === "exaone") {
+        const exaoneBase = serverEnv("EXAONE_BASE_URL")?.trim().replace(/\/+$/, "");
+        const exaoneKey = serverEnv("EXAONE_API_KEY");
+        const ollamaBase = serverEnv("OLLAMA_BASE_URL")?.trim().replace(/\/+$/, "");
+        const model = serverEnv("EXAONE_MODEL")?.trim() || attempt.model;
+
+        if (exaoneBase && exaoneKey) {
+          const content = await callOpenAiCompatibleJson({
+            url: `${exaoneBase}/chat/completions`,
+            apiKey: exaoneKey,
+            model,
+            system,
+            prompt,
+          });
+          if (content) return { raw: content, provider: `exaone:${model}` };
+        } else if (ollamaBase && serverEnv("EXAONE_MODEL")?.trim()) {
+          const content = await callOpenAiCompatibleJson({
+            url: `${ollamaBase}/v1/chat/completions`,
+            model,
+            system,
+            prompt,
+          });
+          if (content) return { raw: content, provider: `ollama-exaone:${model}` };
+        }
+      } else if (attempt.kind === "groq") {
+        const groqKey = serverEnv("GROQ_API_KEY");
+        if (!groqKey) continue;
+        const extraBody = attempt.reasoningEffort ? { reasoning_effort: attempt.reasoningEffort } : {};
+        const content = await callOpenAiCompatibleJson({
+          url: "https://api.groq.com/openai/v1/chat/completions",
+          apiKey: groqKey,
+          model: attempt.model,
+          system,
+          prompt,
+          maxTokens: attempt.maxTokens,
+          extraBody,
+        });
+        if (content) return { raw: content, provider: `groq:${attempt.model}` };
+      } else if (attempt.kind === "nvidia") {
+        const nvidiaKey = serverEnv("NVIDIA_API_KEY");
+        if (!nvidiaKey) continue;
+        const content = await callOpenAiCompatibleJson({
+          url: "https://integrate.api.nvidia.com/v1/chat/completions",
+          apiKey: nvidiaKey,
+          model: attempt.model,
+          system,
+          prompt,
+          extraBody: { chat_template_kwargs: { enable_thinking: false } },
+        });
+        if (content) return { raw: content, provider: `nvidia:${attempt.model}` };
+      } else if (attempt.kind === "gemini") {
+        const geminiKey = serverEnv("GEMINI_API_KEY");
+        if (!geminiKey) continue;
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${attempt.model}:generateContent`,
+          {
+            method: "POST",
+            headers: { "x-goog-api-key": geminiKey, "Content-Type": "application/json" },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: system }] },
+              contents: [{ role: "user", parts: [{ text: prompt }] }],
+              generationConfig: {
+                temperature: 0.2,
+                thinkingConfig: { thinkingLevel: "low" },
+                maxOutputTokens: 1800,
+                responseMimeType: "application/json",
+              },
+            }),
+            cache: "no-store",
+            signal: AbortSignal.timeout(LLM_TIMEOUT_MS),
+          },
+        );
         if (res.ok) {
           const json = (await res.json()) as {
             candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
           };
           const content = json.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("");
-          if (content) return { raw: content, provider: `gemini:${model}` };
+          if (content) return { raw: content, provider: `gemini:${attempt.model}` };
         }
-      } catch (err) {
-        console.warn(`[geopolitics-analyzer] Gemini(${model}) 실패:`, err instanceof Error ? err.message : err);
       }
+    } catch (err) {
+      console.warn(
+        `[geopolitics-analyzer] ${country} ${attempt.kind}(${attempt.model}) 실패 -> 다음 폴백:`,
+        err instanceof Error ? err.message : err,
+      );
     }
   }
 
@@ -635,7 +739,7 @@ export async function analyzeGeopolitics(
     const caller = options?.llmCaller ?? callGeopoliticsLlmChain;
 
     try {
-      const llmResult = await caller(GEOPOLITICS_SYSTEM_PROMPT, prompt);
+      const llmResult = await caller(GEOPOLITICS_SYSTEM_PROMPT, prompt, country);
       if (llmResult?.raw) {
         const coerced = coerceAiBriefing(llmResult.raw, country, snapshot, news, llmResult.provider);
         if (coerced) {

@@ -4,6 +4,7 @@ import {
   analyzeGeopolitics,
   buildRuleBasedGeopoliticsBriefing,
   clearGeopoliticsCache,
+  getCountryProviderChain,
   hasInformalTone,
   isValidCountryKey,
   parseCountryKey,
@@ -185,4 +186,23 @@ test("동일 국가 동시 요청은 in-flight deduplication으로 1회만 호�
   assert.equal(cached.generatedAt, concurrent[0].generatedAt);
 
   clearGeopoliticsCache();
+});
+
+test("국가별 특화 모델 라우팅 체인(CN=DeepSeek/Qwen, JP=Qwen/Gemini, KR·RU=EXAONE 우선)이 정확하다", () => {
+  const cnChain = getCountryProviderChain("CN", "openai/gpt-oss-120b", "nvidia/nemotron-3.5-super-vl-120b-a12b", "gemini-3.5-flash");
+  assert.equal(cnChain[0].kind, "deepseek");
+  assert.equal(cnChain[1].kind, "groq");
+  assert.equal(cnChain[1].model, "qwen/qwen3.8-27b");
+
+  const jpChain = getCountryProviderChain("JP", "openai/gpt-oss-120b", "nvidia/nemotron-3.5-super-vl-120b-a12b", "gemini-3.5-flash");
+  assert.equal(jpChain[0].kind, "groq");
+  assert.equal(jpChain[0].model, "qwen/qwen3.8-27b");
+  assert.equal(jpChain[1].kind, "nvidia");
+  assert.equal(jpChain[3].model, "gemini-3.5-flash-lite");
+
+  for (const c of ["KR", "RU"]) {
+    const chain = getCountryProviderChain(c, "openai/gpt-oss-120b", "nvidia/nemotron-3.5-super-vl-120b-a12b", "gemini-3.5-flash");
+    assert.equal(chain[0].kind, "exaone");
+    assert.equal(chain[1].kind, "groq");
+  }
 });
