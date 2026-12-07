@@ -1,0 +1,19 @@
+{
+  "codeConnect": {
+    "parser": "react",
+    "label": "React",
+    "include": ["src/components/**", "src/app/**"],
+    "exclude": ["node_modules/**", ".next/**", "tests/**"],
+    "documentUrlSubstitutions": {
+      "https://www.figma.com/design/xM9AK3kizeFqCjR4P6UbWt": "https://www.figma.com/design/xM9AK3kizeFqCjR4P6UbWt"
+    },
+    "paths": {
+      "@/components/*": ["src/components/*"],
+      "@/app/*": ["src/app/*"]
+    },
+    "importPaths": {
+      "src/components/*": "@/components/*",
+      "src/app/*": "@/app/*"
+    }
+  }
+}

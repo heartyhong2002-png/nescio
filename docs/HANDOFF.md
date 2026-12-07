@@ -1,3 +1,20 @@
+# Handoff notes (2026-12-07) — Figma 양방향 디자인 동기화 및 다크 UI 토큰·대비 통일
+
+## 최신 인계 — Figma (`xM9AK3kizeFqCjR4P6UbWt`) ↔ Nescio 코드베이스 양방향 동기화 (2026-12-07)
+
+- **Figma 전체 화면 및 컴포넌트 체계 완성 (`https://www.figma.com/design/xM9AK3kizeFqCjR4P6UbWt`)**:
+  - `🎨 Foundations & Tokens` (`0:1`): `Nescio Primitives` (`21` vars), `Nescio Intelligence Tokens` (`31` vars), `Noto Sans KR` 텍스트 스타일, Foundations Specimen (`2:67`).
+  - `🧩 Components` (`2:2`): `Nav/CountryPill` (`3:6`), `Nav/WorkspaceItem` (`3:18`), `Market/IndexCard` (`3:19`), `Stock/MetricTile` (`3:27`), `Company/ProductTile` (`3:30`), `Stock/CauseCard` (`3:44`), `Geo/PolicyCard` (`3:45`), `App/Topbar` (`3:54`), `App/Sidebar` (`3:68`), `App/MobileBottomNav` (`3:133`) — `student` 플랜 제약으로 MCP `add_code_connect_map` 대신 10개 마스터 컴포넌트 `description`에 React 소스 경로 및 CSS 선택자 메타데이터 기록.
+  - `📱 Nescio UI Screens` (`2:3`): Desktop 7종 (`4:2` 홈, `4:234` 종목 상세 `9697.T`, `5:283` 8대국 정세·정책, `7:585` 종목 비교, `7:721` 공모주 캘린더, `7:843` 글로벌 매크로·환율, `7:974` 알림·일정) + Mobile 3종 (`5:455` 홈, `5:523` 종목 프로필, `5:595` 정세 `RU`) — 전 화면 `Noto Sans KR` (`406`개 텍스트 노드, 미일치 `0`건) 검증 완료.
+- **리포지토리 디자인 동기화 설정 & 문서 추가**:
+  - [`figma.config.json`](../figma.config.json) (`parser: "react"`, `@/components/*`, `@/app/*` 매핑) 및 [`docs/FIGMA-DESIGN-SYNC.md`](./FIGMA-DESIGN-SYNC.md) 신설.
+- **코드베이스 다크 테마 토큰 & 대비 정렬**:
+  - [`src/app/globals.css`](../src/app/globals.css): `.stock-consensus-*` 하드코딩 색상(`#1a141d`, `#211924`, `#392b3e`, `#a898a7`, `#f7eef5`)을 `.intelligence-page` CSS 변수(`--surface`, `--surface-sunken`, `--line`, `--line-strong`, `--muted`, `--ink`, `--intel-accent`, `--intel-accent-text`, `--intel-accent-soft`, `--intel-accent-border`) 및 `16px`/`12px`/`8px` 반경으로 통일.
+  - [`src/components/StockMultiSignalCard.tsx`](../src/components/StockMultiSignalCard.tsx): 다크 표면 위 긍정/숏커버 배지 텍스트 색상을 `#059669` → `#34d399`로 개선.
+  - [`src/app/ipo/page.tsx`](../src/app/ipo/page.tsx): 다크 `.intelligence-page` 환경에 맞춰 `#059669` → `#34d399`, `#d97706` → `#fbbf24`, `var(--accent-dark)` → `var(--intel-accent-text, #ff9ed0)`로 고대비 통일.
+
+---
+
 # Handoff notes (2026-12-07) — 8개 주요국 정세·정책 대시보드 UI 통합 및 E2E·보안 검증 완료
 
 ## 최신 인계 — `/geopolitics` UI 통합 · 내비게이션 연결 · 프로덕션 E2E & UI/UX 마감 (2026-12-07)

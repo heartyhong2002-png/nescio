@@ -9,7 +9,8 @@ src/
   lib/          도메인 로직, 외부 데이터 연동, 인증, 상태, 공용 타입
   proxy.ts      세션 갱신과 경로 접근 제어
 
-docs/           운영 문서와 Supabase 스키마
+docs/           운영 문서, Figma 동기화 가이드(`FIGMA-DESIGN-SYNC.md`), Supabase 스키마
+figma.config.json  Figma Code Connect 매핑 설정(`@/components/*`, `@/app/*`)
 tools/          서비스 런타임과 분리된 로컬 실험·검증 도구
 archive/        현재 서비스에서 사용하지 않는 과거 산출물
 public/         브라우저에 그대로 제공하는 정적 파일

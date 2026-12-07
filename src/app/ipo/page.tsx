@@ -274,7 +274,7 @@ function CompanyOverviewCard({ company, corpName }: { company?: CompanyInfo | nu
               style={{
                 fontSize: 12.5,
                 fontWeight: 700,
-                color: company.profit.includes("-") ? "var(--up)" : "#059669",
+                color: company.profit.includes("-") ? "var(--up)" : "#34d399",
               }}
             >
               {company.profit}
@@ -335,7 +335,7 @@ function IpoAiReportCard({
       bg: "rgba(16, 185, 129, 0.08)",
       border: "rgba(16, 185, 129, 0.3)",
       badgeBg: "rgba(16, 185, 129, 0.15)",
-      badgeColor: "#059669",
+      badgeColor: "#34d399",
       icon: "🚀",
     },
     APPLY: {
@@ -349,7 +349,7 @@ function IpoAiReportCard({
       bg: "rgba(245, 158, 11, 0.08)",
       border: "rgba(245, 158, 11, 0.25)",
       badgeBg: "rgba(245, 158, 11, 0.15)",
-      badgeColor: "#d97706",
+      badgeColor: "#fbbf24",
       icon: "⚖️",
     },
     PASS: {
@@ -523,7 +523,7 @@ function IpoAiReportCard({
               style={{
                 fontSize: 11.5,
                 fontWeight: 700,
-                color: "#059669",
+                color: "#34d399",
                 marginBottom: 6,
                 display: "flex",
                 alignItems: "center",
@@ -561,7 +561,7 @@ function IpoAiReportCard({
               style={{
                 fontSize: 11.5,
                 fontWeight: 700,
-                color: "#d97706",
+                color: "#fbbf24",
                 marginBottom: 6,
                 display: "flex",
                 alignItems: "center",
@@ -1306,7 +1306,7 @@ function ListingsView() {
                             padding: "2px 7px",
                             borderRadius: 4,
                             background: "rgba(16, 185, 129, 0.15)",
-                            color: "#059669",
+                            color: "#34d399",
                             border: "1px solid rgba(16, 185, 129, 0.3)",
                           }}
                         >
@@ -1320,8 +1320,8 @@ function ListingsView() {
                             fontWeight: 600,
                             padding: "2px 7px",
                             borderRadius: 4,
-                            background: "rgba(49, 130, 246, 0.1)",
-                            color: "var(--accent-dark)",
+                            background: "rgba(243, 111, 186, 0.14)",
+                            color: "var(--intel-accent-text, #ff9ed0)",
                           }}
                         >
                           공모가 상회
@@ -1562,11 +1562,11 @@ export default function IpoPage() {
                                       : "rgba(239, 68, 68, 0.12)",
                                   color:
                                     ipo.aiAnalysis.verdict === "STRONG_APPLY"
-                                      ? "#059669"
+                                      ? "#34d399"
                                       : ipo.aiAnalysis.verdict === "APPLY"
                                       ? "var(--down)"
                                       : ipo.aiAnalysis.verdict === "NEUTRAL"
-                                      ? "#d97706"
+                                      ? "#fbbf24"
                                       : "var(--up)",
                                   border:
                                     ipo.aiAnalysis.verdict === "STRONG_APPLY"
@@ -1586,7 +1586,7 @@ export default function IpoPage() {
                                   padding: "2px 7px",
                                   borderRadius: 6,
                                   background: (compNum ?? 0) >= 1000 ? "rgba(240, 68, 82, 0.12)" : "var(--accent-soft)",
-                                  color: (compNum ?? 0) >= 1000 ? "var(--up)" : "var(--accent-dark)",
+                                  color: (compNum ?? 0) >= 1000 ? "var(--up)" : "var(--intel-accent-text, #ff9ed0)",
                                 }}
                               >
                                 {(compNum ?? 0) >= 1000 && "🔥 "}기관 {ipo.institutionCompetitionRate}
@@ -1601,7 +1601,7 @@ export default function IpoPage() {
                                   padding: "2px 7px",
                                   borderRadius: 6,
                                   background: (lockupNum ?? 0) >= 10 ? "rgba(16, 185, 129, 0.12)" : "var(--surface-sunken)",
-                                  color: (lockupNum ?? 0) >= 10 ? "#059669" : "var(--muted)",
+                                  color: (lockupNum ?? 0) >= 10 ? "#34d399" : "var(--muted)",
                                   border: "1px solid var(--line)",
                                 }}
                               >
@@ -1634,7 +1634,7 @@ export default function IpoPage() {
                               최소 청약:{" "}
                               <strong style={{ color: "var(--ink)" }}>{ipo.minSubscriptionShares ?? 10}주</strong>
                               {ipo.minSubscriptionDeposit && (
-                                <span style={{ color: "var(--accent-dark)", fontWeight: 600 }}>
+                                <span style={{ color: "var(--intel-accent-text, #ff9ed0)", fontWeight: 600 }}>
                                   {" "}(증거금 {formatAmountCompact(ipo.minSubscriptionDeposit)}원)
                                 </span>
                               )}
@@ -1757,7 +1757,7 @@ export default function IpoPage() {
                                   : "확약 낮음"
                                 : undefined
                             }
-                            tagColor={(lockupNum ?? 0) >= 10 ? "#059669" : "var(--muted)"}
+                            tagColor={(lockupNum ?? 0) >= 10 ? "#34d399" : "var(--muted)"}
                           />
                           <HighlightCard
                             label="수요예측 참여기관 수"
@@ -1775,13 +1775,13 @@ export default function IpoPage() {
                             label="의무보유확약 경쟁률"
                             value={ipo.demandForecast?.lockupCompetitionRate ?? "원문 확인 중"}
                             tag={ipo.demandForecast?.lockupInstitutionCount ? `${ipo.demandForecast.lockupInstitutionCount.toLocaleString()}개 기관` : undefined}
-                            tagColor="#059669"
+                            tagColor="#34d399"
                           />
                           <HighlightCard
                             label="의무보유확약 기관 비율"
                             value={ipo.demandForecast?.lockupInstitutionRatio ?? "원문 확인 중"}
                             tag="참여 기관 기준"
-                            tagColor="#059669"
+                            tagColor="#34d399"
                           />
                           <HighlightCard
                             label="희망 공모가 밴드"
@@ -2018,7 +2018,7 @@ export default function IpoPage() {
                           marginBottom: 10,
                         }}
                       >
-                        <div style={{ fontWeight: 700, color: "var(--accent-dark)", marginBottom: 3 }}>
+                        <div style={{ fontWeight: 700, color: "var(--intel-accent-text, #ff9ed0)", marginBottom: 3 }}>
                           💡 공모주 청약 가이드 & 꿀팁
                         </div>
                         <ul style={{ margin: 0, paddingLeft: 18, display: "flex", flexDirection: "column", gap: 3 }}>

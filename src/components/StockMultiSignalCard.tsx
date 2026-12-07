@@ -63,7 +63,7 @@ export const StockMultiSignalCard = memo(function StockMultiSignalCard({ ticker 
       return { bg: "rgba(239, 68, 68, 0.12)", color: "var(--up)", border: "1px solid rgba(239, 68, 68, 0.28)" };
     }
     if (status === "OVERSOLD" || status === "SHORT_COVER_WATCH") {
-      return { bg: "rgba(16, 185, 129, 0.14)", color: "#059669", border: "1px solid rgba(16, 185, 129, 0.3)" };
+      return { bg: "rgba(16, 185, 129, 0.14)", color: "#34d399", border: "1px solid rgba(16, 185, 129, 0.3)" };
     }
     return { bg: "var(--surface-sunken)", color: "var(--ink)", border: "1px solid var(--line)" };
   };
