@@ -1,3 +1,5 @@
+import { buildTitleBigrams, jaccardSimilarity, normalizeNewsText } from "./news-preprocessor";
+
 export type CountryKey = "US" | "CN" | "JP" | "EU" | "UK" | "IN" | "RU" | "KR";
 
 export const COUNTRY_KEYS: readonly CountryKey[] = ["US", "CN", "JP", "EU", "UK", "IN", "RU", "KR"] as const;
@@ -256,18 +258,10 @@ export function buildRussiaMarketSnapshot(params: {
 }
 
 function decodeHtmlAndCdata(value: string): string {
-  return value
+  const withoutCdata = value
     .replace(/^<!\[CDATA\[([\s\S]*?)\]\]>$/, "$1")
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;|&#39;/g, "'")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&nbsp;/g, " ")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1");
+  return normalizeNewsText(withoutCdata);
 }
 
 function readTagText(block: string, tag: string): string {
@@ -324,8 +318,7 @@ export function parseGoogleNewsRssItems(
 }
 
 function normalizeTitleForDedupe(title: string): string {
-  return title
-    .normalize("NFKC")
+  return normalizeNewsText(title)
     .toLowerCase()
     .replace(/[\[\]()'"“”‘’.,!?:;·\-–—/]/g, " ")
     .replace(/\s+/g, " ")
@@ -337,18 +330,65 @@ function parseTimestamp(pubDate: string): number {
   return Number.isFinite(ms) ? ms : 0;
 }
 
-export function dedupeGeopoliticsNews(items: GeopoliticsNewsItem[], limit = 15): GeopoliticsNewsItem[] {
-  const sorted = [...items].sort((a, b) => parseTimestamp(b.pubDate) - parseTimestamp(a.pubDate));
+const DEFAULT_MAX_AGE_DAYS = 28;
+const DEFAULT_SIMILARITY_THRESHOLD = 0.55;
+const DEFAULT_MIN_RECENT_COUNT = 3;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export type DedupeGeopoliticsOptions = {
+  nowMs?: number;
+  maxAgeDays?: number;
+  similarityThreshold?: number;
+  minRecentCount?: number;
+};
+
+function clusterUniqueGeopoliticsNews(
+  sortedItems: GeopoliticsNewsItem[],
+  similarityThreshold: number,
+): GeopoliticsNewsItem[] {
   const seenKeys = new Set<string>();
+  const acceptedBigrams: Array<Set<string>> = [];
   const result: GeopoliticsNewsItem[] = [];
 
-  for (const item of sorted) {
+  for (const item of sortedItems) {
     const key = normalizeTitleForDedupe(item.title);
     if (!key || seenKeys.has(key)) continue;
+
+    const bigrams = buildTitleBigrams(item.title);
+    const isNearDuplicate = acceptedBigrams.some(
+      (prev) => jaccardSimilarity(bigrams, prev) >= similarityThreshold,
+    );
+    if (isNearDuplicate) continue;
+
     seenKeys.add(key);
+    acceptedBigrams.push(bigrams);
     result.push(item);
-    if (result.length >= limit) break;
   }
 
   return result;
+}
+
+export function dedupeGeopoliticsNews(
+  items: GeopoliticsNewsItem[],
+  limit = 15,
+  options: DedupeGeopoliticsOptions = {},
+): GeopoliticsNewsItem[] {
+  const safeLimit = Math.max(1, limit);
+  const nowMs = options.nowMs ?? Date.now();
+  const maxAgeDays = options.maxAgeDays ?? DEFAULT_MAX_AGE_DAYS;
+  const similarityThreshold = options.similarityThreshold ?? DEFAULT_SIMILARITY_THRESHOLD;
+  const minRecentCount = options.minRecentCount ?? DEFAULT_MIN_RECENT_COUNT;
+
+  const sorted = [...items].sort((a, b) => parseTimestamp(b.pubDate) - parseTimestamp(a.pubDate));
+  const cutoffMs = nowMs - maxAgeDays * DAY_MS;
+
+  const recentItems = sorted.filter((item) => parseTimestamp(item.pubDate) >= cutoffMs);
+  const recentClustered = clusterUniqueGeopoliticsNews(recentItems, similarityThreshold);
+
+  if (recentClustered.length >= Math.min(minRecentCount, safeLimit)) {
+    return recentClustered.slice(0, safeLimit);
+  }
+
+  // 유효 기간 내 기사가 너무 적으면 브리핑 공백 방지를 위해 전체 최신순 클러스터 결과로 안전 폴백
+  return clusterUniqueGeopoliticsNews(sorted, similarityThreshold).slice(0, safeLimit);
 }

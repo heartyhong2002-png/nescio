@@ -9,6 +9,7 @@ import {
   normalizeCountryKey,
   parseGoogleNewsRssItems,
   type CountryKey,
+  type DedupeGeopoliticsOptions,
   type GeopoliticsBriefing,
   type GeopoliticsBriefingSource,
   type GeopoliticsCountryMeta,
@@ -31,6 +32,7 @@ export {
 };
 export type {
   CountryKey,
+  DedupeGeopoliticsOptions,
   GeopoliticsBriefing,
   GeopoliticsBriefingSource,
   GeopoliticsCountryMeta,
