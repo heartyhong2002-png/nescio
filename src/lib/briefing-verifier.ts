@@ -121,7 +121,7 @@ export function verifyAndEnrichBriefing(
   const ungroundedPercentages = outputPercents.filter((pct) => !sourcePercentSet.has(pct));
 
   const provenance: AnalysisProvenance = {
-    priceSource: opts.overseas ? "Yahoo Finance" : "KRX·KIS",
+    priceSource: opts.overseas ? (opts.price.source === "KIS" ? "KIS" : "Yahoo Finance") : "KRX·KIS",
     newsCount: newsLength,
     hasPrimaryDisclosures: opts.hasPrimaryDisclosures,
     hasMultiSignals: opts.hasMultiSignals,

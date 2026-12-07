@@ -21,7 +21,7 @@ let commentRequest: Promise<string | null> | null = null;
 const CACHE_TTL_MS = 3 * 60_000;
 const PARTIAL_CACHE_TTL_MS = 15_000;
 
-const DOMESTIC_KIS_TIMEOUT_MS = 2_800;
+const DOMESTIC_KIS_TIMEOUT_MS = 4_200;
 
 function withFastTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
   return new Promise((resolve, reject) => {

@@ -61,6 +61,7 @@ export type Price = {
   changeRate: number | null;
   marketCap: number | null;
   currency?: Currency;
+  source?: "KIS" | "KRX" | "Naver" | "Yahoo";
 };
 
 // 한국수출입은행 환율 API — 매매기준율 기준. unit은 "100엔당" 같은 표시 단위(기본 1).
@@ -218,7 +219,7 @@ export type EvidenceType =
   | "uncertain";
 
 export type AnalysisProvenance = {
-  priceSource: "KRX·KIS" | "Yahoo Finance";
+  priceSource: "KRX·KIS" | "KIS" | "Yahoo Finance";
   newsCount: number;
   hasPrimaryDisclosures: boolean;
   hasMultiSignals: boolean;

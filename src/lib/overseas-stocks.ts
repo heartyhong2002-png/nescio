@@ -446,6 +446,7 @@ export function normalizeOverseasQuoteToPrice(
     changeRate,
     marketCap,
     currency,
+    source: "Yahoo",
   };
 }
 

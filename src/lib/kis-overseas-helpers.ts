@@ -118,7 +118,7 @@ export function mapKisPriceDetailToPrice(
         : null;
   const marketCap = posNum(out.tomv);
 
-  return { close, changeRate, marketCap, currency };
+  return { close, changeRate, marketCap, currency, source: "KIS" };
 }
 
 export function mapKisPriceDetailToValuation(out: Record<string, unknown> | null | undefined): Valuation | null {

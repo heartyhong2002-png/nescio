@@ -176,7 +176,7 @@ test("normalizeDividendYieldPercent handles both percent and ratio values safely
 test("normalizeOverseasQuoteToPrice and normalizeOverseasChartQuotes defend against null/missing values", () => {
   // 빈 시세는 임의의 0 대신 null 유지
   const emptyPrice = normalizeOverseasQuoteToPrice({}, "7203.T");
-  assert.deepEqual(emptyPrice, { close: null, changeRate: null, marketCap: null, currency: "JPY" });
+  assert.deepEqual(emptyPrice, { close: null, changeRate: null, marketCap: null, currency: "JPY", source: "Yahoo" });
 
   // changePercent 누락 시 prevClose 대비 직접 계산
   const computed = normalizeOverseasQuoteToPrice(

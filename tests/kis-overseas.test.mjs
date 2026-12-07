@@ -67,6 +67,7 @@ test("mapKisPriceDetailToPrice and mapKisPriceDetailToValuation parse HHDFS76200
     changeRate: 3.06,
     marketCap: 2_850_000_000_000,
     currency: "USD",
+    source: "KIS",
   });
 
   const val = mapKisPriceDetailToValuation(sampleOut);
