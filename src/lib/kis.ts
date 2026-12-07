@@ -3,7 +3,16 @@ import os from "node:os";
 import path from "node:path";
 import { serverEnv } from "./server-env";
 import { PricePoint } from "./krx";
-import { MarketIndex, Price, Valuation } from "./types";
+import {
+  mapKisDailyPriceRows,
+  mapKisNewsRows,
+  mapKisPriceDetailToPrice,
+  mapKisPriceDetailToValuation,
+  mapKisRightsRows,
+  resolveKisOverseasParams,
+  type KisOverseasRightItem,
+} from "./kis-overseas-helpers";
+import { MarketIndex, NewsItem, Price, Valuation } from "./types";
 
 /**
  * 한국투자증권(KIS) Open API 클라이언트.
@@ -110,9 +119,10 @@ type KisRow = Record<string, string>;
 type KisResponse = {
   rt_cd: string;
   msg1?: string;
-  output?: KisRow;
+  output?: KisRow | KisRow[];
   output1?: KisRow | KisRow[];
   output2?: KisRow[];
+  outblock1?: KisRow[];
 };
 
 function asRows(value: KisRow | KisRow[] | undefined): KisRow[] {
@@ -307,8 +317,9 @@ export async function fetchDomesticIndices(): Promise<MarketIndex[]> {
           FID_INPUT_ISCD: code,
         },
       );
-      const close = toNumber(data.output?.bstp_nmix_prpr);
-      const changeRate = toNumber(data.output?.bstp_nmix_prdy_ctrt);
+      const out = asRows(data.output)[0];
+      const close = toNumber(out?.bstp_nmix_prpr);
+      const changeRate = toNumber(out?.bstp_nmix_prdy_ctrt);
       if (close === null || changeRate === null) {
         throw new Error(`KIS ${name} 현재지수 응답에 필수 값이 없습니다.`);
       }
@@ -334,7 +345,7 @@ export async function fetchCurrentPrice(ticker: string): Promise<CurrentPrice | 
     FID_COND_MRKT_DIV_CODE: "J",
     FID_INPUT_ISCD: ticker,
   });
-  const row = data.output;
+  const row = asRows(data.output)[0];
   const price = toNumber(row?.stck_prpr);
   const changeRate = toNumber(row?.prdy_ctrt);
   if (price === null || changeRate === null) return null;
@@ -464,7 +475,7 @@ function fetchInquirePriceOutput(ticker: string): Promise<KisRow> {
       FID_COND_MRKT_DIV_CODE: "J",
       FID_INPUT_ISCD: ticker,
     });
-    return data.output ?? {};
+    return asRows(data.output)[0] ?? {};
   });
 }
 
@@ -690,64 +701,235 @@ export async function fetchUsIndicesKis(): Promise<MarketIndex[]> {
     .filter((idx): idx is MarketIndex => idx !== null);
 }
 
-const US_MARKET_TO_EXCD: Record<"NASDAQ" | "NYSE" | "AMEX", "NAS" | "NYS" | "AMS"> = {
-  NASDAQ: "NAS",
-  NYSE: "NYS",
-  AMEX: "AMS",
-};
+export function hasKisCredentials(): boolean {
+  return Boolean(serverEnv("KIS_APP_KEY") && serverEnv("KIS_APP_SECRET"));
+}
+
+const OVERSEAS_DETAIL_CACHE = new Map<string, { raw: KisRow; expiresAt: number }>();
+const OVERSEAS_CHART_CACHE = new Map<string, { points: PricePoint[]; expiresAt: number }>();
+const OVERSEAS_NEWS_CACHE = new Map<string, { items: NewsItem[]; expiresAt: number }>();
+const OVERSEAS_RIGHTS_CACHE = new Map<string, { items: KisOverseasRightItem[]; expiresAt: number }>();
+
+const OVERSEAS_DETAIL_TTL_MS = 90_000;
+const OVERSEAS_CHART_TTL_MS = 3 * 60_000;
+const OVERSEAS_NEWS_TTL_MS = 15 * 60_000;
+const OVERSEAS_RIGHTS_TTL_MS = 6 * 60 * 60_000;
+
+async function fetchOverseasPriceDetailRawKis(
+  ticker: string,
+  preferredMarket?: string | null,
+): Promise<{ raw: KisRow; currency: Price["currency"] } | null> {
+  if (!hasKisCredentials()) return null;
+  const resolved = resolveKisOverseasParams(ticker, preferredMarket);
+  if (!resolved) return null;
+
+  const cacheKey = `${ticker.trim().toUpperCase()}:${preferredMarket ?? ""}`;
+  const cached = OVERSEAS_DETAIL_CACHE.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { raw: cached.raw, currency: resolved.currency };
+  }
+
+  for (const excd of resolved.excdOrder) {
+    for (const symb of resolved.symbOrder) {
+      try {
+        const data = await kisGet("/uapi/overseas-price/v1/quotations/price-detail", "HHDFS76200200", {
+          AUTH: "",
+          EXCD: excd,
+          SYMB: symb,
+        });
+        const out = Array.isArray(data.output) ? data.output[0] : data.output;
+        if (out && toNumber(out.last) !== null && (toNumber(out.last) ?? 0) > 0) {
+          OVERSEAS_DETAIL_CACHE.set(cacheKey, { raw: out, expiresAt: Date.now() + OVERSEAS_DETAIL_TTL_MS });
+          return { raw: out, currency: resolved.currency };
+        }
+      } catch {
+        // 다음 거래소/심볼 후보 시도
+      }
+    }
+  }
+  return null;
+}
 
 /**
- * KIS 해외주식 현재가상세(HHDFS76200200)로 미국 주식(NASDAQ/NYSE/AMEX) 시세를 조회한다.
- * BRK.B처럼 클래스가 있는 종목은 KIS 규칙(BRK/B)으로 변환해 시도하며, 실패 시 null을 반환해 Yahoo로 폴백한다.
+ * KIS 해외주식 현재가상세(HHDFS76200200)로 지원 5개국(미국·일본·홍콩·중국·베트남) 시세를 조회한다.
+ * 미지원 권역(유럽·대만·아세안 일부)이나 키 미설정 시 null을 반환해 Yahoo로 무중단 폴백한다.
  */
+export async function fetchOverseasStockPriceKis(
+  ticker: string,
+  preferredMarket?: string | null,
+): Promise<Price | null> {
+  const res = await fetchOverseasPriceDetailRawKis(ticker, preferredMarket);
+  if (!res) return null;
+  return mapKisPriceDetailToPrice(res.raw, res.currency ?? "USD");
+}
+
+/** 하위 호환용 별칭 (미국 3대 거래소 외 지원 해외시장 포함) */
 export async function fetchUsStockPriceKis(
   ticker: string,
   preferredMarket?: "NASDAQ" | "NYSE" | "AMEX" | null,
 ): Promise<Price | null> {
-  const appKey = serverEnv("KIS_APP_KEY");
-  const appSecret = serverEnv("KIS_APP_SECRET");
-  if (!appKey || !appSecret) return null;
+  return fetchOverseasStockPriceKis(ticker, preferredMarket);
+}
 
-  const kisSymbol = ticker.trim().toUpperCase().replace(".", "/");
-  const excdOrder: Array<"NAS" | "NYS" | "AMS"> = preferredMarket
-    ? [
-        US_MARKET_TO_EXCD[preferredMarket],
-        ...(["NAS", "NYS", "AMS"] as const).filter((ex) => ex !== US_MARKET_TO_EXCD[preferredMarket]),
-      ]
-    : ["NAS", "NYS", "AMS"];
+/**
+ * KIS 해외주식 현재가상세(HHDFS76200200)에서 PER/PBR/EPS/BPS/시가총액을 추출한다.
+ */
+export async function fetchOverseasValuationKis(
+  ticker: string,
+  preferredMarket?: string | null,
+): Promise<Valuation | null> {
+  const res = await fetchOverseasPriceDetailRawKis(ticker, preferredMarket);
+  if (!res) return null;
+  return mapKisPriceDetailToValuation(res.raw);
+}
 
-  for (const excd of excdOrder) {
-    try {
-      const data = await kisGet("/uapi/overseas-price/v1/quotations/price-detail", "HHDFS76200200", {
-        AUTH: "",
-        EXCD: excd,
-        SYMB: kisSymbol,
-      });
-      const out = data.output;
-      if (!out) continue;
-      const close = toNumber(out.last);
-      if (close === null || close <= 0) continue;
+function kstOffsetYmd(daysAgo: number): string {
+  const d = new Date(Date.now() + 9 * 60 * 60 * 1000 - daysAgo * 86_400_000);
+  return d.toISOString().slice(0, 10).replace(/-/g, "");
+}
 
-      const base = toNumber(out.base);
-      const rawRate = toNumber(out.rate);
-      const changeRate =
-        rawRate !== null
-          ? rawRate
-          : base !== null && base > 0
-            ? Math.round(((close - base) / base) * 10000) / 100
-            : null;
-      const tomv = toNumber(out.tomv);
-      const marketCap = tomv !== null && tomv > 0 ? tomv : null;
+function kstFutureYmd(daysAhead: number): string {
+  const d = new Date(Date.now() + 9 * 60 * 60 * 1000 + daysAhead * 86_400_000);
+  return d.toISOString().slice(0, 10).replace(/-/g, "");
+}
 
-      return {
-        close,
-        changeRate,
-        marketCap,
-        currency: "USD",
-      };
-    } catch {
-      // 다음 거래소 코드 또는 Yahoo 폴백으로 진행
+/**
+ * KIS 해외주식 기간별시세(HHDFS76240000)로 일봉 차트(1주·1개월·1년)를 조회한다.
+ */
+export async function fetchOverseasDailyChartKis(
+  ticker: string,
+  range: string,
+  preferredMarket?: string | null,
+): Promise<PricePoint[] | null> {
+  if (!hasKisCredentials()) return null;
+  const days = range === "1주" ? 10 : range === "1개월" ? 35 : range === "1년" ? 365 : 0;
+  if (days <= 0) return null;
+
+  const resolved = resolveKisOverseasParams(ticker, preferredMarket);
+  if (!resolved) return null;
+
+  const cacheKey = `${ticker.trim().toUpperCase()}:${range}`;
+  const cached = OVERSEAS_CHART_CACHE.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.points;
+  }
+
+  const cutoffYmd = kstOffsetYmd(days);
+  const gubn = range === "1년" ? "1" : "0"; // 1년은 주봉, 1주/1개월은 일봉
+
+  for (const excd of resolved.excdOrder) {
+    for (const symb of resolved.symbOrder) {
+      try {
+        const data = await kisGet("/uapi/overseas-price/v1/quotations/dailyprice", "HHDFS76240000", {
+          AUTH: "",
+          EXCD: excd,
+          SYMB: symb,
+          GUBN: gubn,
+          BYMD: "",
+          MODP: "1",
+        });
+        const rows = Array.isArray(data.output2) ? data.output2 : [];
+        const points = mapKisDailyPriceRows(rows, cutoffYmd);
+        if (points.length > 0) {
+          OVERSEAS_CHART_CACHE.set(cacheKey, { points, expiresAt: Date.now() + OVERSEAS_CHART_TTL_MS });
+          return points;
+        }
+      } catch {
+        // 다음 거래소/심볼 후보 시도
+      }
     }
   }
   return null;
+}
+
+/**
+ * KIS 해외뉴스종합(HHPSTH60100C1) + 해외속보(FHKST01011801)로 한국어 해외 종목 뉴스·속보를 조회한다.
+ */
+export async function fetchOverseasNewsKis(
+  ticker: string,
+  preferredMarket?: string | null,
+  limit = 8,
+): Promise<NewsItem[]> {
+  if (!hasKisCredentials()) return [];
+  const resolved = resolveKisOverseasParams(ticker, preferredMarket);
+  if (!resolved) return [];
+
+  const cacheKey = `${ticker.trim().toUpperCase()}:${limit}`;
+  const cached = OVERSEAS_NEWS_CACHE.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.items;
+  }
+
+  const excd = resolved.excdOrder[0];
+  const symb = resolved.symbOrder[0];
+
+  const [newsRes, brkRes] = await Promise.allSettled([
+    kisGet("/uapi/overseas-price/v1/quotations/news-title", "HHPSTH60100C1", {
+      INFO_GB: "",
+      CLASS_CD: "",
+      NATION_CD: resolved.ncod,
+      EXCHANGE_CD: excd,
+      SYMB: symb,
+      DATA_DT: "",
+      DATA_TM: "",
+      CTS: "",
+    }),
+    kisGet("/uapi/overseas-price/v1/quotations/brknews-title", "FHKST01011801", {
+      FID_NEWS_OFER_ENTP_CODE: "0",
+      FID_COND_SCR_DIV_CODE: "11801",
+      FID_COND_MRKT_CLS_CODE: "",
+      FID_INPUT_ISCD: symb,
+      FID_TITL_CNTT: "",
+      FID_INPUT_DATE_1: "",
+      FID_INPUT_HOUR_1: "",
+      FID_RANK_SORT_CLS_CODE: "",
+      FID_INPUT_SRNO: "",
+    }),
+  ]);
+
+  const newsRows = newsRes.status === "fulfilled" && Array.isArray(newsRes.value.outblock1) ? newsRes.value.outblock1 : [];
+  const brkRows = brkRes.status === "fulfilled" ? asRows(brkRes.value.output) : [];
+  const items = mapKisNewsRows(newsRows, brkRows, limit);
+
+  OVERSEAS_NEWS_CACHE.set(cacheKey, { items, expiresAt: Date.now() + OVERSEAS_NEWS_TTL_MS });
+  return items;
+}
+
+/**
+ * KIS 해외주식 권리종합(HHDFS78330900)으로 향후 배당락·권리락·분할·증자 일정을 조회한다.
+ */
+export async function fetchOverseasRightsKis(
+  ticker: string,
+  preferredMarket?: string | null,
+): Promise<KisOverseasRightItem[]> {
+  if (!hasKisCredentials()) return [];
+  const resolved = resolveKisOverseasParams(ticker, preferredMarket);
+  if (!resolved) return [];
+
+  const cacheKey = ticker.trim().toUpperCase();
+  const cached = OVERSEAS_RIGHTS_CACHE.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.items;
+  }
+
+  const stYmd = kstOffsetYmd(7);
+  const edYmd = kstFutureYmd(120);
+
+  for (const symb of resolved.symbOrder) {
+    try {
+      const data = await kisGet("/uapi/overseas-price/v1/quotations/rights-by-ice", "HHDFS78330900", {
+        NCOD: resolved.ncod,
+        SYMB: symb,
+        ST_YMD: stYmd,
+        ED_YMD: edYmd,
+      });
+      const rows = asRows(data.output1);
+      const items = mapKisRightsRows(rows);
+      OVERSEAS_RIGHTS_CACHE.set(cacheKey, { items, expiresAt: Date.now() + OVERSEAS_RIGHTS_TTL_MS });
+      return items;
+    } catch {
+      // 다음 심볼 후보 또는 빈 배열 반환
+    }
+  }
+  return [];
 }

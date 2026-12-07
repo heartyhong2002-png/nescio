@@ -330,6 +330,12 @@ export async function getNewsMultiSource(
                 label: "현지 언론사 직접 피드",
                 promise: getNewsFromLocalMedia(normalizedTicker, LOCAL_NAME_MAP[normalizedTicker], englishName),
               },
+              {
+                label: "KIS 해외뉴스·속보",
+                promise: import("./kis").then(({ fetchOverseasNewsKis }) =>
+                  fetchOverseasNewsKis(normalizedTicker, null, 8),
+                ),
+              },
             ]
           : []),
         ...(localNewsConfig

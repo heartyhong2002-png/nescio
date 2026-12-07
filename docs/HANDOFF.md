@@ -39,6 +39,22 @@
 
 ---
 
+# Handoff notes (2026-12-07) — KIS Open API 해외주식 5개국 시세 · 차트 · 밸류에이션 · 뉴스 · 권리 전면 확장
+
+## 최신 인계 — KIS 해외주식 Open API 최대 활용 (`src/lib/kis.ts`, `src/lib/kis-overseas-helpers.ts`)
+
+- **지원 5개국 확대 (`US` · `JP` · `HK` · `CN` · `VN`)**:
+  - `resolveKisOverseasParams()`: 미국(`NAS`/`NYS`/`AMS`), 일본(`TSE`), 홍콩(`HKS`, 5자리 패딩 및 원본 병행), 중국(`SHS`/`SZS`), 베트남(`HSX`/`HNX`) 매핑 (유럽·대만·아세안 일부·국내는 `null`로 즉시 Yahoo/기존 경로 유지).
+- **KIS 신규 해외 엔드포인트 구현 (`src/lib/kis.ts`)**:
+  - `fetchOverseasStockPriceKis()` (`HHDFS76200200` 현재가상세): 기존 미국 전용에서 5개국으로 확대 (`overseas-stocks.ts` 1순위 시세, 미설정·미지원 시 Yahoo 폴백).
+  - `fetchOverseasValuationKis()` (`HHDFS76200200`): `perx`, `pbrx`, `epsx`, `bpsx`, `tomv` 추출해 `fetchOverseasValuation`에서 Yahoo 지표와 병합 보완.
+  - `fetchOverseasDailyChartKis()` (`HHDFS76240000` 기간별시세): `1주`/`1개월`/`1년` 차트 1순위 조회 (`overseas-stocks.ts`, 실패 시 Yahoo `chart()` 폴백).
+  - `fetchOverseasNewsKis()` (`HHPSTH60100C1` 해외뉴스종합 + `FHKST01011801` 해외속보): 한국어 해외뉴스·속보를 `news-sources.ts`(`getNewsMultiSource`) 병렬 소스로 편입.
+  - `fetchOverseasRightsKis()` (`HHDFS78330900` 해외주식 권리종합): 향후 배당락·권리락·분할 일정을 `calendar-events.ts`(`fetchStockCalendarEvents`)에 보조 보완.
+- **테스트 (`tests/kis-overseas.test.mjs`)**: KIS 5개국 파라미터 매핑, `price-detail`, `dailyprice`, `news-title`/`brknews-title`, `rights-by-ice` 매퍼 단위 테스트 4건 추가.
+
+---
+
 # Handoff notes (2026-12-07) — 유럽 5대 거래소(`.L`, `.DE`, `.PA`, `.AS`, `.SW`) · 4대 지수 · `GBp → GBP` 정규화 구축
 
 ## 최신 인계 — 유럽 증시 데이터·시세·차트·4대 지수·시그널·밸류체인 구축

@@ -236,6 +236,34 @@ export async function fetchStockCalendarEvents(
           });
         }
 
+        // KIS 해외주식 권리종합(HHDFS78330900)으로 지원 5개국(미국·일본·홍콩·중국·베트남) 배당/권리 일정 보조 보완
+        if (!isDomesticTicker(ticker)) {
+          try {
+            const { fetchOverseasRightsKis } = await import("./kis");
+            const rights = await fetchOverseasRightsKis(ticker);
+            for (const right of rights) {
+              const targetDate = right.divLockDate ?? right.lockDate ?? right.recordDate;
+              if (!targetDate) continue;
+              const isDividend = /배당|dividend/i.test(right.caTitle);
+              const dupId = isDividend ? `dividend-${ticker}-${targetDate}` : `rights-${ticker}-${targetDate}`;
+              if (items.some((existing) => existing.id === dupId || existing.date === targetDate)) continue;
+              items.push({
+                id: dupId,
+                date: targetDate,
+                category: "dividend",
+                title: `${shortName} (${ticker}) ${right.caTitle}`,
+                subtitle: right.payDate
+                  ? `KIS 권리 일정 · 지급 예정일 ${right.payDate}`
+                  : "KIS 해외주식 권리종합 기준 일정",
+                ticker,
+                importance: "medium",
+              });
+            }
+          } catch {
+            // KIS 키 미설정/미지원 권역/오류 시 조용히 Yahoo 일정만 유지
+          }
+        }
+
         tickerCalendarCache.set(ticker, { items, expiresAt: Date.now() + CALENDAR_CACHE_TTL_MS });
         return items;
       } catch {

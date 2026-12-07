@@ -766,28 +766,22 @@ export async function searchOverseasStocks(query: string): Promise<Stock[]> {
   });
 }
 
-/** 해외 주식 현재가·등락률·시가총액·통화 조회 (미국 주식은 KIS HHDFS76200200 1순위 → Yahoo 폴백) */
+/** 해외 주식 현재가·등락률·시가총액·통화 조회 (지원 5개국 KIS HHDFS76200200 1순위 → Yahoo 폴백) */
 export async function fetchOverseasPriceSummary(ticker: string): Promise<Price> {
   const normalized = normalizeOverseasTicker(ticker);
   return cached(`overseas-quote:${normalized}`, QUOTE_CACHE_TTL_MS, async () => {
-    if (isUsTicker(normalized)) {
-      try {
-        const { fetchUsStockPriceKis } = await import("./kis");
-        const featuredMarket = FEATURED_BY_TICKER.get(normalized)?.market;
-        const preferred =
-          featuredMarket === "NASDAQ" || featuredMarket === "NYSE" || featuredMarket === "AMEX"
-            ? featuredMarket
-            : null;
-        const kisPrice = await withTimeout(
-          fetchUsStockPriceKis(normalized, preferred),
-          `${normalized} KIS 시세`,
-        );
-        if (kisPrice && kisPrice.close !== null && kisPrice.close > 0) {
-          return kisPrice;
-        }
-      } catch {
-        // KIS 미설정/오류/타임아웃 시 Yahoo Finance로 무중단 폴백
+    try {
+      const { fetchOverseasStockPriceKis } = await import("./kis");
+      const featuredMarket = FEATURED_BY_TICKER.get(normalized)?.market ?? null;
+      const kisPrice = await withTimeout(
+        fetchOverseasStockPriceKis(normalized, featuredMarket),
+        `${normalized} KIS 시세`,
+      );
+      if (kisPrice && kisPrice.close !== null && kisPrice.close > 0) {
+        return kisPrice;
       }
+    } catch {
+      // KIS 미설정/미지원 권역/오류 시 Yahoo Finance로 무중단 폴백
     }
 
     const yahooSymbol = toYahooTicker(normalized);
@@ -811,6 +805,22 @@ export async function fetchOverseasPriceHistory(ticker: string, range: string): 
   const normalized = normalizeOverseasTicker(ticker);
   const yahooSymbol = toYahooTicker(normalized);
   return cached(`overseas-history:${normalized}:${range}`, HISTORY_CACHE_TTL_MS, async () => {
+    if (range !== "1일") {
+      try {
+        const { fetchOverseasDailyChartKis } = await import("./kis");
+        const featuredMarket = FEATURED_BY_TICKER.get(normalized)?.market ?? null;
+        const kisPoints = await withTimeout(
+          fetchOverseasDailyChartKis(normalized, range, featuredMarket),
+          `${normalized} KIS 차트(${range})`,
+        );
+        if (kisPoints && kisPoints.length > 0) {
+          return kisPoints;
+        }
+      } catch {
+        // KIS 미설정/미지원 권역/오류 시 Yahoo chart 폴백
+      }
+    }
+
     const period2 = new Date();
     const period1 = new Date(period2.getTime() - config.days * 24 * 60 * 60 * 1000);
     const chart = await withTimeout(
@@ -823,19 +833,27 @@ export async function fetchOverseasPriceHistory(ticker: string, range: string): 
   });
 }
 
-/** 해외 주식 밸류에이션 지표 조회 (Valuation 인터페이스 100% 호환) */
+/** 해외 주식 밸류에이션 지표 조회 (Valuation 인터페이스 100% 호환, KIS 우선 보완 + Yahoo 결합) */
 export async function fetchOverseasValuation(ticker: string): Promise<Valuation> {
   const normalized = normalizeOverseasTicker(ticker);
   const yahooSymbol = toYahooTicker(normalized);
   return cached(`overseas-valuation:${normalized}`, VALUATION_CACHE_TTL_MS, async () => {
-    const quote = await withTimeout(yahooFinance.quote(yahooSymbol), `${normalized} 밸류에이션`);
+    const featuredMarket = FEATURED_BY_TICKER.get(normalized)?.market ?? null;
+    const [kisValSettled, quoteSettled] = await Promise.allSettled([
+      import("./kis").then(({ fetchOverseasValuationKis }) =>
+        withTimeout(fetchOverseasValuationKis(normalized, featuredMarket), `${normalized} KIS 밸류에이션`),
+      ),
+      withTimeout(yahooFinance.quote(yahooSymbol), `${normalized} 밸류에이션`),
+    ]);
+    const kisVal = kisValSettled.status === "fulfilled" ? kisValSettled.value : null;
+    const quote = quoteSettled.status === "fulfilled" ? quoteSettled.value : null;
 
     // Yahoo Finance의 영국(.L) 종목도 epsTrailingTwelveMonths/bookValue/marketCap은 이미 파운드(GBP) 기준이다.
-    let per = positiveOrNull(quote?.trailingPE) ?? positiveOrNull(quote?.forwardPE);
-    let pbr = positiveOrNull(quote?.priceToBook);
-    const eps = finiteOrNull(quote?.epsTrailingTwelveMonths);
-    const bps = positiveOrNull(quote?.bookValue);
-    let marketCap = positiveOrNull(quote?.marketCap);
+    let per = kisVal?.per ?? positiveOrNull(quote?.trailingPE) ?? positiveOrNull(quote?.forwardPE);
+    let pbr = kisVal?.pbr ?? positiveOrNull(quote?.priceToBook);
+    const eps = kisVal?.eps ?? finiteOrNull(quote?.epsTrailingTwelveMonths);
+    const bps = kisVal?.bps ?? positiveOrNull(quote?.bookValue);
+    let marketCap = kisVal?.marketCap ?? positiveOrNull(quote?.marketCap);
     let dividendYield = normalizeDividendYieldPercent(
       quote?.dividendYield,
       quote?.trailingAnnualDividendYield,
