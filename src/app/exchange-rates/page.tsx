@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import AppShell from "@/components/AppShell";
+import CommodityIcon from "@/components/CommodityIcon";
 import { formatPrice } from "@/lib/format";
 import { ExchangeRate } from "@/lib/types";
 import { MacroIndicator } from "@/lib/macro-data";
@@ -63,11 +64,16 @@ function IndicatorCard({ indicator }: { indicator: MacroIndicator }) {
 
   return (
     <div className="card" style={{ padding: 16 }}>
-      <div style={{ fontSize: 12, fontWeight: 700, color: "var(--accent)", marginBottom: 2 }}>
-        {indicator.name}
-      </div>
-      <div className="muted" style={{ fontSize: 11 }}>
-        {indicator.ticker}
+      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        <CommodityIcon ticker={indicator.ticker} size={40} />
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontSize: 12, fontWeight: 700, color: "var(--accent)", marginBottom: 2 }}>
+            {indicator.name}
+          </div>
+          <div className="muted" style={{ fontSize: 11 }}>
+            {indicator.ticker}
+          </div>
+        </div>
       </div>
       <div style={{ fontSize: 18, fontWeight: 700, marginTop: 8 }} className="tabular-nums">
         {indicator.price !== null ? (indicator.price < 10 ? indicator.price.toFixed(3) : indicator.price.toLocaleString(undefined, { maximumFractionDigits: 2 })) : "N/A"}

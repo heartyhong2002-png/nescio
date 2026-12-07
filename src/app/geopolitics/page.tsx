@@ -5,6 +5,7 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import AppShell from "@/components/AppShell";
 import { GlossaryText } from "@/components/GlossaryText";
+import LeaderCard from "@/components/LeaderCard";
 import { changeArrow, changeDirection } from "@/lib/format";
 import { safeExternalUrl } from "@/lib/security";
 import type { CountryKey, GeopoliticsMarketSnapshot } from "@/lib/geopolitics-types";
@@ -213,6 +214,8 @@ function GeopoliticsContent() {
 
         {!loading && data && snapshot && briefing && (
           <>
+            <LeaderCard country={selectedCountry} />
+
             {/* 국가 시장 스냅샷 바 */}
             <section aria-label={`${data.meta.nameKo} 시장 스냅샷`}>
               <div className="geo-snapshot-grid">

@@ -3821,3 +3821,74 @@ a.geo-source-item:focus-visible {
   .family-search label { grid-column: 1 / -1; padding: 0; }
   .family-metric-grid { grid-template-columns: 1fr; }
 }
+
+/* Commodity icons & country leader portraits */
+.commodity-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+}
+
+.leader-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 0 0 16px;
+  padding: 16px 20px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--surface);
+}
+
+.leader-avatar {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 50%;
+  border: 1px solid var(--intel-accent-border, var(--line-strong));
+  background: var(--accent-soft);
+  color: var(--intel-accent-text, var(--accent));
+}
+
+.leader-avatar img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 18%;
+}
+
+.leader-avatar strong {
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.leader-card-body {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.leader-card-role {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.leader-card-name {
+  color: var(--ink);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.leader-card-en {
+  color: var(--muted);
+  font-size: 12px;
+}

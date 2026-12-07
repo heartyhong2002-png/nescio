@@ -1,0 +1,43 @@
+"use client";
+/* eslint-disable @next/next/no-img-element -- leader portraits come from a fixed Wikimedia Commons allowlist and use onError fallback. */
+
+import { useState } from "react";
+import { COUNTRY_LEADERS } from "@/lib/leader-portraits";
+import { safeExternalUrl } from "@/lib/security";
+import type { CountryKey } from "@/lib/geopolitics-types";
+
+function LeaderAvatar({ nameKo, imageUrl, size }: { nameKo: string; imageUrl: string | null; size: number }) {
+  const [failed, setFailed] = useState(false);
+  const showImage = Boolean(imageUrl) && !failed;
+  return (
+    <span className="leader-avatar" style={{ width: size, height: size }}>
+      {showImage ? (
+        <img
+          src={imageUrl as string}
+          alt={`${nameKo} 얼굴 사진`}
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        <strong aria-hidden="true">{nameKo.slice(0, 1)}</strong>
+      )}
+    </span>
+  );
+}
+
+export default function LeaderCard({ country }: { country: CountryKey }) {
+  const leader = COUNTRY_LEADERS[country];
+  if (!leader) return null;
+  const imageUrl = safeExternalUrl(leader.imageUrl) ?? null;
+  return (
+    <section className="leader-card" aria-label={`${leader.roleKo} 정보`}>
+      <LeaderAvatar key={country} nameKo={leader.nameKo} imageUrl={imageUrl} size={64} />
+      <div className="leader-card-body">
+        <span className="leader-card-role">{leader.roleKo}</span>
+        <strong className="leader-card-name">{leader.nameKo}</strong>
+        <span className="leader-card-en">{leader.nameEn}</span>
+      </div>
+    </section>
+  );
+}
