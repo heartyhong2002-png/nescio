@@ -10,6 +10,7 @@ const NAV = [
   { href: "/watchlist/add", label: "관심종목 담기" },
   { href: "/ipo", label: "공모주" },
   { href: "/exchange-rates", label: "글로벌" },
+  { href: "/geopolitics", label: "정세·정책" },
   { href: "/alerts", label: "알림·일정" },
   { href: "/my", label: "마이" },
 ];

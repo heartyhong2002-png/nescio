@@ -499,22 +499,13 @@ function ComparePageContent() {
         )}
 
         {/* 내 관심종목 쏠림 진단 */}
-        <section
-          className="card"
-          aria-label="내 관심종목 쏠림 진단"
-          style={{
-            padding: "16px 18px",
-            borderRadius: 16,
-            border: "1px solid var(--line)",
-            background: "var(--surface)",
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 12, flexWrap: "wrap" }}>
+        <section className="card intel-card intel-card--compact" style={{ marginTop: 0, marginBottom: 0 }} aria-label="내 관심종목 쏠림 진단">
+          <div className="intel-card-head">
             <div>
               <div className="eyebrow" style={{ marginBottom: 3 }}>PORTFOLIO BALANCE CHECK</div>
-              <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>내 관심종목 국가·섹터 쏠림 진단</h2>
+              <h2 className="intel-card-title">내 관심종목 국가·섹터 쏠림 진단</h2>
             </div>
-            <Link href="/watchlist/add" style={{ fontSize: 12, color: "#fd83bf", fontWeight: 700 }}>
+            <Link href="/watchlist/add" className="intel-card-link">
               관심종목 관리 →
             </Link>
           </div>
@@ -522,8 +513,11 @@ function ComparePageContent() {
           {watchlistLoading || balanceLoading ? (
             <div className="skeleton" style={{ height: 90, borderRadius: 10 }} />
           ) : watchlist.length === 0 ? (
-            <div className="muted" style={{ fontSize: 13 }}>
-              관심종목을 담으면 국가별·섹터별 비중과 분산 조언을 자동으로 진단해 드려요.
+            <div className="muted" style={{ fontSize: 13, display: "flex", flexDirection: "column", gap: 10, alignItems: "flex-start" }}>
+              <span>관심종목을 담으면 국가별·섹터별 비중과 분산 조언을 자동으로 진단해 드려요.</span>
+              <Link href="/watchlist/add" className="intel-card-link">
+                + 관심종목 담으러 가기 →
+              </Link>
             </div>
           ) : balance ? (
             <>

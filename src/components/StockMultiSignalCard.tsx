@@ -104,6 +104,8 @@ export const StockMultiSignalCard = memo(function StockMultiSignalCard({ ticker 
 
       {/* 상단 탭 */}
       <div
+        role="tablist"
+        aria-label="시그널 세부 카테고리"
         style={{
           display: "flex",
           gap: 6,
@@ -126,16 +128,19 @@ export const StockMultiSignalCard = memo(function StockMultiSignalCard({ ticker 
           <button
             key={item.id}
             type="button"
+            role="tab"
+            aria-selected={tab === item.id}
+            className={`country-filter-pill${tab === item.id ? " active" : ""}`}
             onClick={() => setTab(item.id)}
             style={{
+              minHeight: 40,
               fontSize: 12.5,
               fontWeight: 700,
-              padding: "6px 12px",
-              borderRadius: 8,
-              border: tab === item.id ? "none" : "1px solid var(--line)",
-              background: tab === item.id ? "var(--accent)" : "var(--surface-sunken)",
-              color: tab === item.id ? "#fff" : "var(--muted)",
-              cursor: "pointer",
+              padding: "8px 13px",
+              borderRadius: 10,
+              ...(tab === item.id
+                ? { borderColor: "var(--accent)", background: "var(--accent)", color: "#fff" }
+                : {}),
             }}
           >
             {item.label}

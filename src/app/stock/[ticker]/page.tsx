@@ -36,6 +36,14 @@ import { useStockSummary } from "@/lib/use-summary";
 import { useWatchlist } from "@/lib/storage";
 
 const RANGES = ["1일", "1주", "1개월", "1년"];
+const SECTION_TABS = [
+  { id: "sec-briefing", label: "오늘 브리핑" },
+  { id: "sec-profile", label: "기업·밸류체인" },
+  { id: "sec-signals", label: "6대 시그널" },
+  { id: "sec-consensus", label: "컨센서스·공시" },
+] as const;
+
+type StockSectionId = (typeof SECTION_TABS)[number]["id"];
 
 function StockBriefingContent() {
   const params = useParams<{ ticker: string }>();
@@ -54,6 +62,7 @@ function StockBriefingContent() {
   const [selectedCauseId, setSelectedCauseId] = useState<string | null>(null);
   const [watchlistCountry, setWatchlistCountry] = useState<CountryCode>("ALL");
   const [range, setRange] = useState(0);
+  const [activeSection, setActiveSection] = useState<StockSectionId>("sec-briefing");
   const handleRangeChange = useCallback((newRange: string) => {
     const index = RANGES.indexOf(newRange);
     if (index >= 0) setRange(index);
@@ -99,6 +108,29 @@ function StockBriefingContent() {
     saveLastViewedStock({ ticker, name: displayName });
   }, [ticker, displayName]);
 
+  useEffect(() => {
+    if (typeof IntersectionObserver === "undefined") return;
+    const elements = SECTION_TABS.map((s) => document.getElementById(s.id)).filter(
+      (el): el is HTMLElement => el !== null,
+    );
+    if (elements.length === 0) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+        if (visible[0]?.target.id) {
+          setActiveSection(visible[0].target.id as StockSectionId);
+        }
+      },
+      { rootMargin: "-140px 0px -55% 0px", threshold: 0 },
+    );
+
+    elements.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, [ticker, summaryError, effectivePrice]);
+
   return (
     <AppShell variant="intelligence">
       <div className="stock-intelligence">
@@ -107,8 +139,7 @@ function StockBriefingContent() {
         <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
           <Link
             href={`/compare?tickers=${encodeURIComponent(ticker)}`}
-            className="muted"
-            style={{ fontSize: 12.5, textDecoration: "none" }}
+            className="intel-card-link"
           >
             ⚖️ 다른 종목과 비교
           </Link>
@@ -178,18 +209,20 @@ function StockBriefingContent() {
             />
 
             <nav className="stock-section-nav" aria-label="종목 상세 섹션 바로가기">
-              <a href="#sec-briefing" className="stock-section-nav-item">
-                오늘 브리핑
-              </a>
-              <a href="#sec-profile" className="stock-section-nav-item">
-                기업·밸류체인
-              </a>
-              <a href="#sec-signals" className="stock-section-nav-item">
-                6대 시그널
-              </a>
-              <a href="#sec-consensus" className="stock-section-nav-item">
-                컨센서스·공시
-              </a>
+              {SECTION_TABS.map((sec) => {
+                const isActive = activeSection === sec.id;
+                return (
+                  <a
+                    key={sec.id}
+                    href={`#${sec.id}`}
+                    className={`stock-section-nav-item${isActive ? " active" : ""}`}
+                    aria-current={isActive ? "location" : undefined}
+                    onClick={() => setActiveSection(sec.id)}
+                  >
+                    {sec.label}
+                  </a>
+                );
+              })}
             </nav>
 
             <div id="sec-briefing" className="stock-section-heading stock-section-anchor">

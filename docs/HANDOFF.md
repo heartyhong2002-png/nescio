@@ -1,3 +1,133 @@
+# Handoff notes (2026-12-07) — 8개 주요국 정세·정책 대시보드 UI 통합 및 E2E·보안 검증 완료
+
+## 최신 인계 — `/geopolitics` UI 통합 · 내비게이션 연결 · 프로덕션 E2E & UI/UX 마감 (2026-12-07)
+
+- **8개국 정세 · 정책 대시보드 화면 신설 (`src/app/geopolitics/page.tsx`, `src/app/globals.css`)**:
+  - 8개국 선택 바(`🇺🇸 US`, `🇨🇳 CN`, `🇯🇵 JP`, `🇪🇺 EU`, `🇬🇧 UK`, `🇮🇳 IN`, `🇷🇺 RU`, `🇰🇷 KR`) 및 URL `?country=` 연동 (`GET /api/geopolitics?country=...`).
+  - 국가별 시장 스냅샷 바(대표 지수·보조 지수·환율·추가 지표 `tabular-nums` 정렬, 러시아 `indexValue: null` + `feedNotice` 제재 안내 배너, 일시 미집계 시 `"미집계"` 구분 표기).
+  - 제3자 격식체 리포트 레이아웃: 헤드라인·거시 맥락(`<GlossaryText />`), 정부 핵심 경제·산업 정책 카드(영향 섹터 칩·출처 배지), 지도자·중앙은행 동향 & 정치 쟁점 카드(`balancedContext` 양측 균형 시각 박스), 한국·글로벌 증시 파급 경로 3줄 요약.
+  - **보안**: 모든 근거 원문 기사 링크에 `src/lib/security.ts`의 `safeExternalUrl()` 적용 + `rel="noopener noreferrer"`(`https://`/`http://` 외 차단).
+- **전역 내비게이션 & `/exchange-rates` 전환 탭 연결 (`src/app/exchange-rates/page.tsx`, `src/components/SiteHeader.tsx`, `src/components/AppShell.tsx`, `src/components/BottomNav.tsx`)**:
+  - `/exchange-rates`와 `/geopolitics` 상단에 `[🌐 원자재·환율 매크로]` ↔ `[🏛️ 8대국 정세·정책]` 전환 바(`.global-mode-switcher`) 추가.
+  - PC 상단(`SiteHeader.tsx`), 좌측 사이드바(`AppShell.tsx` `INTELLIGENCE_NAV`), 모바일 하단 바(`BottomNav.tsx` `INTELLIGENCE_ITEMS`)에 `/geopolitics` 원클릭 이동 추가.
+- **UI/UX 완성도 고도화 변경 통합 (`CompanyProfileCard.tsx`, `StockMultiSignalCard.tsx`, `src/app/page.tsx`, `src/app/stock/[ticker]/page.tsx`, `src/app/compare/page.tsx`, `src/app/ipo/page.tsx`)**:
+  - `CompanyProfileCard` 디자인 토큰 통일(`.intel-card`, `.company-product-grid`), 4개 초과 시 더보기/접기 토글, 구조화 CLS 스켈레톤 적용; 종목 상세 `.stock-section-nav` 활성 섹션 추적; 홈 권역/국가 필터 및 `.dashboard-aside` 모바일 노출; `IntelligenceTopbar` 인기 종목 바로가기.
+- **프로덕션 E2E & 품질·보안 게이트 결과 (`npm run build && npm run start` on `:3198`)**:
+  - SSR 페이지 HTTP `200`: `/geopolitics`, `/exchange-rates`, `/compare`, `/ipo`.
+  - API 8개국 전체 HTTP `200` (500/502 **0건**): `US`, `CN`, `JP`, `EU`(Groq 120B 정상), `UK`(룰베이스 폴백 정상), `IN`·`RU`·`KR`(외부 네트워크 일시 지연/단절 구간에서도 룰베이스 폴백 `200` + `RU` `indexValue: null`/`feedNotice: true` 정상). 잘못된 코드 `?country=XX` HTTP `400` 확인.
+  - `npm audit --omit=dev`: **0 vulnerabilities**, `npx tsc --noEmit`: 통과, `npm run lint`: 통과(0 errors, 0 warnings), `npm test`: **92/92 통과**(`tests/security-hardening.test.mjs` 포함), `npm run build`: 30개 라우트 빌드 완료.
+
+---
+
+# Handoff notes (2026-12-07) — 8개 주요국 정부 정책·지도자 동향·정치 이슈 중립 심층 분석 API (`/api/geopolitics`)
+
+## 최신 인계 — 글로벌 8개국 지정학 심층 분석 엔진 및 API (`src/lib/geopolitics-analyzer.ts`, `src/app/api/geopolitics/route.ts`)
+
+### 1. API 엔드포인트 스펙 (`GET /api/geopolitics`)
+- **경로**: `GET /api/geopolitics?country=US` (`country` 미지정 시 기본 `US` 반환)
+- **허용 국가 화이트리스트 (`CountryKey`)**: `US`, `CN`, `JP`, `EU`, `UK`, `IN`, `RU`, `KR` (대소문자 정규화 지원, 이외 값은 **HTTP `400`** 반환)
+- **보안 및 레이트리밋**:
+  - `rateLimit("geopolitics:<ip>", 15, 60_000)` — IP당 분당 15회 제한 (초과 시 `429` + `Retry-After`)
+  - `maskApiError()` 적용 — 내부 오류 스택/키/URL 노출 차단
+- **데이터 계층 연동**: `src/lib/geopolitics-data.ts`의 `fetchCountryMarketSnapshot(country)` + `fetchCountryPoliticalNews(country, 15)` 병렬 호출
+- **응답 JSON 구조**:
+  ```json
+  {
+    "country": "US",
+    "meta": { "code": "US", "nameKo": "미국", "nameEn": "United States", "centralBank": "연방준비제도(Fed)", "defaultIndexName": "S&P 500" },
+    "supportedCountries": [ /* 8개국 메타 목록 */ ],
+    "snapshot": { /* GeopoliticsMarketSnapshot */ },
+    "briefing": {
+      "country": "US",
+      "headline": "묵직한 1문장 핵심 요약",
+      "marketOverview": "지수·환율·금리/원자재 시장 맥락 (2~3문장)",
+      "governmentPolicies": [
+        { "title": "정책명", "detail": "사실 중심 요약", "affectedSectors": ["반도체", "수출주"], "source": "Reuters" }
+      ],
+      "leadershipAndPolitics": [
+        { "actorOrIssue": "지도자·중앙은행 또는 쟁점", "statusSummary": "기사 근거 현황", "balancedContext": "추진/옹호 측 논거 vs 우려/반대 측 시각", "source": "Bloomberg" }
+      ],
+      "marketImpact": ["파급 경로 1", "파급 경로 2", "파급 경로 3"],
+      "sources": [{ "title": "원문 제목", "source": "언론사명", "link": "https://...", "pubDate": "..." }],
+      "generatedAt": "ISO-8601",
+      "analysisSource": "ai | rule",
+      "provider": "groq:openai/gpt-oss-120b | nvidia:nvidia/nemotron-3.5-super-vl-120b-a12b | gemini:... | rule-based"
+    }
+  }
+  ```
+
+### 2. 심층 분석 엔진 (`src/lib/geopolitics-analyzer.ts`)
+- **톤앤매너 & 저널리즘 가드레일**:
+  - 제3자 관찰자(국제경제연구소·글로벌 매크로 애널리스트) 격식체(`~했습니다`, `~로 분석됩니다`, `~가 주요 변수입니다`)만 허용.
+  - `hasInformalTone()` 후처리 검증으로 '쩐형' 말투·반말·슬랭(`ㅋㅋ`, `존나` 등)이 감지되면 해당 AI 응답을 폐기하고 안전 폴백.
+  - Fact-Only 원칙: 수집된 `GeopoliticsNewsItem[]` 기사 근거 및 `source`(언론사명) 보존, 찬반 쟁점 양측 시각 균형 서술.
+- **LLM 폴백 체인 & 캐시**:
+  - `Groq (openai/gpt-oss-120b)` → `NVIDIA (nvidia/nemotron-3.5-super-vl-120b-a12b)` → `Gemini (resolveGeminiModel())` → `Gemini Lite (gemini-3.5-flash-lite)` → 무중단 격식체 룰베이스(`buildRuleBasedGeopoliticsBriefing`).
+  - AI 결과 **60분 인메모리 캐시** + 동일 국가 동시 요청 **in-flight deduplication** 적용 (룰베이스 폴백은 1분 단기 캐시로 일시 장애 후 빠른 복구 보장).
+
+### 3. 검증 및 품질 게이트 결과
+- **단위 테스트**: `tests/geopolitics-analyzer.test.mjs` 5/5 통과 (8개국 화이트리스트 검증, 룰베이스 스키마·출처 보존·격식체 검증, 러시아 `indexValue: null` + `feedNotice` 처리, 비격식 톤 차단 폴백, 5건 동시 요청 in-flight deduplication 및 60분 캐시 적중). `tests/security-hardening.test.mjs` API 라우트 수 `25 -> 26` 갱신 완료.
+- **실측 검증 (`US`, `CN`, `JP`, `RU`, `KR`)**:
+  - `US` (3.26s, `groq:openai/gpt-oss-120b`), `CN` (2.97s, `groq`), `JP` (2.97s, `groq`), `RU` (8.58s, `nvidia:nemotron-3.5-super-vl-120b-a12b` 자동 폴백), `KR` (3.44s, `groq`) — 5개국 모두 `InformalTone: false`, 언론사 출처 명시, 찬반 균형 서술 확인.
+- **전역 품질 게이트**: `npm test` (92/92 통과), `npm run lint` (0 errors), `npx tsc --noEmit` (0 errors), `npm run build` 통과.
+
+---
+
+# Handoff notes (2026-12-07) — 글로벌 8개국 정세·정책·거시지표 & 외신 수집 계층 구현
+
+## 최신 인계 — 글로벌 8개국 시장 스냅샷 & 정책·지도자 뉴스 수집기 (`src/lib/geopolitics-types.ts`, `src/lib/geopolitics-data.ts`)
+
+### 1. 공용 타입 (`src/lib/geopolitics-types.ts`)
+- **`CountryKey`**: `"US" | "CN" | "JP" | "EU" | "UK" | "IN" | "RU" | "KR"` (`COUNTRY_KEYS`, `GEOPOLITICS_COUNTRY_META`)
+- **`GeopoliticsNewsCategory`**: `"policy" | "leader" | "economy"`
+- **`GeopoliticsMarketSnapshot`**: `{ country, countryName, flag, indexName, indexValue, indexChangeRate, secondaryIndexName?, secondaryIndexValue?, secondaryIndexChangeRate?, currency, fxLabel, fxValue, fxChangeRate?, extraIndicatorLabel?, extraIndicatorValue?, extraIndicatorUnit?, extraIndicatorChangeRate?, feedNotice?, asOf, source }`
+- **`GeopoliticsNewsItem`**: `{ title, link, pubDate, source, category: GeopoliticsNewsCategory, language: "ko" | "en" }`
+- **`GeopoliticsBriefingSource`**: `{ title, source, link, pubDate?, category? }`
+- **`GeopoliticsBriefing`**: `{ country, countryName, flag, headline, overview, economicPolicies, leaderAndCentralBank, politicalIssues, marketImpact, sources: GeopoliticsBriefingSource[], snapshot, generatedAt, source: "ai" | "rule" }`
+- **순수 헬퍼**:
+  - `normalizeCountryKey(input: string | null | undefined): CountryKey | null`
+  - `buildRussiaMarketSnapshot(params): GeopoliticsMarketSnapshot` (`indexValue: null`, `feedNotice: RUSSIA_FEED_NOTICE`, `USD/RUB` + `브렌트유` + `천연가스(Henry Hub)`)
+  - `parseGoogleNewsRssItems(xml: string, category: GeopoliticsNewsCategory, language: "ko" | "en", limit?: number): GeopoliticsNewsItem[]`
+  - `dedupeGeopoliticsNews(items: GeopoliticsNewsItem[], limit?: number): GeopoliticsNewsItem[]`
+
+### 2. 수집 함수 시그니처 (`src/lib/geopolitics-data.ts`)
+- `fetchCountryMarketSnapshot(country: CountryKey): Promise<GeopoliticsMarketSnapshot>` — Yahoo Finance + 수출입은행(`exim.ts`) + 네이버 금융(`naver-stock.ts`) 결합, 5분 인메모리 캐시 + 인플라이트 중복 제거 + 4.5초 타임아웃
+- `fetchAllCountriesMarketSnapshots(): Promise<Record<CountryKey, GeopoliticsMarketSnapshot>>` — 8개국 병렬 스냅샷 조회
+- `fetchCountryPoliticalNews(country: CountryKey, limit?: number): Promise<GeopoliticsNewsItem[]>` — Google News RSS(`en-US` + `ko`) 3대 축(정책·지도자/중앙은행·정치/경제) 병렬 수집, 30분 캐시 + 4.5초 타임아웃 + 제목 중복 제거 후 최대 15건 반환
+- `fetchAllCountriesPoliticalNews(limitPerCountry?: number): Promise<Record<CountryKey, GeopoliticsNewsItem[]>>` — 8개국 병렬 뉴스 조회
+
+### 3. 검증 내역 및 타 세션 연동 주의사항
+- `node --test tests/geopolitics-data.test.mjs`: 4/4 통과 (8개국 메타 매핑, 러시아 지수 미제공 안전 폴백, `<source>` 보존, 중복 제거)
+- `npm run lint`: 통과 (에러 0, 경고 0)
+- **8개국 실측 확인 완료**: `US`(S&P500·나스닥·미10Y국채), `CN`(상해·심천·CNH/KRW), `JP`(니케이225·JPY/KRW), `EU`(Euro Stoxx 50·EUR/USD·EUR/KRW), `UK`(FTSE100·GBP/USD·GBP/KRW), `IN`(Nifty 50·INR/USD), `RU`(`indexValue: null` + 제재 안내 + `USD/RUB`·브렌트유·천연가스), `KR`(코스피·코스닥·USD/KRW) 모두 정상 스냅샷 + 15건씩 뉴스 수집 확인.
+- **전체 `tsc`/`npm test`/`next build` 현황 (타 세션 미완료 연동 안내)**:
+  - 본 세션 신규 파일(`src/lib/geopolitics-types.ts`, `src/lib/geopolitics-data.ts`, `tests/geopolitics-data.test.mjs`) 자체의 TypeScript/ESLint 오류는 **0건**이며, `GeopoliticsMarketSnapshot` 선택 필드(`extraIndicatorLabel?`, `feedNotice?`)도 `src/lib/geopolitics-analyzer.ts`와 구조 호환되도록 맞췄습니다.
+  - 다만 워크트리의 타 세션 작성 파일 `src/app/api/geopolitics/route.ts`에서 미존재 import(`@/lib/exim`의 `fetchMajorRates`, `@/lib/krx`의 `fetchDomesticMarketIndices`) 및 암묵적 `any` 5건이 남아 있고, 26번째 API 라우트 추가로 인해 `tests/security-hardening.test.mjs`(`Expected 25 API routes, found 26`)가 실패해 전역 `npx tsc --noEmit`, `npm test`, `npm run build`가 해당 타 세션 파일에서 중단됩니다. 타 세션 소유 파일 수정 금지 규칙에 따라 해당 파일은 수정하지 않았습니다.
+
+---
+
+# Handoff notes (2026-12-03) — `CompanyProfileCard`·홈·종목 상세·보조 페이지 UI/UX 완성도 고도화
+
+## 최신 인계 — 화면 완성도·디자인 토큰 통일·탐색성 고도화 (2026-12-03)
+
+- **`CompanyProfileCard` 시각화 고도화 & 디자인 토큰 통일 (`src/components/CompanyProfileCard.tsx`, `src/app/globals.css`)**:
+  - `.intel-card`, `.company-revenue-box`, `.company-product-grid`, `.company-product-card`, `.company-product-category`, `.company-product-toggle`, `.company-segment-tag`, `.company-meta-grid`, `.company-sources-note` 클래스를 적용해 다크 테마 토큰(`--intel-accent`, `--intel-accent-text` 등 WCAG AA 대비)으로 통일하고 하드코딩 `#fd83bf`를 제거.
+  - `productDetails` 5개 이상 시 기본 4개 노출 + `"전체 N개 보기 / 접기"` 토글 버튼(`aria-expanded`, `:focus-visible`)으로 모바일 세로 길이 과부하 방지.
+  - 실제 카드 레이아웃 높이에 맞춘 구조화된 다단 로딩 스켈레톤 및 부분 실패 안내 상태 정리, `word-break: keep-all` 적용.
+- **종목 상세 탐색성 & 접근성 강화 (`src/app/stock/[ticker]/page.tsx`, `src/components/StockMultiSignalCard.tsx`, `src/app/globals.css`)**:
+  - `.stock-section-nav` Sticky 빠른 이동 탭에 `IntersectionObserver` 기반 현재 섹션 활성 추적(`.active`, `aria-current="location"`) 추가.
+  - `StockMultiSignalCard` 탭에 `role="tablist"`/`role="tab"`/`aria-selected`, 최소 40px 터치 타겟 적용 및 `.stock-hero-note` `word-break: keep-all` 보완.
+  - `.stock-price-row`, `.metric-tile .metric-value`, `.stock-consensus-summary strong`에 `tabular-nums` 일괄 적용.
+- **홈 대시보드·글로벌 빠른 검색·보조 페이지 개선 (`src/app/page.tsx`, `src/components/AppShell.tsx`, `src/app/compare/page.tsx`, `src/app/exchange-rates/page.tsx`, `src/app/ipo/page.tsx`)**:
+  - 홈 시장 지수에 권역 필터(`전체 4개 권역`·`국내`·`미국`·`아시아`·`동남아`) 및 관심종목 11개국 국가 필터 탭 추가, 모바일에서도 `.dashboard-aside`(오늘의 요약·다가오는 일정·투자 퀴즈)가 표시되도록 `.dashboard-aside` CSS 수정.
+  - `IntelligenceTopbar` 빠른 검색창 포커스 시 인기 종목 바로가기(`005930`, `NVDA`, `9697.T`, `7203.T`, `2330.TW`) 및 `/watchlist/add` 링크 제공.
+  - `/compare` 포트폴리오 쏠림 진단 카드를 `.intel-card` + `.intel-card-link`로 통일하고 빈 관심종목 CTA(`/watchlist/add`) 추가, `/compare` 표·`/exchange-rates` 수치에 `tabular-nums` 적용, `/ipo` 상단 탭 스위처에 `role="tablist"`/`aria-selected` 및 40px 터치 타겟 적용.
+- **검증**:
+  - `npx tsc --noEmit`, `npm run lint` (0 errors, 0 warnings), `npm test` (`83/83` 통과), `npm run build` (29개 라우트 빌드 완료) 전부 통과.
+  - 로컬 프로덕션 서버(`http://localhost:3005`) 브라우저 점검: 데스크톱 `1280x800`에서 `/stock/9697.T` HTTP 200 직접 렌더링 및 가로 넘침 없음(`html`/`body` 폭 1265px)을 스크린샷으로 확인. 이후 `webview_browser` 호스트의 script 모드 연결 종료로 나머지 라우트 및 `375x812` 모바일 뷰포트 실브라우저 확인은 미완료.
+
+---
+
 # Handoff notes (2026-12-03) — 프론트엔드 UI/UX 전반 개선 및 디자인 시스템 통일
 
 ## 최신 인계 — 화면 완성도·탐색성·반응형 UX 개선 (2026-12-03)

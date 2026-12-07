@@ -1406,25 +1406,31 @@ export default function IpoPage() {
       {/* 상단 탭 스위처 */}
       <div
         className="ipo-tab-switcher"
+        role="tablist"
+        aria-label="공모주 및 신규상장 보기 전환"
         style={{
           display: "flex",
           gap: 8,
+          flexWrap: "wrap",
           marginBottom: 16,
           borderBottom: "1px solid var(--line)",
-          paddingBottom: 8,
+          paddingBottom: 10,
         }}
       >
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === "subscription"}
           onClick={() => setActiveTab("subscription")}
           style={{
+            minHeight: 40,
             fontSize: 13,
             fontWeight: 700,
-            padding: "7px 14px",
-            borderRadius: 8,
-            border: "none",
-            background: activeTab === "subscription" ? "var(--accent)" : "transparent",
-            color: activeTab === "subscription" ? "#fff" : "var(--muted)",
+            padding: "8px 14px",
+            borderRadius: 10,
+            border: activeTab === "subscription" ? "1px solid var(--accent)" : "1px solid var(--line)",
+            background: activeTab === "subscription" ? "var(--accent)" : "rgba(255,255,255,0.03)",
+            color: activeTab === "subscription" ? "#fff" : "var(--ink-soft)",
             cursor: "pointer",
             transition: "all 0.15s ease",
           }}
@@ -1433,15 +1439,18 @@ export default function IpoPage() {
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === "listings"}
           onClick={() => setActiveTab("listings")}
           style={{
+            minHeight: 40,
             fontSize: 13,
             fontWeight: 700,
-            padding: "7px 14px",
-            borderRadius: 8,
-            border: "none",
-            background: activeTab === "listings" ? "var(--accent)" : "transparent",
-            color: activeTab === "listings" ? "#fff" : "var(--muted)",
+            padding: "8px 14px",
+            borderRadius: 10,
+            border: activeTab === "listings" ? "1px solid var(--accent)" : "1px solid var(--line)",
+            background: activeTab === "listings" ? "var(--accent)" : "rgba(255,255,255,0.03)",
+            color: activeTab === "listings" ? "#fff" : "var(--ink-soft)",
             cursor: "pointer",
             transition: "all 0.15s ease",
           }}

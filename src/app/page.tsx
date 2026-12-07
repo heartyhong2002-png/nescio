@@ -2,12 +2,22 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import AppShell from "@/components/AppShell";
 import DashboardIntradayChart from "@/components/DashboardIntradayChart";
 import { DailyQuizCard, MorningBriefingCard, UpcomingCalendarCard } from "@/components/HomeContentWidgets";
 import { LiveSparkline } from "@/components/LiveSparkline";
-import { changeArrow, changeEmoji, changeDirection, formatCurrencyLabel, formatPrice, formatPriceWithUnit } from "@/lib/format";
+import {
+  COUNTRY_FILTERS,
+  changeArrow,
+  changeEmoji,
+  changeDirection,
+  formatCurrencyLabel,
+  formatPrice,
+  formatPriceWithUnit,
+  getStockCountry,
+  type CountryCode,
+} from "@/lib/format";
 import { useAuth, useOnboarded, useWatchlist } from "@/lib/storage";
 import { Currency, MarketIndex, Stock } from "@/lib/types";
 import { useLiveWatchlistPrices } from "@/lib/use-live-prices";
@@ -194,22 +204,62 @@ function MarketSection({ title, description, items, loading, emptyMessage, skele
   </section>;
 }
 
+type MarketRegionFilter = "ALL" | "KR" | "US" | "ASIA" | "SEA";
+
+const MARKET_REGION_TABS: { key: MarketRegionFilter; label: string }[] = [
+  { key: "ALL", label: "전체 4개 권역" },
+  { key: "KR", label: "국내" },
+  { key: "US", label: "미국" },
+  { key: "ASIA", label: "아시아" },
+  { key: "SEA", label: "동남아" },
+];
+
 function MarketIndexOverview({
   indices,
   domesticLoading,
   overseasLoading,
+  region,
+  onRegionChange,
 }: {
   indices: MarketIndex[] | null;
   domesticLoading: boolean;
   overseasLoading: boolean;
+  region: MarketRegionFilter;
+  onRegionChange: (next: MarketRegionFilter) => void;
 }) {
+  const showKr = region === "ALL" || region === "KR";
+  const showUs = region === "ALL" || region === "US";
+  const showAsia = region === "ALL" || region === "ASIA";
+  const showSea = region === "ALL" || region === "SEA";
+
+  const filterBar = (
+    <div className="country-filter-row" role="tablist" aria-label="시장 권역 필터" style={{ marginBottom: 14 }}>
+      {MARKET_REGION_TABS.map((tab) => {
+        const active = region === tab.key;
+        return (
+          <button
+            key={tab.key}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            className={`country-filter-pill${active ? " active" : ""}`}
+            onClick={() => onRegionChange(tab.key)}
+          >
+            {tab.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+
   if (indices === null) {
     return (
       <section className="dashboard-index-area" aria-label="시장 지수 로딩 중">
-        <MarketSection title="국내 시장" description="코스피 · 코스닥" items={[]} loading skeletonCount={2} emptyMessage="국내 시장 정보가 없어요." />
-        <MarketSection title="미국 시장" description="S&P 500 · 나스닥 · 다우존스" items={[]} loading skeletonCount={3} emptyMessage="미국 시장 정보가 없어요." />
-        <MarketSection title="아시아 시장" description="일본 · 중국 · 대만" items={[]} loading skeletonCount={4} emptyMessage="아시아 시장 정보가 없어요." />
-        <MarketSection title="동남아시아 시장" description="싱가포르 · 베트남 · 인도네시아 · 태국 · 말레이시아" items={[]} loading skeletonCount={5} emptyMessage="동남아시아 시장 정보가 없어요." />
+        {filterBar}
+        {showKr && <MarketSection title="국내 시장" description="코스피 · 코스닥" items={[]} loading skeletonCount={2} emptyMessage="국내 시장 정보가 없어요." />}
+        {showUs && <MarketSection title="미국 시장" description="S&P 500 · 나스닥 · 다우존스" items={[]} loading skeletonCount={3} emptyMessage="미국 시장 정보가 없어요." />}
+        {showAsia && <MarketSection title="아시아 시장" description="일본 · 중국 · 대만" items={[]} loading skeletonCount={4} emptyMessage="아시아 시장 정보가 없어요." />}
+        {showSea && <MarketSection title="동남아시아 시장" description="싱가포르 · 베트남 · 인도네시아 · 태국 · 말레이시아" items={[]} loading skeletonCount={5} emptyMessage="동남아시아 시장 정보가 없어요." />}
       </section>
     );
   }
@@ -237,10 +287,11 @@ function MarketIndexOverview({
     }));
   return (
     <section className="dashboard-index-area" aria-label="시장 지수">
-      <MarketSection title="국내 시장" description="코스피 · 코스닥" items={domestic} loading={domestic.length === 0 && domesticLoading} skeletonCount={2} emptyMessage="국내 시장 지수를 불러오지 못했어요." />
-      <MarketSection title="미국 시장" description="S&P 500 · 나스닥 · 다우존스" items={us} loading={us.length === 0 && overseasLoading} skeletonCount={3} emptyMessage="미국 지수 데이터를 아직 받지 못했습니다. 잠시 후 다시 확인해 주세요." />
-      <MarketSection title="아시아 시장" description="일본 · 중국 · 대만" items={asia} loading={asia.length === 0 && overseasLoading} skeletonCount={4} emptyMessage="아시아 지수 데이터를 아직 받지 못했습니다. 잠시 후 다시 확인해 주세요." />
-      <MarketSection title="동남아시아 시장" description="싱가포르 · 베트남 · 인도네시아 · 태국 · 말레이시아" items={sea} loading={sea.length === 0 && overseasLoading} skeletonCount={5} emptyMessage="동남아시아 지수 데이터를 아직 받지 못했습니다. 잠시 후 다시 확인해 주세요." />
+      {filterBar}
+      {showKr && <MarketSection title="국내 시장" description="코스피 · 코스닥" items={domestic} loading={domestic.length === 0 && domesticLoading} skeletonCount={2} emptyMessage="국내 시장 지수를 불러오지 못했어요." />}
+      {showUs && <MarketSection title="미국 시장" description="S&P 500 · 나스닥 · 다우존스" items={us} loading={us.length === 0 && overseasLoading} skeletonCount={3} emptyMessage="미국 지수 데이터를 아직 받지 못했습니다. 잠시 후 다시 확인해 주세요." />}
+      {showAsia && <MarketSection title="아시아 시장" description="일본 · 중국 · 대만" items={asia} loading={asia.length === 0 && overseasLoading} skeletonCount={4} emptyMessage="아시아 지수 데이터를 아직 받지 못했습니다. 잠시 후 다시 확인해 주세요." />}
+      {showSea && <MarketSection title="동남아시아 시장" description="싱가포르 · 베트남 · 인도네시아 · 태국 · 말레이시아" items={sea} loading={sea.length === 0 && overseasLoading} skeletonCount={5} emptyMessage="동남아시아 지수 데이터를 아직 받지 못했습니다. 잠시 후 다시 확인해 주세요." />}
     </section>
   );
 }
@@ -273,6 +324,8 @@ export default function HomePage() {
     }
   });
   const [error, setError] = useState("");
+  const [regionFilter, setRegionFilter] = useState<MarketRegionFilter>("ALL");
+  const [watchlistCountry, setWatchlistCountry] = useState<CountryCode>("ALL");
   const { indices, comment, commentLoading, domesticLoading, overseasLoading } = useMarketIndices();
   const liveTickers = watchlist.map((stock) => stock.ticker);
   const livePrices = useLiveWatchlistPrices(liveTickers);
@@ -319,6 +372,22 @@ export default function HomePage() {
     };
   }, [watchlist]);
 
+  const rows: SummaryItem[] = useMemo(
+    () => items ?? watchlist.map((stock) => ({ ...stock, close: null, changeRate: null, newsCount: null })),
+    [items, watchlist],
+  );
+  const countryTabs = useMemo(() => {
+    const counts = new Map<Exclude<CountryCode, "ALL">, number>();
+    for (const item of rows) {
+      const code = getStockCountry(item.market, item.ticker);
+      counts.set(code, (counts.get(code) ?? 0) + 1);
+    }
+    return COUNTRY_FILTERS.filter((f) => f.code === "ALL" || counts.has(f.code)).map((f) => ({
+      ...f,
+      count: f.code === "ALL" ? rows.length : counts.get(f.code) ?? 0,
+    }));
+  }, [rows]);
+
   if (loading || !onboarded) return null;
 
   const mover =
@@ -326,8 +395,12 @@ export default function HomePage() {
       ? [...items].sort((a, b) => Math.abs(b.changeRate ?? 0) - Math.abs(a.changeRate ?? 0))[0]
       : null;
   const newsAlerts = items?.filter((item) => (item.newsCount ?? 0) > 0).length ?? 0;
-  const rows: SummaryItem[] =
-    items ?? watchlist.map((stock) => ({ ...stock, close: null, changeRate: null, newsCount: null }));
+  const activeCountry: CountryCode =
+    watchlistCountry === "ALL" || countryTabs.some((t) => t.code === watchlistCountry) ? watchlistCountry : "ALL";
+  const filteredRows =
+    activeCountry === "ALL"
+      ? rows
+      : rows.filter((stock) => getStockCountry(stock.market, stock.ticker) === activeCountry);
   const summaryLoading = items === null && watchlist.length > 0;
 
   return (
@@ -344,7 +417,13 @@ export default function HomePage() {
 
       {error && <div className="error-box" style={{ marginBottom: 16 }}>{error}</div>}
 
-      <MarketIndexOverview indices={indices} domesticLoading={domesticLoading} overseasLoading={overseasLoading} />
+      <MarketIndexOverview
+        indices={indices}
+        domesticLoading={domesticLoading}
+        overseasLoading={overseasLoading}
+        region={regionFilter}
+        onRegionChange={setRegionFilter}
+      />
       {indices !== null && indices.length > 0 && <MarketAiComment comment={comment} loading={commentLoading} />}
 
       <MorningBriefingCard tickers={liveTickers} />
@@ -406,8 +485,28 @@ export default function HomePage() {
               <div><span>관심종목</span><small>내 종목의 시세와 오늘의 뉴스</small></div>
               <Link href="/watchlist/add">전체 {watchlist.length}개 →</Link>
             </div>
+            {countryTabs.length > 2 && (
+              <div className="country-filter-row" role="tablist" aria-label="홈 관심종목 국가 필터" style={{ marginBottom: 12 }}>
+                {countryTabs.map((tabItem) => {
+                  const active = activeCountry === tabItem.code;
+                  return (
+                    <button
+                      key={tabItem.code}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      className={`country-filter-pill${active ? " active" : ""}`}
+                      onClick={() => setWatchlistCountry(tabItem.code)}
+                    >
+                      <span>{tabItem.label}</span>
+                      <small>{tabItem.count}</small>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             <div className="dashboard-watchlist">
-              {rows.map((stock) => {
+              {filteredRows.map((stock) => {
                 const direction = changeDirection(stock.changeRate);
                 // 폴링(live-prices)이 아직 안 왔으면 watchlist-summary의 정적 종가로 대체 —
                 // 카드가 빈 채로 있지 않고 처음부터 뭔가는 보이게 한다.
@@ -469,7 +568,7 @@ export default function HomePage() {
             </div>
           </div>
 
-          <aside className="dashboard-aside" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <aside className="dashboard-aside">
             <div className="dashboard-summary-card">
               <div className="dashboard-kicker">MARKET SNAPSHOT</div>
               <h2>오늘의 요약</h2>

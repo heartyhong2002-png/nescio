@@ -1,0 +1,354 @@
+export type CountryKey = "US" | "CN" | "JP" | "EU" | "UK" | "IN" | "RU" | "KR";
+
+export const COUNTRY_KEYS: readonly CountryKey[] = ["US", "CN", "JP", "EU", "UK", "IN", "RU", "KR"] as const;
+
+export const RUSSIA_FEED_NOTICE =
+  "서방 금융 제재로 실시간 지수 피드가 제한되어 루블 환율과 에너지 지표를 기준으로 표시합니다.";
+
+export type GeopoliticsNewsCategory = "policy" | "leader" | "economy";
+
+export type GeopoliticsMarketSnapshot = {
+  country: CountryKey;
+  countryName: string;
+  flag: string;
+  indexName: string;
+  indexValue: number | null;
+  indexChangeRate: number | null;
+  secondaryIndexName?: string | null;
+  secondaryIndexValue?: number | null;
+  secondaryIndexChangeRate?: number | null;
+  currency: string;
+  fxLabel: string;
+  fxValue: number | null;
+  fxChangeRate?: number | null;
+  extraIndicatorLabel?: string;
+  extraIndicatorValue?: number | null;
+  extraIndicatorUnit?: string;
+  extraIndicatorChangeRate?: number | null;
+  feedNotice?: string;
+  asOf: string;
+  source: string;
+};
+
+export type GeopoliticsNewsItem = {
+  title: string;
+  link: string;
+  pubDate: string;
+  source: string;
+  category: GeopoliticsNewsCategory;
+  language: "ko" | "en";
+};
+
+export type GeopoliticsBriefingSource = {
+  title: string;
+  source: string;
+  link: string;
+  pubDate?: string;
+  category?: GeopoliticsNewsCategory;
+};
+
+export type GeopoliticsBriefing = {
+  country: CountryKey;
+  countryName: string;
+  flag: string;
+  headline: string;
+  overview: string;
+  economicPolicies: string[];
+  leaderAndCentralBank: string[];
+  politicalIssues: string[];
+  marketImpact: string;
+  sources: GeopoliticsBriefingSource[];
+  snapshot: GeopoliticsMarketSnapshot;
+  generatedAt: string;
+  source: "ai" | "rule";
+};
+
+export type GeopoliticsCountryMeta = {
+  key: CountryKey;
+  nameKo: string;
+  nameEn: string;
+  flag: string;
+  indexName: string;
+  indexTicker: string | null;
+  secondaryIndexName?: string;
+  secondaryIndexTicker?: string | null;
+  currency: string;
+  fxLabel: string;
+  fxTicker: string | null;
+  eximCode?: "USD" | "CNH" | "JPY" | "EUR" | "GBP";
+  extraIndicatorLabel?: string;
+  extraIndicatorTicker?: string | null;
+  extraIndicatorUnit?: string;
+  centralBank: string;
+  leaderTitle: string;
+};
+
+export const GEOPOLITICS_COUNTRY_META: Record<CountryKey, GeopoliticsCountryMeta> = {
+  US: {
+    key: "US",
+    nameKo: "미국",
+    nameEn: "United States",
+    flag: "🇺🇸",
+    indexName: "S&P 500",
+    indexTicker: "^GSPC",
+    secondaryIndexName: "나스닥",
+    secondaryIndexTicker: "^IXIC",
+    currency: "USD",
+    fxLabel: "USD/KRW",
+    fxTicker: "KRW=X",
+    eximCode: "USD",
+    extraIndicatorLabel: "미 10년물 국채",
+    extraIndicatorTicker: "^TNX",
+    extraIndicatorUnit: "%",
+    centralBank: "연준(Fed)",
+    leaderTitle: "백악관·대통령",
+  },
+  CN: {
+    key: "CN",
+    nameKo: "중국",
+    nameEn: "China",
+    flag: "🇨🇳",
+    indexName: "상해종합",
+    indexTicker: "000001.SS",
+    secondaryIndexName: "심천종합",
+    secondaryIndexTicker: "399001.SZ",
+    currency: "CNY",
+    fxLabel: "CNH/KRW",
+    fxTicker: "CNY=X",
+    eximCode: "CNH",
+    centralBank: "인민은행(PBOC)",
+    leaderTitle: "국가주석·국무원",
+  },
+  JP: {
+    key: "JP",
+    nameKo: "일본",
+    nameEn: "Japan",
+    flag: "🇯🇵",
+    indexName: "니케이 225",
+    indexTicker: "^N225",
+    currency: "JPY",
+    fxLabel: "JPY(100)/KRW",
+    fxTicker: "JPY=X",
+    eximCode: "JPY",
+    centralBank: "일본은행(BOJ)",
+    leaderTitle: "총리·내각",
+  },
+  EU: {
+    key: "EU",
+    nameKo: "유럽연합",
+    nameEn: "European Union",
+    flag: "🇪🇺",
+    indexName: "Euro Stoxx 50",
+    indexTicker: "^STOXX50E",
+    currency: "EUR",
+    fxLabel: "EUR/USD",
+    fxTicker: "EURUSD=X",
+    eximCode: "EUR",
+    centralBank: "유럽중앙은행(ECB)",
+    leaderTitle: "EU 집행위·정상",
+  },
+  UK: {
+    key: "UK",
+    nameKo: "영국",
+    nameEn: "United Kingdom",
+    flag: "🇬🇧",
+    indexName: "FTSE 100",
+    indexTicker: "^FTSE",
+    currency: "GBP",
+    fxLabel: "GBP/USD",
+    fxTicker: "GBPUSD=X",
+    eximCode: "GBP",
+    centralBank: "영란은행(BOE)",
+    leaderTitle: "총리·다우닝가",
+  },
+  IN: {
+    key: "IN",
+    nameKo: "인도",
+    nameEn: "India",
+    flag: "🇮🇳",
+    indexName: "Nifty 50",
+    indexTicker: "^NSEI",
+    currency: "INR",
+    fxLabel: "INR/USD",
+    fxTicker: "INR=X",
+    centralBank: "인도중앙은행(RBI)",
+    leaderTitle: "총리·내각",
+  },
+  RU: {
+    key: "RU",
+    nameKo: "러시아",
+    nameEn: "Russia",
+    flag: "🇷🇺",
+    indexName: "MOEX 러시아",
+    indexTicker: null,
+    currency: "RUB",
+    fxLabel: "USD/RUB",
+    fxTicker: "RUB=X",
+    extraIndicatorLabel: "브렌트유",
+    extraIndicatorTicker: "BZ=F",
+    extraIndicatorUnit: "USD",
+    centralBank: "러시아중앙은행(CBR)",
+    leaderTitle: "크렘린·대통령",
+  },
+  KR: {
+    key: "KR",
+    nameKo: "한국",
+    nameEn: "South Korea",
+    flag: "🇰🇷",
+    indexName: "코스피",
+    indexTicker: "^KS11",
+    secondaryIndexName: "코스닥",
+    secondaryIndexTicker: "^KQ11",
+    currency: "KRW",
+    fxLabel: "USD/KRW",
+    fxTicker: "KRW=X",
+    eximCode: "USD",
+    centralBank: "한국은행(BOK)",
+    leaderTitle: "정부·국회",
+  },
+};
+
+export function normalizeCountryKey(input: string | null | undefined): CountryKey | null {
+  if (!input || typeof input !== "string") return null;
+  const upper = input.trim().toUpperCase();
+  if ((COUNTRY_KEYS as readonly string[]).includes(upper)) {
+    return upper as CountryKey;
+  }
+  return null;
+}
+
+export function buildRussiaMarketSnapshot(params: {
+  rubFxValue: number | null;
+  rubFxChangeRate?: number | null;
+  brentPrice: number | null;
+  brentChangeRate?: number | null;
+  naturalGasPrice?: number | null;
+  naturalGasChangeRate?: number | null;
+  asOf?: string;
+}): GeopoliticsMarketSnapshot {
+  const meta = GEOPOLITICS_COUNTRY_META.RU;
+  const brent = params.brentPrice;
+  const ng = params.naturalGasPrice ?? null;
+
+  return {
+    country: "RU",
+    countryName: meta.nameKo,
+    flag: meta.flag,
+    indexName: meta.indexName,
+    // 서방 금융 제재로 IMOEX 실시간 지수 미제공 — 임의 수치를 절대 생성하지 않고 null 유지
+    indexValue: null,
+    indexChangeRate: null,
+    secondaryIndexName: ng !== null ? "천연가스(Henry Hub)" : null,
+    secondaryIndexValue: ng,
+    secondaryIndexChangeRate: params.naturalGasChangeRate ?? null,
+    currency: meta.currency,
+    fxLabel: meta.fxLabel,
+    fxValue: params.rubFxValue,
+    fxChangeRate: params.rubFxChangeRate ?? null,
+    extraIndicatorLabel: "브렌트유",
+    extraIndicatorValue: brent,
+    extraIndicatorUnit: brent !== null ? "USD" : undefined,
+    extraIndicatorChangeRate: params.brentChangeRate ?? null,
+    feedNotice: RUSSIA_FEED_NOTICE,
+    asOf: params.asOf ?? new Date().toISOString(),
+    source: "Yahoo Finance (FX · 에너지 지표)",
+  };
+}
+
+function decodeHtmlAndCdata(value: string): string {
+  return value
+    .replace(/^<!\[CDATA\[([\s\S]*?)\]\]>$/, "$1")
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;|&#39;/g, "'")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&nbsp;/g, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function readTagText(block: string, tag: string): string {
+  const match = block.match(new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tag}>`, "i"));
+  return match ? decodeHtmlAndCdata(match[1]) : "";
+}
+
+export function parseGoogleNewsRssItems(
+  xml: string,
+  category: GeopoliticsNewsCategory,
+  language: "ko" | "en",
+  limit = 8,
+): GeopoliticsNewsItem[] {
+  if (!xml || !xml.trim()) return [];
+  const matches = xml.match(/<item\b[\s\S]*?<\/item>/gi) ?? [];
+  const items: GeopoliticsNewsItem[] = [];
+
+  for (const block of matches) {
+    const rawTitle = readTagText(block, "title");
+    const link = readTagText(block, "link");
+    const pubDate = readTagText(block, "pubDate") || new Date().toISOString();
+    const rawSource = readTagText(block, "source");
+
+    if (!rawTitle || !link) continue;
+
+    // Google News <title> 끝에 " - 언론사명"이 중복 표기된 경우 언론사명을 보존하고 제목만 정리
+    let source = rawSource;
+    let title = rawTitle;
+    if (source && title.endsWith(` - ${source}`)) {
+      title = title.slice(0, -(source.length + 3)).trim();
+    } else if (!source) {
+      const dashIdx = rawTitle.lastIndexOf(" - ");
+      if (dashIdx > 8) {
+        title = rawTitle.slice(0, dashIdx).trim();
+        source = rawTitle.slice(dashIdx + 3).trim();
+      }
+    }
+
+    if (!title) continue;
+
+    items.push({
+      title,
+      link,
+      pubDate,
+      source: source || (language === "en" ? "Global News" : "국내 언론"),
+      category,
+      language,
+    });
+
+    if (items.length >= limit) break;
+  }
+
+  return items;
+}
+
+function normalizeTitleForDedupe(title: string): string {
+  return title
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\[\]()'"“”‘’.,!?:;·\-–—/]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function parseTimestamp(pubDate: string): number {
+  const ms = Date.parse(pubDate);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+export function dedupeGeopoliticsNews(items: GeopoliticsNewsItem[], limit = 15): GeopoliticsNewsItem[] {
+  const sorted = [...items].sort((a, b) => parseTimestamp(b.pubDate) - parseTimestamp(a.pubDate));
+  const seenKeys = new Set<string>();
+  const result: GeopoliticsNewsItem[] = [];
+
+  for (const item of sorted) {
+    const key = normalizeTitleForDedupe(item.title);
+    if (!key || seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    result.push(item);
+    if (result.length >= limit) break;
+  }
+
+  return result;
+}

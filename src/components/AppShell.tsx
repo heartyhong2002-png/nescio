@@ -17,6 +17,7 @@ const INTELLIGENCE_NAV = [
   { href: "/watchlist/add", label: "관심종목", icon: "star" },
   { href: "/ipo", label: "공모주", icon: "calendar" },
   { href: "/exchange-rates", label: "글로벌", icon: "globe" },
+  { href: "/geopolitics", label: "정세·정책", icon: "landmark" },
   { href: "/alerts", label: "알림·일정", icon: "bell" },
 ] as const;
 
@@ -28,6 +29,7 @@ function WorkspaceIcon({ name }: { name: (typeof INTELLIGENCE_NAV)[number]["icon
     star: <path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9L12 3Z" />,
     calendar: <><rect x="3" y="5" width="18" height="16" rx="3" /><path d="M8 3v4M16 3v4M3 10h18" /></>,
     globe: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18" /></>,
+    landmark: <><path d="M3 21h18" /><path d="M4 10h16" /><path d="M6 10v8M10 10v8M14 10v8M18 10v8" /><path d="M12 3 3 8h18l-9-5Z" /></>,
     bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></>,
   };
 
@@ -84,6 +86,14 @@ function IntelligenceSidebar() {
     </aside>
   );
 }
+
+const QUICK_SUGGESTIONS: Stock[] = [
+  { ticker: "005930", name: "삼성전자", market: "KOSPI" },
+  { ticker: "NVDA", name: "엔비디아", market: "NASDAQ" },
+  { ticker: "9697.T", name: "캡콤", market: "TSE" },
+  { ticker: "7203.T", name: "토요타자동차", market: "TSE" },
+  { ticker: "2330.TW", name: "TSMC", market: "TWSE" },
+];
 
 function IntelligenceTopbar() {
   const router = useRouter();
@@ -164,7 +174,7 @@ function IntelligenceTopbar() {
             }}
             placeholder="국내·해외 종목 검색 (삼성전자, 엔비디아, 7203.T...)"
             aria-label="국내 및 해외 종목 빠른 검색"
-            aria-expanded={open && trimmedQuery.length > 0}
+            aria-expanded={open}
             aria-controls="workspace-search-listbox"
             aria-autocomplete="list"
           />
@@ -183,9 +193,38 @@ function IntelligenceTopbar() {
           )}
         </div>
 
-        {open && trimmedQuery.length > 0 && (
+        {open && (
           <div id="workspace-search-listbox" className="workspace-search-dropdown" role="listbox" aria-label="종목 검색 결과">
-            {loading ? (
+            {trimmedQuery.length === 0 ? (
+              <>
+                <div className="eyebrow" style={{ padding: "6px 10px 4px" }}>
+                  인기 국내·글로벌 종목 바로가기
+                </div>
+                {QUICK_SUGGESTIONS.map((stock) => (
+                  <button
+                    key={stock.ticker}
+                    type="button"
+                    role="option"
+                    aria-selected={false}
+                    className="workspace-search-item"
+                    onClick={() => handleSelect(stock)}
+                  >
+                    <span className="workspace-search-item-main">
+                      <span className="workspace-search-item-name">{stock.name}</span>
+                      <span className="workspace-search-item-meta">{stock.ticker}</span>
+                    </span>
+                    <span className="workspace-search-item-meta">
+                      {getMarketBadgeLabel(stock.market, stock.ticker)}
+                    </span>
+                  </button>
+                ))}
+                <div style={{ borderTop: "1px solid var(--line)", marginTop: 4, paddingTop: 4, paddingLeft: 10 }}>
+                  <Link href="/watchlist/add" onClick={() => setOpen(false)} className="intel-card-link">
+                    + 관심종목 담기 · 전체 종목 보기 →
+                  </Link>
+                </div>
+              </>
+            ) : loading ? (
               <div className="workspace-search-status">종목 검색 중…</div>
             ) : results.length === 0 ? (
               <div className="workspace-search-status">

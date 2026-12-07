@@ -22,13 +22,14 @@ public/         브라우저에 그대로 제공하는 정적 파일
 | 주가·차트·밸류에이션 | `kis.ts`, `krx.ts`, `naver-stock.ts`, `overseas-stock.ts` |
 | 공모주 | `src/app/ipo/page.tsx`, `src/app/ipo/[corpCode]/page.tsx`, `dart.ts`, `ipo-*.ts` |
 | 환율·매크로 | `exim.ts`, `macro-*.ts`, `market-comment.ts`, `morning-briefing.ts` |
+| 8대국 정세·정책 브리핑 | `geopolitics-types.ts`, `geopolitics-data.ts`, `geopolitics-analyzer.ts`, `src/app/api/geopolitics/route.ts`, `src/app/geopolitics/page.tsx` |
 | 종목·시장 뉴스 집계 | `news-sources.ts` (네이버 API·Daum 검색·Google News RSS·국내·미국·아시아 RSS), `news-preprocessor.ts` |
 | 증권사 리포트·컨센서스 | `consensus-*.ts`, `eastmoney-reports.ts`, `vndirect-reports.ts` |
-| 밸류체인·비교·일정·용어사전 | `value-chain.ts`, `compare-data.ts`, `compare-analyzer.ts`, `calendar-events.ts`, `glossary.ts` |
-| 인증·사용자 데이터 | `supabase/`, `*-context.tsx`, `storage.ts`, `require-auth.ts` |
+| 기업 개요·밸류체인·비교·일정·용어사전 | `company-profile*.ts`, `value-chain.ts`, `compare-data.ts`, `compare-analyzer.ts`, `calendar-events.ts`, `glossary.ts` |
+| 인증·사용자 데이터 | `supabase/`, `*-context.tsx`, `storage.ts`, `require-auth.ts`, `security.ts` |
 | 브라우저 데이터 요청 | `use-*.ts` |
 | 공용 모델·표현 | `types.ts`, `format.ts`, `sectors.ts` |
-| 콘텐츠 UI 컴포넌트 | `src/components/HomeContentWidgets.tsx`, `ValueChainCard.tsx`, `GlossaryText.tsx`, `src/app/compare/page.tsx` |
+| 콘텐츠 UI 컴포넌트 | `src/components/HomeContentWidgets.tsx`, `CompanyProfileCard.tsx`, `ValueChainCard.tsx`, `GlossaryText.tsx`, `src/app/compare/page.tsx`, `src/app/geopolitics/page.tsx` |
 
 ## 유지 규칙
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import AppShell from "@/components/AppShell";
 import { formatPrice } from "@/lib/format";
 import { ExchangeRate } from "@/lib/types";
@@ -68,11 +69,11 @@ function IndicatorCard({ indicator }: { indicator: MacroIndicator }) {
       <div className="muted" style={{ fontSize: 11 }}>
         {indicator.ticker}
       </div>
-      <div style={{ fontSize: 18, fontWeight: 700, marginTop: 8 }}>
+      <div style={{ fontSize: 18, fontWeight: 700, marginTop: 8 }} className="tabular-nums">
         {indicator.price !== null ? (indicator.price < 10 ? indicator.price.toFixed(3) : indicator.price.toLocaleString(undefined, { maximumFractionDigits: 2 })) : "N/A"}
       </div>
       {indicator.changePercent !== null && (
-        <div style={{ fontSize: 12, fontWeight: 600, color, marginTop: 4 }}>
+        <div className="tabular-nums" style={{ fontSize: 12, fontWeight: 600, color, marginTop: 4 }}>
           {sign}{indicator.changePercent.toFixed(2)}%
         </div>
       )}
@@ -115,6 +116,15 @@ export default function MacroPage() {
         </div>
       </div>
 
+      <nav className="global-mode-switcher" aria-label="글로벌 메뉴 전환">
+        <Link href="/exchange-rates" className="global-mode-tab active" aria-current="page">
+          🌐 원자재·환율 매크로
+        </Link>
+        <Link href="/geopolitics" className="global-mode-tab">
+          🏛️ 8대국 정세·정책
+        </Link>
+      </nav>
+
       {error && <div className="error-box" style={{ marginBottom: 16 }}>{error}</div>}
 
       {loading && (
@@ -153,7 +163,7 @@ export default function MacroPage() {
                   <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
                     {rate.name}
                   </div>
-                  <div style={{ fontSize: 20, fontWeight: 700, marginTop: 8 }}>{formatPrice(rate.rate)}원</div>
+                  <div className="tabular-nums" style={{ fontSize: 20, fontWeight: 700, marginTop: 8 }}>{formatPrice(rate.rate)}원</div>
                 </div>
               ))}
             </div>
