@@ -1277,6 +1277,11 @@ div.list-row:hover {
   border-color: rgba(255, 255, 255, 0.14);
 }
 
+.company-logo--fill-img {
+  background: transparent;
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
 .company-logo--monogram {
   border-color: rgba(167, 139, 250, 0.25);
   background: rgba(139, 92, 246, 0.16);
@@ -1287,6 +1292,13 @@ div.list-row:hover {
   display: block;
   object-fit: contain;
   border-radius: 6px;
+}
+
+.company-logo img.company-logo-img--fill {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
 }
 
 .company-logo--circle img {

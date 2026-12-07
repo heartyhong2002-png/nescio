@@ -1,8 +1,14 @@
 "use client";
-/* eslint-disable @next/next/no-img-element -- favicon URLs are dynamically resolved per company domain and cannot use next/image static hosts. */
+/* eslint-disable @next/next/no-img-element -- logo URLs are dynamically resolved per ticker/domain and cannot use static next/image hosts. */
 
 import { useMemo, useState } from "react";
 import { safeExternalUrl } from "@/lib/security";
+
+interface LogoCandidate {
+  url: string;
+  fit: "fill" | "contain";
+  isVector?: boolean;
+}
 
 const KNOWN_DOMAINS_BY_NAME: Record<string, string> = {
   "엘리스그룹": "elice.io",
@@ -90,7 +96,7 @@ const KNOWN_DOMAINS_BY_TICKER: Record<string, string> = {
   SCHD: "schwabassetmanagement.com",
   SOXX: "ishares.com",
   TLT: "ishares.com",
-  // 아시아 대표주
+  // 아시아·동남아 대표주
   "7203.T": "global.toyota",
   "6758.T": "sony.com",
   "7974.T": "nintendo.com",
@@ -150,38 +156,64 @@ const KNOWN_DOMAINS_BY_TICKER: Record<string, string> = {
   "5347.KL": "tnb.com.my",
 };
 
-function domainCandidates(domainOrUrl: string): string[] {
-  try {
-    const url = new URL(domainOrUrl.startsWith("http") ? domainOrUrl : `https://${domainOrUrl}`);
-    const domain = url.hostname;
-    const raw = [
-      `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`,
-      `https://icons.duckduckgo.com/ip3/${domain}.ico`,
-      `${url.origin}/favicon.ico`,
-    ];
-    return raw.map((u) => safeExternalUrl(u)).filter((u): u is string => Boolean(u));
-  } catch {
-    return [];
+function pushCandidate(list: LogoCandidate[], rawUrl: string, fit: "fill" | "contain", isVector = false) {
+  const safe = safeExternalUrl(rawUrl);
+  if (!safe) return;
+  if (!list.some((item) => item.url === safe)) {
+    list.push({ url: safe, fit, isVector });
   }
 }
 
-function buildCandidates(name: string, ticker?: string | null, homepage?: string | null): string[] {
-  const list: string[] = [];
-  const pushAll = (urls: string[]) => {
-    for (const u of urls) {
-      if (!list.includes(u)) list.push(u);
-    }
-  };
+function pushDomainFavicons(list: LogoCandidate[], domainOrUrl: string) {
+  try {
+    const url = new URL(domainOrUrl.startsWith("http") ? domainOrUrl : `https://${domainOrUrl}`);
+    const domain = url.hostname;
+    pushCandidate(list, `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`, "contain");
+    pushCandidate(list, `https://icons.duckduckgo.com/ip3/${encodeURIComponent(domain)}.ico`, "contain");
+  } catch {
+    // 무시
+  }
+}
 
-  if (homepage) pushAll(domainCandidates(homepage));
-  const normalizedTicker = ticker?.trim().toUpperCase();
+function buildCandidates(name: string, ticker?: string | null, homepage?: string | null): LogoCandidate[] {
+  const list: LogoCandidate[] = [];
+  const normalizedTicker = ticker?.trim().toUpperCase() ?? "";
+
+  // 1) 국내 6자리 종목: 고해상도 원형 fill 로고(480x480) + Parqet 벡터 폴백
+  const krMatch = normalizedTicker.match(/^(\d{6})(?:\.(?:KS|KQ))?$/);
+  if (krMatch) {
+    const code6 = krMatch[1];
+    pushCandidate(list, `https://static.toss.im/png-icons/securities/icn-sec-fill-${code6}.png`, "fill");
+    pushCandidate(list, `https://assets.parqet.com/logos/symbol/${code6}.KS?format=svg`, "contain", true);
+    pushCandidate(list, `https://assets.parqet.com/logos/symbol/${code6}.KQ?format=svg`, "contain", true);
+  } else if (normalizedTicker) {
+    // 2) 미국·아시아·동남아 상장 종목: 정식 심볼 로고 PNG/SVG 우선
+    pushCandidate(
+      list,
+      `https://financialmodelingprep.com/image-stock/${encodeURIComponent(normalizedTicker)}.png`,
+      "contain",
+    );
+    const parqetTicker = /^[A-Z]{1,4}\.[A-Z]$/.test(normalizedTicker)
+      ? normalizedTicker.replace(".", "-")
+      : normalizedTicker;
+    pushCandidate(
+      list,
+      `https://assets.parqet.com/logos/symbol/${encodeURIComponent(parqetTicker)}?format=svg`,
+      "contain",
+      true,
+    );
+  }
+
+  // 3) 공식 홈페이지 / 검증된 도메인 고해상도 파비콘 폴백 (32px 미만 저화질은 onLoad에서 차단)
+  if (homepage) pushDomainFavicons(list, homepage);
   if (normalizedTicker && KNOWN_DOMAINS_BY_TICKER[normalizedTicker]) {
-    pushAll(domainCandidates(KNOWN_DOMAINS_BY_TICKER[normalizedTicker]));
+    pushDomainFavicons(list, KNOWN_DOMAINS_BY_TICKER[normalizedTicker]);
   }
   const cleanName = name.trim();
   if (KNOWN_DOMAINS_BY_NAME[cleanName]) {
-    pushAll(domainCandidates(KNOWN_DOMAINS_BY_NAME[cleanName]));
+    pushDomainFavicons(list, KNOWN_DOMAINS_BY_NAME[cleanName]);
   }
+
   return list;
 }
 
@@ -192,35 +224,49 @@ function CompanyLogoInner({
   shape,
 }: {
   name: string;
-  candidates: string[];
+  candidates: LogoCandidate[];
   size: number;
   shape: "squircle" | "circle";
 }) {
   const [failed, setFailed] = useState(false);
   const [candidateIndex, setCandidateIndex] = useState(0);
-  const src = !failed ? candidates[candidateIndex] : undefined;
-  const imgSize = Math.max(16, Math.round(size * 0.64));
+  const active = !failed ? candidates[candidateIndex] : undefined;
+  const isFill = active?.fit === "fill";
+  const imgSize = isFill ? size : Math.max(18, Math.round(size * 0.68));
   const shapeClass = shape === "circle" ? " company-logo--circle" : "";
+
+  const advanceOrFail = () => {
+    if (candidateIndex < candidates.length - 1) {
+      setCandidateIndex((index) => index + 1);
+    } else {
+      setFailed(true);
+    }
+  };
 
   return (
     <span
-      className={`company-logo${shapeClass}${src ? " company-logo--has-img" : " company-logo--monogram"}`}
+      className={`company-logo${shapeClass}${
+        active ? (isFill ? " company-logo--fill-img" : " company-logo--has-img") : " company-logo--monogram"
+      }`}
       style={{ width: size, height: size, fontSize: Math.max(12, Math.round(size * 0.36)) }}
       aria-label={`${name} 로고`}
     >
-      {src ? (
+      {active ? (
         <img
-          src={src}
+          src={active.url}
           alt=""
           width={imgSize}
           height={imgSize}
-          onError={() => {
-            if (candidateIndex < candidates.length - 1) {
-              setCandidateIndex((index) => index + 1);
-            } else {
-              setFailed(true);
+          className={isFill ? "company-logo-img--fill" : undefined}
+          onLoad={(e) => {
+            if (active.isVector) return;
+            const img = e.currentTarget;
+            // 16x16 기본 지구본 아이콘·저화질 파비콘을 걸러 다음 고해상도 후보 또는 모노그램으로 넘깁니다.
+            if (img.naturalWidth < 32 || img.naturalHeight < 32) {
+              advanceOrFail();
             }
           }}
+          onError={advanceOrFail}
         />
       ) : (
         <strong>{name.trim().slice(0, 1) || "N"}</strong>
