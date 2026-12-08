@@ -286,16 +286,18 @@ export function mapNaverOverseasAutocompleteItems(items: NaverAcItem[]): Stock[]
   return result;
 }
 
-export async function searchDomesticStocksNaver(query: string): Promise<Stock[]> {
+export async function searchDomesticStocksNaver(query: string, extraQueries: string[] = []): Promise<Stock[]> {
   const trimmed = query.trim();
   if (!trimmed) return [];
 
-  const cacheKey = trimmed.toLowerCase();
+  const normalizedExtras = extraQueries.map((q) => q.trim()).filter(Boolean).slice(0, 3);
+  const cacheKey = `${trimmed.toLowerCase()}|${normalizedExtras.map((q) => q.toLowerCase()).join(",")}`;
   const hit = NAVER_AC_CACHE.get(cacheKey);
   if (hit && hit.expiresAt > Date.now()) return hit.items;
 
-  const rawItems = await fetchNaverAutocompleteRaw(trimmed);
-  const mapped = mapNaverAutocompleteItems(rawItems);
+  const queries = [trimmed, ...normalizedExtras.filter((q) => q.toLowerCase() !== trimmed.toLowerCase())];
+  const rawBatches = await Promise.all(queries.map((q) => fetchNaverAutocompleteRaw(q)));
+  const mapped = mapNaverAutocompleteItems(rawBatches.flat());
   NAVER_AC_CACHE.set(cacheKey, { items: mapped, expiresAt: Date.now() + NAVER_AC_CACHE_TTL_MS });
   return mapped;
 }

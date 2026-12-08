@@ -6,6 +6,7 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import AppShell from "@/components/AppShell";
 import CompanyLogo from "@/components/CompanyLogo";
 import { COUNTRY_FILTERS, getMarketBadgeLabel, getStockCountry, isOverseasStockTicker, type CountryCode } from "@/lib/format";
+import { matchesStockQuery, rankStockSearchResults } from "@/lib/stock-aliases";
 import { recommendStocksForSectors, SECTORS, SECTOR_STOCKS } from "@/lib/sectors";
 import { useAuth, useOnboardingProfile, useRecentSearches, useWatchlist } from "@/lib/storage";
 import { Stock } from "@/lib/types";
@@ -109,12 +110,9 @@ function WatchlistAddContent() {
   const searchResults = useMemo(() => {
     const trimmed = query.trim();
     if (!trimmed) return [];
-    const compact = trimmed.toLowerCase().replace(/\s+/g, "");
     const merged = new Map<string, Stock>();
     for (const stock of allStocks) {
-      const compactName = stock.name.toLowerCase().replace(/\s+/g, "");
-      const compactTicker = stock.ticker.toLowerCase().replace(/\s+/g, "");
-      if (compactName.includes(compact) || compactTicker.includes(compact)) {
+      if (matchesStockQuery(stock, trimmed)) {
         merged.set(stock.ticker, stock);
       }
     }
@@ -123,7 +121,7 @@ function WatchlistAddContent() {
         merged.set(stock.ticker, stock);
       }
     }
-    return [...merged.values()].slice(0, 24);
+    return rankStockSearchResults([...merged.values()], trimmed).slice(0, 24);
   }, [allStocks, remoteSearchResults, query]);
 
   function finish() {

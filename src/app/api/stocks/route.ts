@@ -4,6 +4,7 @@ import { listMarketStocks } from "@/lib/krx";
 import { getNewListingStocks } from "@/lib/ipo-listings";
 import { searchDomesticStocksNaver } from "@/lib/naver-stock";
 import { OVERSEAS_FEATURED_STOCKS, searchOverseasStocks } from "@/lib/overseas-stocks";
+import { expandDomesticSearchAliases, rankStockSearchResults } from "@/lib/stock-aliases";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { maskApiError } from "@/lib/security";
 import { Market, Stock } from "@/lib/types";
@@ -31,8 +32,9 @@ export async function GET(request?: Request) {
   // 네이버 국내 실시간 자동완성(KOSPI·KOSDAQ·ETF 전 종목) + Yahoo 해외 검색을 병렬 호출해 0.2초 내 응답한다.
   if (query) {
     try {
+      const domesticAliases = expandDomesticSearchAliases(query);
       const [domesticResults, overseasResults] = await Promise.all([
-        searchDomesticStocksNaver(query).catch(() => [] as Stock[]),
+        searchDomesticStocksNaver(query, domesticAliases).catch(() => [] as Stock[]),
         searchOverseasStocks(query).catch(() => [] as Stock[]),
       ]);
 
@@ -42,7 +44,7 @@ export async function GET(request?: Request) {
         if (!merged.has(item.ticker)) merged.set(item.ticker, item);
       }
 
-      const stocks = Array.from(merged.values());
+      const stocks = rankStockSearchResults(Array.from(merged.values()), query);
       return NextResponse.json({
         stocks,
         count: stocks.length,

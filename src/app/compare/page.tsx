@@ -80,7 +80,7 @@ function ComparePageContent() {
   // 검색어 디바운스 조회
   useEffect(() => {
     const trimmed = searchQuery.trim();
-    if (trimmed.length < 2) return;
+    if (!trimmed) return;
     let cancelled = false;
     const timer = setTimeout(() => {
       setSearching(true);
