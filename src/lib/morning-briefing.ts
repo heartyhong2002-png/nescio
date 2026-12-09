@@ -1,4 +1,4 @@
-import type { ExchangeRate, MarketIndex } from "./types";
+import type { ExchangeRate, MarketIndex, Persona } from "./types";
 
 export interface MorningBriefing {
   greetingTitle: string;
@@ -268,12 +268,25 @@ async function fetchWatchlistQuotes(tickers: string[]): Promise<WatchlistBriefin
     .map((r) => r.value);
 }
 
+function personaMorningHint(persona: Persona): string {
+  if (persona === "beginner") {
+    return "독자는 주식 초보자(주린이)다. 어려운 금융·거시 용어는 쉬운 표현이나 괄호 설명을 덧붙여 부드럽게 풀어줘라.";
+  }
+  if (persona === "expert") {
+    return "독자는 숙련 투자자다. 기초적인 용어 풀이를 줄이고 핵심 지수·환율 수치와 수급/변동성 체크포인트 중심으로 밀도 있게 요약하라.";
+  }
+  return "독자는 일반 개인 투자자다. 핵심 수치와 오늘 장 체크포인트를 균형 있게 설명하라.";
+}
+
 /**
  * 밤사이 글로벌 모닝 브리핑을 생성한다 (30분 인메모리 캐시 + Groq → Gemini → 룰베이스 무중단 폴백).
  */
-export async function getMorningBriefing(tickers: string[] = []): Promise<MorningBriefing> {
+export async function getMorningBriefing(
+  tickers: string[] = [],
+  persona: Persona = "general",
+): Promise<MorningBriefing> {
   const normalizedTickers = [...new Set(tickers.map((t) => t.trim().toUpperCase()).filter(Boolean))].slice(0, 5).sort();
-  const cacheKey = `morning-ko:${normalizedTickers.join(",") || "default"}`;
+  const cacheKey = `morning-ko:${persona}:${normalizedTickers.join(",") || "default"}`;
   const now = Date.now();
   const cached = morningCache.get(cacheKey);
   if (cached && cached.expiresAt > now) {
@@ -312,6 +325,9 @@ ${[...domesticIndices, ...asiaIndices.slice(0, 4)].map((i) => `- ${i.name}: ${i.
 ${usd ? `- USD: ${usd.rate}원` : "- USD: 데이터 없음"}
 ${jpy ? `- JPY(${jpy.unit}엔): ${jpy.rate}원` : "- JPY: 데이터 없음"}
 ${watchlistQuotes.length > 0 ? `\n[사용자 관심종목]\n${watchlistQuotes.map((q) => `- ${q.ticker}: ${q.close ?? "N/A"} ${q.currency ?? ""} (${fmtRate(q.changeRate)})`).join("\n")}` : ""}
+
+[독자 눈높이]
+${personaMorningHint(persona)}
 
 위 데이터로 오늘 아침 1분 글로벌 브리핑 JSON을 반드시 한국어(한글)로 작성해 줘.`;
 

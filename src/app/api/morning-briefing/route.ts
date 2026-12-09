@@ -2,6 +2,12 @@ import { NextResponse } from "next/server";
 import { buildRuleBasedMorningBriefing, getMorningBriefing } from "@/lib/morning-briefing";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { parseTickerList } from "@/lib/security";
+import type { Persona } from "@/lib/types";
+
+function parsePersonaParam(raw: string | null): Persona {
+  if (raw === "beginner" || raw === "expert" || raw === "general") return raw;
+  return "general";
+}
 
 export const maxDuration = 30;
 export const dynamic = "force-dynamic";
@@ -18,9 +24,10 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const rawTickers = searchParams.get("tickers") ?? "";
   const tickers = parseTickerList(rawTickers, 5);
+  const persona = parsePersonaParam(searchParams.get("persona"));
 
   try {
-    const briefing = await getMorningBriefing(tickers);
+    const briefing = await getMorningBriefing(tickers, persona);
     return NextResponse.json(briefing, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.warn("[api/morning-briefing] 예기치 못한 오류 → 룰베이스 안전 반환:", error);

@@ -6,7 +6,17 @@ import {
   OverseasConsensusSummary,
 } from "./consensus-types";
 import { formatPriceWithUnit } from "./format";
-import type { NewsItem } from "./types";
+import type { NewsItem, Persona } from "./types";
+
+function personaConsensusHint(persona: Persona = "general"): string {
+  if (persona === "beginner") {
+    return "독자는 주식 초보자(주린이)다. 목표가·투자의견 용어를 쉽게 풀어서 설명하라.";
+  }
+  if (persona === "expert") {
+    return "독자는 숙련 투자자다. 기초 설명을 생략하고 목표가 괴리율·의견 분포·실적 추정치 변화 중심으로 간결하게 요약하라.";
+  }
+  return "독자는 일반 개인 투자자다. 핵심 수치와 배경을 균형 있게 요약하라.";
+}
 
 // 인메모리 캐시 (TTL 2시간)
 const ANALYSIS_CACHE = new Map<string, { analysis: ConsensusAiReport; expiresAt: number }>();
@@ -162,7 +172,8 @@ const SYSTEM_PROMPT = `너는 여의도 증권가 리서치 센터의 전문가 
 export async function analyzeConsensus(
   ticker: string,
   reports: AnalystReport[],
-  currentPrice: number
+  currentPrice: number,
+  persona: Persona = "general",
 ): Promise<ConsensusAiReport> {
   // 1. 리포트가 없으면 룰베이스 즉시 반환
   if (!reports || reports.length === 0) {
@@ -170,7 +181,7 @@ export async function analyzeConsensus(
   }
 
   // 2. 캐시 확인
-  const cacheKey = getCacheKey(ticker, reports, currentPrice);
+  const cacheKey = `${persona}|${getCacheKey(ticker, reports, currentPrice)}`;
   const cached = ANALYSIS_CACHE.get(cacheKey);
   const now = Date.now();
   if (cached && now < cached.expiresAt) {
@@ -189,7 +200,7 @@ export async function analyzeConsensus(
       contentSnippet: r.content.substring(0, 300), // 앞부분 300자만 추출하여 토큰 절약
     })),
   };
-  const prompt = `현재 주가는 ${currentPrice}원입니다. 다음은 최근 발간된 증권사 리포트 메타데이터와 핵심 내용입니다:\n${JSON.stringify(promptData, null, 2)}`;
+  const prompt = `현재 주가는 ${currentPrice}원입니다. [독자 눈높이: ${personaConsensusHint(persona)}]\n다음은 최근 발간된 증권사 리포트 메타데이터와 핵심 내용입니다:\n${JSON.stringify(promptData, null, 2)}`;
 
   let aiResultText = "";
 
@@ -325,8 +336,9 @@ const OVERSEAS_CONSENSUS_SYSTEM_PROMPT = `너는 글로벌·아시아 증시 애
 export async function analyzeOverseasConsensus(
   ticker: string,
   summary: OverseasConsensusSummary,
-  context?: { reports?: AnalystReport[]; analystNews?: NewsItem[] },
+  context?: { reports?: AnalystReport[]; analystNews?: NewsItem[]; persona?: Persona },
 ): Promise<ConsensusAiReport> {
+  const persona: Persona = context?.persona ?? "general";
   const ruleBased = generateOverseasRuleBasedAnalysis(summary);
   if (summary.averageTargetPrice === null && !summary.recommendationTrend && !(context?.reports?.length)) {
     return ruleBased;
@@ -335,7 +347,7 @@ export async function analyzeOverseasConsensus(
   const roundedTarget = summary.averageTargetPrice !== null ? Math.round(summary.averageTargetPrice) : 0;
   const roundedCur = summary.currentPrice !== null ? Math.round(summary.currentPrice) : 0;
   const latestIbKey = context?.reports?.[0] ? `${context.reports[0].brokerName}:${context.reports[0].writeDate}` : "";
-  const cacheKey = `overseas|${ticker}|${summary.analystCount ?? 0}|${roundedTarget}|${roundedCur}|${latestIbKey}|${PROMPT_VERSION}`;
+  const cacheKey = `overseas|${persona}|${ticker}|${summary.analystCount ?? 0}|${roundedTarget}|${roundedCur}|${latestIbKey}|${PROMPT_VERSION}`;
   const now = Date.now();
   const cached = ANALYSIS_CACHE.get(cacheKey);
   if (cached && now < cached.expiresAt) {
@@ -366,7 +378,9 @@ export async function analyzeOverseasConsensus(
       : "없음"
   }${ibLines ? `\n\n[최근 글로벌/월가 IB 투자의견 이력]\n${ibLines}` : ""}${newsLines ? `\n\n[최근 애널리스트 목표가·의견 관련 뉴스]\n${newsLines}` : ""}
 
-위 수치와 IB 의견·뉴스 근거만 바탕으로 초보자가 이해하기 쉽게 3문장 이내 요약(summary)과 핵심 포인트 2~3개(keyDrivers)를 한국어 JSON으로 작성해줘.`;
+[독자 눈높이] ${personaConsensusHint(persona)}
+
+위 수치와 IB 의견·뉴스 근거만 바탕으로 3문장 이내 요약(summary)과 핵심 포인트 2~3개(keyDrivers)를 한국어 JSON으로 작성해줘.`;
 
   let aiText = "";
   const groqKey = serverEnv("GROQ_API_KEY");

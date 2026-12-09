@@ -133,10 +133,10 @@ const errMsg = (error: unknown) => (error instanceof Error ? error.message : Str
 
 // Vercel 함수의 최대 실행 시간보다 훨씬 앞에서 외부 호출을 끊어야, 플랫폼이 504로
 // 강제 종료하기 전에 앱이 정상적인 오류 응답이나 다음 제공자 폴백을 돌려줄 수 있다.
-const LLM_REQUEST_TIMEOUT_MS = 7_500;
-const PRIMARY_NVIDIA_TIMEOUT_MS = 5_500;
-const OPTIONAL_INPUT_TIMEOUT_MS = 5_000;
-const PERSISTENT_CACHE_TIMEOUT_MS = 2_000;
+const LLM_REQUEST_TIMEOUT_MS = 6_000;
+const PRIMARY_NVIDIA_TIMEOUT_MS = 4_500;
+const OPTIONAL_INPUT_TIMEOUT_MS = 4_200;
+const PERSISTENT_CACHE_TIMEOUT_MS = 1_800;
 
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string, fallback: T): Promise<T> {
   return new Promise((resolve) => {
@@ -929,25 +929,28 @@ async function generateAnalysis(userId: string, name: string, ticker: string, to
       : Promise.resolve(""),
   ]);
 
-  // 2단계 파이프라인: 해외/현지어 뉴스 제목 전용 배치 번역 (수집과 분리해 8초 예산으로 청크 병렬 번역)
-  const news = rawNews.length
-    ? await withTimeout(
-        translateOverseasNewsTitles(rawNews, { maxItems: 20 }),
-        8_000,
-        "해외 뉴스 번역",
-        rawNews,
-      )
-    : rawNews;
-
+  // 2단계 파이프라인: 해외/현지어 뉴스 제목 번역과 1단계 사실 분석 LLM을 병렬 실행해 대기시간을 줄인다.
   const signalsSummary = multiSignals ? formatSignalsForPrompt(multiSignals) : overseasPrimarySummary;
+  const rawBriefingNews = rawNews.slice(0, MAX_ANALYSIS_NEWS);
+
+  const [news, raw] = await Promise.all([
+    rawNews.length
+      ? withTimeout(
+          translateOverseasNewsTitles(rawNews, { maxItems: 20 }),
+          6_500,
+          "해외 뉴스 번역",
+          rawNews,
+        )
+      : Promise.resolve(rawNews),
+    analyzeRaw(name, ticker, price, rawBriefingNews, fxSummary, intlRateSummary, historySummary, signalsSummary).catch(
+      (error) => {
+        console.warn("[analyze] 1단계 LLM 전체 실패, 확인된 데이터로 대체 분석:", errMsg(error));
+        return buildRuleBasedRawAnalysis(name, price, rawBriefingNews, signalsSummary);
+      },
+    ),
+  ]);
+
   const briefingNews = news.slice(0, MAX_ANALYSIS_NEWS);
-  let raw: string;
-  try {
-    raw = await analyzeRaw(name, ticker, price, briefingNews, fxSummary, intlRateSummary, historySummary, signalsSummary);
-  } catch (error) {
-    console.warn("[analyze] 1단계 LLM 전체 실패, 확인된 데이터로 대체 분석:", errMsg(error));
-    raw = buildRuleBasedRawAnalysis(name, price, briefingNews, signalsSummary);
-  }
 
   let briefing: Briefing;
   let fallbackUsed = false;
@@ -1041,12 +1044,14 @@ export async function POST(request: Request) {
       ? normalizeOverseasTicker(rawTicker)
       : rawTicker;
     const cacheKey = `${auth.user.id}:${tickerKey || name}:${tone}`;
+    const sharedCacheKey = `shared:${tickerKey || name}:${tone}`;
 
     if (!forceRefresh) {
-      const cachedEntry = ANALYSIS_CACHE.get(cacheKey);
+      const cachedEntry = ANALYSIS_CACHE.get(cacheKey) ?? ANALYSIS_CACHE.get(sharedCacheKey);
       if (cachedEntry && cachedEntry.expiresAt > Date.now() && !isRuleBasedFallbackBriefing(cachedEntry.data.briefing)) {
+        const hitSource = ANALYSIS_CACHE.has(cacheKey) ? `memory-${cachedEntry.state}` : `shared-${cachedEntry.state}`;
         if (cachedEntry.state === "stale") after(() => refreshInBackground(auth.user.id, name, tickerKey, tone, cacheKey));
-        return cachedResponse(cachedEntry.data, `memory-${cachedEntry.state}`);
+        return cachedResponse(cachedEntry.data, hitSource);
       }
 
       // stock_analyses에는 tone 컬럼이 없으므로 현재 UI의 기본 톤만 영속 캐시로 재사용한다.
@@ -1082,7 +1087,7 @@ export async function POST(request: Request) {
     }
 
     if (!forceRefresh) {
-      const inFlight = IN_FLIGHT_ANALYSES.get(cacheKey);
+      const inFlight = IN_FLIGHT_ANALYSES.get(cacheKey) ?? IN_FLIGHT_ANALYSES.get(sharedCacheKey);
       if (inFlight) {
         const sharedData = await inFlight;
         return cachedResponse(sharedData, "in-flight");
@@ -1092,16 +1097,22 @@ export async function POST(request: Request) {
     const generation = generateAnalysis(auth.user.id, name, tickerKey, tone);
     if (!forceRefresh) {
       IN_FLIGHT_ANALYSES.set(cacheKey, generation);
+      IN_FLIGHT_ANALYSES.set(sharedCacheKey, generation);
     }
     const responseData = await generation.finally(() => {
-      if (!forceRefresh) IN_FLIGHT_ANALYSES.delete(cacheKey);
+      if (!forceRefresh) {
+        IN_FLIGHT_ANALYSES.delete(cacheKey);
+        IN_FLIGHT_ANALYSES.delete(sharedCacheKey);
+      }
     });
     if (!isRuleBasedFallbackBriefing(responseData.briefing)) {
-      ANALYSIS_CACHE.set(cacheKey, {
+      const freshEntry: CachedAnalysis = {
         data: responseData,
         expiresAt: Date.now() + ANALYSIS_CACHE_TTL_MS,
         state: "fresh",
-      });
+      };
+      ANALYSIS_CACHE.set(cacheKey, freshEntry);
+      ANALYSIS_CACHE.set(sharedCacheKey, freshEntry);
       after(() =>
         saveAnalysisForUser(auth.user.id, tickerKey, name, responseData).catch((error) => {
           console.warn("[analyze] 영속 캐시 저장 실패:", error);

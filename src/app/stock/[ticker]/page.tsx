@@ -32,7 +32,7 @@ import type { Price, Stock, Valuation, ValuationInterpretation } from "@/lib/typ
 import { saveLastViewedStock } from "@/lib/last-stock";
 import { useStockBriefing } from "@/lib/use-briefing";
 import { useStockSummary } from "@/lib/use-summary";
-import { useWatchlist } from "@/lib/storage";
+import { useOnboardingProfile, useWatchlist } from "@/lib/storage";
 
 const RANGES = ["1일", "1주", "1개월", "1년"];
 
@@ -467,6 +467,8 @@ function useValuation(ticker: string) {
 }
 
 function useValuationInterpretation(stock: Stock, price: Price | null, valuation: Valuation | null) {
+  const { profile } = useOnboardingProfile();
+  const persona = profile.persona ?? "general";
   const [interpretation, setInterpretation] = useState<ValuationInterpretation | null>(null);
   const [settled, setSettled] = useState(false);
 
@@ -478,35 +480,41 @@ function useValuationInterpretation(stock: Stock, price: Price | null, valuation
   useEffect(() => {
     if (!ready) return;
     let cancelled = false;
-    fetch("/api/valuation/interpret", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        stock: { name: stock.name, ticker: stock.ticker },
-        metrics: {
-          per: valuation?.per ?? null,
-          pbr: valuation?.pbr ?? null,
-          dividend: valuation?.dividendYield ?? null,
-          marketCap,
-        },
-        currentPrice: { close: price?.close ?? null, changeRate: price?.changeRate ?? null },
-      }),
-    })
-      .then(async (response) => {
-        const data = await response.json();
-        if (!cancelled && response.ok) setInterpretation(data.interpretation);
+    // 상단 메인 브리핑(/api/analyze)이 먼저 LLM 응답을 받도록 1.1초 지연 후 밸류에이션 해석 호출
+    const timer = setTimeout(() => {
+      if (cancelled) return;
+      fetch("/api/valuation/interpret", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          stock: { name: stock.name, ticker: stock.ticker },
+          metrics: {
+            per: valuation?.per ?? null,
+            pbr: valuation?.pbr ?? null,
+            dividend: valuation?.dividendYield ?? null,
+            marketCap,
+          },
+          currentPrice: { close: price?.close ?? null, changeRate: price?.changeRate ?? null },
+          persona,
+        }),
       })
-      .catch(() => {
-        /* 해설은 부가 정보 */
-      })
-      .finally(() => {
-        if (!cancelled) setSettled(true);
-      });
+        .then(async (response) => {
+          const data = await response.json();
+          if (!cancelled && response.ok) setInterpretation(data.interpretation);
+        })
+        .catch(() => {
+          /* 해설은 부가 정보 */
+        })
+        .finally(() => {
+          if (!cancelled) setSettled(true);
+        });
+    }, 1_100);
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, stock.ticker]);
+  }, [ready, stock.ticker, persona]);
 
   return { interpretation, loading: ready && !settled };
 }

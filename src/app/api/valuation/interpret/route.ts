@@ -4,7 +4,7 @@ import { serverEnv, resolveGroqModel, resolveGeminiModel } from "@/lib/server-en
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { isValidTicker, maskApiError } from "@/lib/security";
 import { createClient as createServerSupabaseClient } from "@/lib/supabase/server";
-import { MetricNote, ValuationInterpretation } from "@/lib/types";
+import { MetricNote, Persona, ValuationInterpretation } from "@/lib/types";
 
 // xAI 호출 1건이라 analyze보다는 가볍지만, 종목당 캐시(10분)를 우회해 다른 숫자 조합으로
 // 계속 찔러 비용을 태우는 걸 막기 위해 IP당 분당 10회로 제한한다.
@@ -30,7 +30,23 @@ type Body = {
   stock?: { name?: unknown; ticker?: unknown };
   metrics?: Partial<Record<keyof MetricsInput, unknown>>;
   currentPrice?: { close?: unknown; changeRate?: unknown };
+  persona?: unknown;
 };
+
+function parsePersona(raw: unknown): Persona {
+  if (raw === "beginner" || raw === "expert" || raw === "general") return raw;
+  return "general";
+}
+
+function personaValuationHint(persona: Persona): string {
+  if (persona === "beginner") {
+    return "독자는 주식 초보자(주린이)다. 어려운 개념은 일상 비유로 쉽게 풀어줘라.";
+  }
+  if (persona === "expert") {
+    return "독자는 숙련 투자자다. 기초 정의 설명은 압축하고 상대가치·멀티플 부담/여력 위주로 간결하게 정리하라.";
+  }
+  return "독자는 일반 개인 투자자다. 쉬운 설명과 비교 기준을 균형 있게 담아라.";
+}
 
 function num(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -70,9 +86,10 @@ PER, PBR, 배당수익률, 시가총액 네 가지 숫자를 받아서 "이게 �
 JSON만 출력한다. 스키마:
 ${RESPONSE_SCHEMA}`;
 
-function buildPrompt(name: string, ticker: string, metrics: MetricsInput, close: number | null, changeRate: number | null) {
+function buildPrompt(name: string, ticker: string, metrics: MetricsInput, close: number | null, changeRate: number | null, persona: Persona) {
   const lines = [
     `종목: ${name}${ticker ? ` (${ticker})` : ""}`,
+    `[독자 눈높이] ${personaValuationHint(persona)}`,
     close !== null ? `현재가: ${close.toLocaleString("ko-KR")}원 (등락률 ${changeRate ?? "?"}%)` : "현재가: 데이터 없음",
     `PER: ${metrics.per !== null ? `${metrics.per}배` : "null"}`,
     `PBR: ${metrics.pbr !== null ? `${metrics.pbr}배` : "null"}`,
@@ -108,12 +125,12 @@ type CacheEntry = { promise: Promise<ValuationInterpretation>; expiresAt: number
 const cache = new Map<string, CacheEntry>();
 const CACHE_TTL_MS = 10 * 60_000;
 
-function cacheKey(ticker: string, name: string, m: MetricsInput, close: number | null, changeRate: number | null) {
+function cacheKey(ticker: string, name: string, m: MetricsInput, close: number | null, changeRate: number | null, persona: Persona) {
   const model = serverEnv("OLLAMA_MODEL") || serverEnv("GROQ_MODEL") || "openai/gpt-oss-120b";
   // close를 100원 단위로 반올림 — 미세한 가격 변동으로 캐시를 깨뜨리지 않으면서도,
   // 의미 있게 다른 가격에서는 다른 해설을 생성한다.
   const roundedClose = close !== null ? Math.round(close / 100) * 100 : "null";
-  return [ticker, name.trim().toLowerCase(), m.per, m.pbr, m.dividend, m.marketCap, roundedClose, changeRate, model].join("|");
+  return [ticker, name.trim().toLowerCase(), persona, m.per, m.pbr, m.dividend, m.marketCap, roundedClose, changeRate, model].join("|");
 }
 
 function buildRuleBasedFallback(metrics: MetricsInput): ValuationInterpretation {
@@ -205,8 +222,9 @@ async function generate(
   metrics: MetricsInput,
   close: number | null,
   changeRate: number | null,
+  persona: Persona,
 ): Promise<ValuationInterpretation> {
-  const prompt = buildPrompt(name, ticker, metrics, close, changeRate);
+  const prompt = buildPrompt(name, ticker, metrics, close, changeRate, persona);
 
   // 1. 명시적으로 OLLAMA_BASE_URL이 설정된 경우 우선 시도
   const ollamaBase = serverEnv("OLLAMA_BASE_URL");
@@ -330,6 +348,7 @@ export async function POST(request: Request) {
     };
     const close = num(body.currentPrice?.close);
     const changeRate = num(body.currentPrice?.changeRate);
+    const persona = parsePersona(body.persona);
 
     // 숫자가 하나도 없으면 모델 호출할 이유가 없다.
     if (metrics.per === null && metrics.pbr === null && metrics.dividend === null && metrics.marketCap === null) {
@@ -338,7 +357,7 @@ export async function POST(request: Request) {
       });
     }
 
-    const key = cacheKey(ticker || name, name, metrics, close, changeRate);
+    const key = cacheKey(ticker || name, name, metrics, close, changeRate, persona);
     const hit = cache.get(key);
     let promise: Promise<ValuationInterpretation>;
     let isNew = false;
@@ -346,7 +365,7 @@ export async function POST(request: Request) {
       promise = hit.promise;
     } else {
       isNew = true;
-      promise = generate(name, ticker, metrics, close, changeRate);
+      promise = generate(name, ticker, metrics, close, changeRate, persona);
       cache.set(key, { promise, expiresAt: Date.now() + CACHE_TTL_MS });
       // 호출이 실패하면 다음 요청이 다시 시도할 수 있게 캐시에서 뺀다.
       promise.catch(() => cache.delete(key));

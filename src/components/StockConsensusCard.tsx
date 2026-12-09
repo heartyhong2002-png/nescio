@@ -1,9 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { memo, useEffect, useState } from "react";
+import { GlossaryText } from "@/components/GlossaryText";
 import type { StockConsensus } from "@/lib/consensus-types";
-import { formatPriceWithUnit, isOverseasStockTicker, isUsStockTicker } from "@/lib/format";
+import { formatPriceWithUnit, getStockCountry, isOverseasStockTicker, isUsStockTicker } from "@/lib/format";
 import { safeExternalUrl } from "@/lib/security";
+import { useOnboardingProfile } from "@/lib/storage";
 
 type ConsensusState = { ticker: string; data: StockConsensus | null; error: boolean };
 
@@ -33,13 +36,17 @@ function recommendationLabel(key: string | null | undefined): string {
 }
 
 export const StockConsensusCard = memo(function StockConsensusCard({ ticker }: { ticker: string }) {
+  const { profile } = useOnboardingProfile();
+  const persona = profile.persona ?? "general";
   const [state, setState] = useState<ConsensusState>({ ticker: "", data: null, error: false });
 
   useEffect(() => {
     let cancelled = false;
     async function load() {
       try {
-        const response = await fetch(`/api/stock/${encodeURIComponent(ticker)}/consensus`);
+        const response = await fetch(
+          `/api/stock/${encodeURIComponent(ticker)}/consensus?persona=${encodeURIComponent(persona)}`,
+        );
         if (!response.ok) throw new Error("컨센서스를 불러오지 못했습니다.");
         const data = (await response.json()) as StockConsensus;
         if (!cancelled) setState({ ticker, data, error: false });
@@ -47,9 +54,15 @@ export const StockConsensusCard = memo(function StockConsensusCard({ ticker }: {
         if (!cancelled) setState({ ticker, data: null, error: true });
       }
     }
-    void load();
-    return () => { cancelled = true; };
-  }, [ticker]);
+    // 상단 메인 브리핑(/api/analyze)과 LLM API 쿼터/연결 경합을 피하기 위해 750ms 후 호출
+    const timer = setTimeout(() => {
+      if (!cancelled) void load();
+    }, 750);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [ticker, persona]);
 
   const current = state.ticker === ticker ? state : null;
   const overseas = current?.data?.isOverseas ?? isOverseasStockTicker(ticker);
@@ -363,14 +376,34 @@ export const StockConsensusCard = memo(function StockConsensusCard({ ticker }: {
                 <span aria-hidden="true" style={{ fontWeight: 700 }}>•</span>
                 <div>
                   <strong>글로벌 컨센서스 AI 요약</strong>
-                  <p>{analysis.summary}</p>
+                  <p><GlossaryText text={analysis.summary} /></p>
                   {analysis.keyDrivers.length > 0 && (
                     <div className="stock-consensus-drivers">
                       {analysis.keyDrivers.map((driver, i) => (
-                        <span key={i}>{driver}</span>
+                        <span key={i}><GlossaryText text={driver} /></span>
                       ))}
                     </div>
                   )}
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
+                    <Link
+                      href={`/compare?tickers=${encodeURIComponent(ticker)}`}
+                      className="btn btn-ghost"
+                      style={{ fontSize: 12, padding: "4px 10px" }}
+                    >
+                      다른 종목과 비교하기 →
+                    </Link>
+                    <Link
+                      href={`/geopolitics?country=${encodeURIComponent(
+                        (["US", "CN", "JP", "EU", "UK", "KR"].includes(getStockCountry(undefined, ticker))
+                          ? getStockCountry(undefined, ticker)
+                          : "US"),
+                      )}`}
+                      className="btn btn-ghost"
+                      style={{ fontSize: 12, padding: "4px 10px" }}
+                    >
+                      해당 국가 정세·정책 영향 보기 →
+                    </Link>
+                  </div>
                 </div>
               </div>
             )}
@@ -420,7 +453,26 @@ export const StockConsensusCard = memo(function StockConsensusCard({ ticker }: {
           {analysis?.summary && (
             <div className="stock-consensus-context">
               <span aria-hidden="true" style={{ fontWeight: 700 }}>•</span>
-              <div><strong>리포트 AI 요약</strong><p>{analysis.summary}</p></div>
+              <div>
+                <strong>리포트 AI 요약</strong>
+                <p><GlossaryText text={analysis.summary} /></p>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
+                  <Link
+                    href={`/compare?tickers=${encodeURIComponent(ticker)}`}
+                    className="btn btn-ghost"
+                    style={{ fontSize: 12, padding: "4px 10px" }}
+                  >
+                    다른 종목과 비교하기 →
+                  </Link>
+                  <Link
+                    href="/geopolitics?country=KR"
+                    className="btn btn-ghost"
+                    style={{ fontSize: 12, padding: "4px 10px" }}
+                  >
+                    한국 정책·거시 영향 보기 →
+                  </Link>
+                </div>
+              </div>
             </div>
           )}
           <p className="stock-consensus-disclaimer">목표가와 의견은 각 증권사의 전망이며 Nescio의 의견이나 매매 권유가 아닙니다. 세부 가정은 리포트 원문을 확인하세요.</p>

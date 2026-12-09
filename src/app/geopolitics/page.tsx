@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import AppShell from "@/components/AppShell";
 import { GlossaryText } from "@/components/GlossaryText";
 import LeaderCard from "@/components/LeaderCard";
 import { changeArrow, changeDirection } from "@/lib/format";
 import { safeExternalUrl } from "@/lib/security";
+import { useWatchlist } from "@/lib/storage";
 import type { CountryKey, GeopoliticsMarketSnapshot } from "@/lib/geopolitics-types";
 import type { GeopoliticsBriefing } from "@/lib/geopolitics-analyzer";
 
@@ -39,6 +40,11 @@ type GeopoliticsApiResponse = {
   };
   snapshot: GeopoliticsMarketSnapshot;
   briefing: GeopoliticsBriefing;
+  watchlistImpact?: {
+    tickers: string[];
+    summary: string;
+    matchedSectors: string[];
+  };
 };
 
 function parseCountryParam(raw: string | null): CountryKey {
@@ -77,6 +83,16 @@ function GeopoliticsContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const selectedCountry = parseCountryParam(searchParams.get("country"));
+  const { watchlist: watchlistItems } = useWatchlist();
+  const watchlistQuery = useMemo(
+    () =>
+      watchlistItems
+        .slice(0, 5)
+        .map((item) => item.ticker)
+        .filter(Boolean)
+        .join(","),
+    [watchlistItems],
+  );
 
   const [state, setState] = useState<{
     country: CountryKey | null;
@@ -95,7 +111,9 @@ function GeopoliticsContent() {
 
   useEffect(() => {
     let cancelled = false;
-    fetch(`/api/geopolitics?country=${encodeURIComponent(selectedCountry)}`)
+    const params = new URLSearchParams({ country: selectedCountry });
+    if (watchlistQuery) params.set("tickers", watchlistQuery);
+    fetch(`/api/geopolitics?${params.toString()}`)
       .then(async (res) => {
         const text = await res.text();
         let json: GeopoliticsApiResponse & { error?: string };
@@ -124,7 +142,7 @@ function GeopoliticsContent() {
     return () => {
       cancelled = true;
     };
-  }, [selectedCountry, reloadTick]);
+  }, [selectedCountry, reloadTick, watchlistQuery]);
 
   const loading = state.country !== selectedCountry;
   const data = !loading ? state.data : null;
@@ -431,6 +449,47 @@ function GeopoliticsContent() {
                 </ol>
               )}
             </section>
+
+            {/* 관심종목 연동 원클릭 영향 요약 */}
+            {data.watchlistImpact && (
+              <section className="card intel-card" aria-label="내 관심종목 정세 영향 요약">
+                <div className="intel-card-head">
+                  <div>
+                    <div className="eyebrow" style={{ marginBottom: 4 }}>
+                      WATCHLIST IMPACT CHECK
+                    </div>
+                    <h2 className="intel-card-title">내 관심종목 영향 한눈에 보기</h2>
+                  </div>
+                  {data.watchlistImpact.tickers.length >= 2 && (
+                    <Link
+                      href={`/compare?tickers=${encodeURIComponent(data.watchlistImpact.tickers.slice(0, 3).join(","))}`}
+                      className="btn btn-ghost"
+                      style={{ fontSize: 12, padding: "4px 10px" }}
+                    >
+                      관심종목 비교·쏠림 진단 →
+                    </Link>
+                  )}
+                </div>
+                <p style={{ fontSize: 13.5, lineHeight: 1.65, color: "var(--ink-soft)", marginBottom: 12 }}>
+                  <GlossaryText text={data.watchlistImpact.summary} />
+                </p>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  {data.watchlistImpact.tickers.map((t) => {
+                    const matched = watchlistItems.find((item) => item.ticker === t);
+                    return (
+                      <Link
+                        key={t}
+                        href={`/stock/${encodeURIComponent(t)}`}
+                        className="btn btn-ghost"
+                        style={{ fontSize: 12, padding: "4px 10px" }}
+                      >
+                        {matched ? `${matched.name} (${t})` : t} 분석 보기 →
+                      </Link>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
 
             {/* 근거 원문 기사 링크 (전수 safeExternalUrl 검증) */}
             <section className="card intel-card" aria-label="근거 원문 기사 목록">

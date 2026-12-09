@@ -5,7 +5,12 @@ import {
   analyzeConsensus,
   analyzeOverseasConsensus,
 } from "@/lib/consensus-analyzer";
-import type { Currency } from "@/lib/types";
+import type { Currency, Persona } from "@/lib/types";
+
+function parsePersonaParam(raw: string | null): Persona {
+  if (raw === "beginner" || raw === "expert" || raw === "general") return raw;
+  return "general";
+}
 import { fetchCurrentPrice } from "@/lib/kis";
 import {
   AnalystReport,
@@ -189,7 +194,7 @@ async function fetchYahooOverseasSummary(normalized: string): Promise<Record<str
   }
 }
 
-async function fetchOverseasConsensus(ticker: string): Promise<StockConsensus> {
+async function fetchOverseasConsensus(ticker: string, persona: Persona = "general"): Promise<StockConsensus> {
   const normalized = normalizeOverseasTicker(ticker);
   const usStock = isUsTicker(normalized);
   const euStock = isEuropeanTicker(normalized);
@@ -266,6 +271,7 @@ async function fetchOverseasConsensus(ticker: string): Promise<StockConsensus> {
     ? await analyzeOverseasConsensus(normalized, overseasSummary, {
         reports: usStock ? usIbReports : undefined,
         analystNews: usStock || euStock ? analystNews : undefined,
+        persona,
       })
     : null;
 
@@ -302,6 +308,8 @@ export async function GET(request: Request, context: { params: Promise<{ ticker:
 
     const params = await context.params;
     const ticker = (params.ticker ?? "").trim();
+    const { searchParams } = new URL(request.url);
+    const persona = parsePersonaParam(searchParams.get("persona"));
     if (!isValidTicker(ticker)) {
       return NextResponse.json({ error: "올바르지 않은 종목 코드예요." }, { status: 400 });
     }
@@ -309,7 +317,7 @@ export async function GET(request: Request, context: { params: Promise<{ ticker:
     // 해외 상장 종목(미국·유럽·아시아)은 Yahoo Finance quoteSummary 기반 글로벌 컨센서스를 제공한다.
     if (isOverseasTicker(ticker) || isEuropeanTicker(ticker)) {
       const normalized = normalizeOverseasTicker(ticker);
-      const cacheKey = `consensus:overseas:${normalized}:v7`;
+      const cacheKey = `consensus:overseas:${normalized}:${persona}:v7`;
       const now = Date.now();
       const cached = cache.get(cacheKey);
       if (cached && cached.expiry > now) {
@@ -327,7 +335,7 @@ export async function GET(request: Request, context: { params: Promise<{ ticker:
 
       const fetchPromise = (async () => {
         try {
-          const data = await fetchOverseasConsensus(normalized);
+          const data = await fetchOverseasConsensus(normalized, persona);
           cache.set(cacheKey, { data, expiry: Date.now() + 30 * 60 * 1000 });
           return data;
         } finally {
@@ -363,7 +371,7 @@ export async function GET(request: Request, context: { params: Promise<{ ticker:
     
     const roundedPrice = Math.round(currentPrice / 100) * 100;
     const PROMPT_VERSION = "consensus-v1-20260929";
-    const cacheKey = `consensus:${ticker}:${roundedPrice}:${PROMPT_VERSION}`;
+    const cacheKey = `consensus:${ticker}:${persona}:${roundedPrice}:${PROMPT_VERSION}`;
     const now = Date.now();
     
     const cached = cache.get(cacheKey);
@@ -386,7 +394,7 @@ export async function GET(request: Request, context: { params: Promise<{ ticker:
         const reports = await scrapeAnalystReports(ticker, 5); // 최근 5건
         
         // 3. AI 분석 엔진 호출 (요약 및 팩트 추출)
-        const aiAnalysis = await analyzeConsensus(ticker, reports, currentPrice);
+        const aiAnalysis = await analyzeConsensus(ticker, reports, currentPrice, persona);
         
         // 4. 응답 객체 구성
         const data: StockConsensus = {

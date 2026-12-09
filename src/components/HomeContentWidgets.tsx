@@ -6,6 +6,7 @@ import { GlossaryText } from "@/components/GlossaryText";
 import type { CalendarEventItem } from "@/lib/calendar-events";
 import { getDailyQuiz } from "@/lib/glossary";
 import type { MorningBriefing } from "@/lib/morning-briefing";
+import { useOnboardingProfile } from "@/lib/storage";
 
 const MOOD_META: Record<MorningBriefing["marketMood"], { label: string; color: string; bg: string }> = {
   bullish: { label: "강세 흐름", color: "#34d399", bg: "rgba(16, 185, 129, 0.14)" },
@@ -21,13 +22,17 @@ const CATEGORY_META: Record<CalendarEventItem["category"], { label: string }> = 
 
 export const MorningBriefingCard = memo(function MorningBriefingCard({ tickers }: { tickers: string[] }) {
   const tickerParam = useMemo(() => tickers.slice(0, 5).join(","), [tickers]);
+  const { profile } = useOnboardingProfile();
+  const persona = profile.persona ?? "general";
   const [briefing, setBriefing] = useState<MorningBriefing | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
-    const qs = tickerParam ? `?tickers=${encodeURIComponent(tickerParam)}` : "";
-    fetch(`/api/morning-briefing${qs}`)
+    const params = new URLSearchParams();
+    if (tickerParam) params.set("tickers", tickerParam);
+    params.set("persona", persona);
+    fetch(`/api/morning-briefing?${params.toString()}`)
       .then(async (res) => {
         if (!res.ok) return;
         const data = (await res.json()) as MorningBriefing | { briefing?: MorningBriefing };
@@ -43,7 +48,7 @@ export const MorningBriefingCard = memo(function MorningBriefingCard({ tickers }
     return () => {
       cancelled = true;
     };
-  }, [tickerParam]);
+  }, [tickerParam, persona]);
 
   if (!loading && !briefing) return null;
 

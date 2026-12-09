@@ -1,3 +1,4 @@
+import { GlossaryText } from "@/components/GlossaryText";
 import { EVIDENCE_BADGE_META } from "@/lib/briefing-verifier";
 import { Cause } from "@/lib/types";
 
@@ -32,7 +33,7 @@ function CauseCardBody({ cause }: { cause: Cause }) {
       </div>
       <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 6, lineHeight: 1.45, color: "var(--ink)" }}>{cause.title}</div>
       <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.6 }}>
-        {cause.summary}
+        <GlossaryText text={cause.summary} />
       </div>
     </>
   );

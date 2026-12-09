@@ -116,7 +116,7 @@ export interface AnalyzeGeopoliticsOptions {
 
 const AI_CACHE_TTL_MS = 60 * 60 * 1000; // 60분 캐시
 const RULE_CACHE_TTL_MS = 60 * 1000; // 룰베이스 폴백은 1분만 유지(일시 장애 시 빠른 복구)
-const LLM_TIMEOUT_MS = 14_000;
+const LLM_TIMEOUT_MS = 8_500;
 const DEFAULT_NVIDIA_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b";
 const GROQ_QWEN_MODEL = "qwen/qwen3.8-27b";
 // Groq 무료 티어의 Qwen3.8-27B는 분당 출력 토큰(OTPM) 한도가 1,000이라 max_tokens를 넘기면 429로 거절된다.
@@ -190,6 +190,11 @@ const inFlightRequests = new Map<string, Promise<GeopoliticsBriefing>>();
 export function clearGeopoliticsCache(): void {
   briefingCache.clear();
   inFlightRequests.clear();
+}
+
+export function hasFreshGeopoliticsCache(country: CountryKey): boolean {
+  const cached = briefingCache.get(country);
+  return Boolean(cached && cached.expiresAt > Date.now());
 }
 
 /**

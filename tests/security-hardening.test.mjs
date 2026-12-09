@@ -83,7 +83,7 @@ test("Security: maskApiError never leaks internal error details, keys, or stack 
   assert.equal(masked.includes("/app/src"), false);
 });
 
-test("Security: all 26 API routes include rateLimit and no dangerouslySetInnerHTML remains in src/", () => {
+test("Security: all 27 API routes include rateLimit and no dangerouslySetInnerHTML remains in src/", () => {
   const apiDir = path.join(process.cwd(), "src", "app", "api");
   const routeFiles = [];
   function walk(dir) {
@@ -94,7 +94,7 @@ test("Security: all 26 API routes include rateLimit and no dangerouslySetInnerHT
     }
   }
   walk(apiDir);
-  assert.equal(routeFiles.length, 26, `Expected 26 API routes, found ${routeFiles.length}`);
+  assert.equal(routeFiles.length, 27, `Expected 27 API routes, found ${routeFiles.length}`);
 
   for (const file of routeFiles) {
     const content = fs.readFileSync(file, "utf8");
