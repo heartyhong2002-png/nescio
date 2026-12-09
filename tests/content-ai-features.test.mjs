@@ -16,6 +16,7 @@ import {
 import {
   buildRuleBasedMorningBriefing,
   inferMarketMood,
+  parseKoreanMorningBriefing,
 } from "../src/lib/morning-briefing.ts";
 
 test("glossary contains >= 35 terms and tokenizeGlossaryText matches terms with ASCII boundary safety", () => {
@@ -120,4 +121,30 @@ test("inferMarketMood and buildRuleBasedMorningBriefing handle bullish/bearish/m
   });
   assert.equal(emptySafe.bulletPoints.length, 3);
   assert.equal(emptySafe.marketMood, "mixed");
+
+  // 영어 JSON 응답은 거부(null)하고, 한국어 JSON 응답은 정상 채택해야 한다
+  const englishJson = JSON.stringify({
+    greetingTitle: "Good Morning Global Market Briefing",
+    bulletPoints: [
+      "US stocks closed mixed overnight with S&P 500 up.",
+      "USD/KRW exchange rate remained steady.",
+      "Watch Korean chipmakers at market open.",
+    ],
+    personalizedNote: "Check NVDA price movement.",
+  });
+  assert.equal(parseKoreanMorningBriefing(englishJson, briefing), null);
+
+  const koreanJson = JSON.stringify({
+    greetingTitle: "오늘 아침 글로벌 증시 1분 요약",
+    bulletPoints: [
+      "간밤 미국 증시는 기술주 중심으로 강세 마감했어요.",
+      "원/달러 환율은 1,395원 선에서 안정적인 흐름을 보였어요.",
+      "오늘 국내 장에서는 반도체 업종 수급을 주목해 보세요.",
+    ],
+    personalizedNote: "관심종목 NVDA의 상승 흐름을 함께 살펴보세요.",
+  });
+  const accepted = parseKoreanMorningBriefing(koreanJson, briefing);
+  assert.ok(accepted);
+  assert.equal(accepted.source, "ai");
+  assert.equal(accepted.greetingTitle, "오늘 아침 글로벌 증시 1분 요약");
 });

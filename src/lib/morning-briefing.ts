@@ -102,7 +102,59 @@ export function buildRuleBasedMorningBriefing(input: MorningBriefingInput): Morn
   };
 }
 
-async function callMorningLlm(system: string, prompt: string): Promise<string | null> {
+function hasKoreanText(text: string, minHangulChars = 4): boolean {
+  const matches = text.match(/[가-힣]/g);
+  return (matches?.length ?? 0) >= minHangulChars;
+}
+
+/**
+ * LLM JSON 응답을 검증해 모든 문장이 한국어(한글)인 경우에만 채택한다.
+ * 영어 응답이 섞이면 null을 반환해 다음 모델 또는 룰베이스 폴백으로 넘긴다.
+ */
+export function parseKoreanMorningBriefing(raw: string, fallback: MorningBriefing): MorningBriefing | null {
+  try {
+    const cleaned = raw.replace(/```json/gi, "").replace(/```/g, "").trim();
+    const parsed = JSON.parse(cleaned) as {
+      greetingTitle?: unknown;
+      bulletPoints?: unknown;
+      personalizedNote?: unknown;
+    };
+
+    const bullets = Array.isArray(parsed.bulletPoints)
+      ? parsed.bulletPoints
+          .filter((b): b is string => typeof b === "string" && b.trim().length > 0)
+          .slice(0, 3)
+      : [];
+
+    if (bullets.length !== 3 || !bullets.every((b) => hasKoreanText(b, 4))) {
+      return null;
+    }
+
+    const rawTitle = typeof parsed.greetingTitle === "string" ? parsed.greetingTitle.trim() : "";
+    const greetingTitle = rawTitle && hasKoreanText(rawTitle, 3) ? rawTitle : fallback.greetingTitle;
+
+    const rawNote = typeof parsed.personalizedNote === "string" ? parsed.personalizedNote.trim() : "";
+    const personalizedNote =
+      rawNote && hasKoreanText(rawNote, 4) ? rawNote : fallback.personalizedNote ?? undefined;
+
+    return {
+      greetingTitle,
+      marketMood: fallback.marketMood,
+      bulletPoints: bullets,
+      ...(personalizedNote ? { personalizedNote } : {}),
+      generatedAt: new Date().toISOString(),
+      source: "ai",
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function callMorningLlm(
+  system: string,
+  prompt: string,
+  fallback: MorningBriefing,
+): Promise<MorningBriefing | null> {
   const { serverEnv, resolveGroqModel, resolveGeminiModel } = await import("./server-env");
 
   const groqKey = serverEnv("GROQ_API_KEY");
@@ -128,7 +180,11 @@ async function callMorningLlm(system: string, prompt: string): Promise<string | 
       if (res.ok) {
         const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
         const content = json.choices?.[0]?.message?.content;
-        if (content) return content;
+        if (content) {
+          const validated = parseKoreanMorningBriefing(content, fallback);
+          if (validated) return validated;
+          console.warn("[morning-briefing] Groq 비한국어/형식 불일치 응답 → Gemini 폴백");
+        }
       }
     } catch (err) {
       console.warn("[morning-briefing] Groq 실패 → Gemini 폴백:", err instanceof Error ? err.message : err);
@@ -158,7 +214,11 @@ async function callMorningLlm(system: string, prompt: string): Promise<string | 
       if (res.ok) {
         const json = (await res.json()) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
         const content = json.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("");
-        if (content) return content;
+        if (content) {
+          const validated = parseKoreanMorningBriefing(content, fallback);
+          if (validated) return validated;
+          console.warn("[morning-briefing] Gemini 비한국어/형식 불일치 응답 → 룰베이스 폴백");
+        }
       }
     } catch (err) {
       console.warn("[morning-briefing] Gemini 실패 → 룰베이스 폴백:", err instanceof Error ? err.message : err);
@@ -168,8 +228,9 @@ async function callMorningLlm(system: string, prompt: string): Promise<string | 
   return null;
 }
 
-const MORNING_SYSTEM = `너는 한국 개인 투자자에게 출근 전 1분 만에 밤사이 글로벌 증시와 환율 핵심을 짚어주는 친절한 모닝 브리핑 아나운서다.
+const MORNING_SYSTEM = `너는 한국 개인 투자자에게 출근 전 1분 만에 밤사이 글로벌 증시와 환율 핵심을 짚어주는 친절한 한국어 모닝 브리핑 아나운서다.
 규칙:
+- 모든 문자열 값(greetingTitle, bulletPoints, personalizedNote)은 반드시 자연스러운 한국어(한글)로 작성하라. 영어 문장으로 작성하는 것은 절대 금지한다(티커·지수명만 필요 시 표기).
 - 제공된 지수·환율·관심종목 수치만 근거로 작성하고 없는 숫자를 지어내지 마라.
 - 매수·매도 권유나 확정적 예측 문구는 절대 금지한다.
 - bulletPoints는 정확히 3개(① 간밤 미국 증시, ② 환율·매크로, ③ 오늘 한국/아시아 장 체크포인트)로 작성한다.
@@ -212,7 +273,7 @@ async function fetchWatchlistQuotes(tickers: string[]): Promise<WatchlistBriefin
  */
 export async function getMorningBriefing(tickers: string[] = []): Promise<MorningBriefing> {
   const normalizedTickers = [...new Set(tickers.map((t) => t.trim().toUpperCase()).filter(Boolean))].slice(0, 5).sort();
-  const cacheKey = `morning:${normalizedTickers.join(",") || "default"}`;
+  const cacheKey = `morning-ko:${normalizedTickers.join(",") || "default"}`;
   const now = Date.now();
   const cached = morningCache.get(cacheKey);
   if (cached && cached.expiresAt > now) {
@@ -252,41 +313,10 @@ ${usd ? `- USD: ${usd.rate}원` : "- USD: 데이터 없음"}
 ${jpy ? `- JPY(${jpy.unit}엔): ${jpy.rate}원` : "- JPY: 데이터 없음"}
 ${watchlistQuotes.length > 0 ? `\n[사용자 관심종목]\n${watchlistQuotes.map((q) => `- ${q.ticker}: ${q.close ?? "N/A"} ${q.currency ?? ""} (${fmtRate(q.changeRate)})`).join("\n")}` : ""}
 
-위 데이터로 오늘 아침 1분 글로벌 브리핑 JSON을 작성해 줘.`;
+위 데이터로 오늘 아침 1분 글로벌 브리핑 JSON을 반드시 한국어(한글)로 작성해 줘.`;
 
-  const raw = await callMorningLlm(MORNING_SYSTEM, prompt);
-  let result = fallback;
-  if (raw) {
-    try {
-      const parsed = JSON.parse(raw.replace(/```json/g, "").replace(/```/g, "").trim()) as {
-        greetingTitle?: unknown;
-        bulletPoints?: unknown;
-        personalizedNote?: unknown;
-      };
-      const bullets = Array.isArray(parsed.bulletPoints)
-        ? parsed.bulletPoints.filter((b): b is string => typeof b === "string" && b.trim().length > 0).slice(0, 3)
-        : [];
-      if (bullets.length === 3) {
-        result = {
-          greetingTitle:
-            typeof parsed.greetingTitle === "string" && parsed.greetingTitle.trim()
-              ? parsed.greetingTitle.trim()
-              : fallback.greetingTitle,
-          marketMood: fallback.marketMood,
-          bulletPoints: bullets,
-          ...(typeof parsed.personalizedNote === "string" && parsed.personalizedNote.trim()
-            ? { personalizedNote: parsed.personalizedNote.trim() }
-            : fallback.personalizedNote
-              ? { personalizedNote: fallback.personalizedNote }
-              : {}),
-          generatedAt: new Date().toISOString(),
-          source: "ai",
-        };
-      }
-    } catch {
-      result = fallback;
-    }
-  }
+  const aiResult = await callMorningLlm(MORNING_SYSTEM, prompt, fallback);
+  const result = aiResult ?? fallback;
 
   morningCache.set(cacheKey, { value: result, expiresAt: now + CACHE_TTL_MS });
   return result;
