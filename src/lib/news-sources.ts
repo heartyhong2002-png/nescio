@@ -17,6 +17,8 @@ import { NewsItem } from "./types";
 
 const yahooFinance = new YahooFinance({ suppressNotices: ["yahooSurvey"] });
 const YAHOO_NEWS_TIMEOUT_MS = 4_500;
+const PER_SOURCE_TIMEOUT_MS = 3_500;
+const ENGLISH_NAME_RESOLVE_TIMEOUT_MS = 1_800;
 
 /**
  * 뉴스 소스 다중화.
@@ -233,7 +235,7 @@ async function resolveOverseasEnglishName(ticker: string): Promise<string | unde
     const yahooTicker = toYahooTicker(ticker);
     const quote = (await withTimeoutPromise(
       yahooFinance.quote(yahooTicker),
-      YAHOO_NEWS_TIMEOUT_MS,
+      ENGLISH_NAME_RESOLVE_TIMEOUT_MS,
       `Yahoo 영문명 조회(${yahooTicker})`,
     )) as { shortName?: string; longName?: string } | null | undefined;
     const raw = (quote?.shortName || quote?.longName || "").trim();
@@ -382,7 +384,9 @@ export async function getNewsMultiSource(
         ...(englishName ? [{ label: "구글뉴스(해외)", promise: getNewsFromGoogleNews(englishName, "en", 6) }] : []),
       ];
 
-  const results = await Promise.allSettled(taskEntries.map((entry) => entry.promise));
+  const results = await Promise.allSettled(
+    taskEntries.map((entry) => withTimeoutPromise(entry.promise, PER_SOURCE_TIMEOUT_MS, entry.label)),
+  );
   const merged: NewsItem[] = [];
   results.forEach((result, index) => {
     if (result.status === "fulfilled") {

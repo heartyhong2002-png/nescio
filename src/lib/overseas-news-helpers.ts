@@ -492,7 +492,12 @@ export function extractLocalNewsConfig(
   if (localName) {
     return { ...locale, query: `${localName} OR ${code}` };
   }
-  const fallbackName = (shortName || extractEnglishSearchName(name, normalized) || "").trim();
+  const rawFallback = (shortName || extractEnglishSearchName(name, normalized) || "").trim();
+  const fallbackName = rawFallback
+    .replace(/,?\s*\bCo\.?,?\s*Ltd\.?$/i, "")
+    .replace(/,?\s*\bLimited\.?$/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
   const query = fallbackName ? `${fallbackName} OR ${code}` : code;
   return { ...locale, query };
 }

@@ -135,7 +135,7 @@ const errMsg = (error: unknown) => (error instanceof Error ? error.message : Str
 // 강제 종료하기 전에 앱이 정상적인 오류 응답이나 다음 제공자 폴백을 돌려줄 수 있다.
 const LLM_REQUEST_TIMEOUT_MS = 7_500;
 const PRIMARY_NVIDIA_TIMEOUT_MS = 5_500;
-const OPTIONAL_INPUT_TIMEOUT_MS = 4_000;
+const OPTIONAL_INPUT_TIMEOUT_MS = 5_000;
 const PERSISTENT_CACHE_TIMEOUT_MS = 2_000;
 
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string, fallback: T): Promise<T> {
@@ -523,11 +523,11 @@ function buildRawAnalysisPrompt(
       "한국 투자자가 이해하기 쉽게 한국어로 분석하라. 외국어 기사 원문을 한국어로 정확히 해석하되 확인된 사실만 추출하고, " +
       "특히 VND(동)·IDR(루피아)처럼 0이 많은 현지 통화나 엔(JPY)·위안(CNY)·바트(THB)·싱가포르달러(SGD)·링깃(MYR)·유로(EUR)·파운드(GBP)·스위스프랑(CHF)을 절대 한국 '원'으로 오기하거나 임의 환산하지 마라. " +
       "없는 국내 수급·DART 공시를 지어내지 말고, 확인된 사실과 해석을 구분하며 투자 매수·매도 권유나 확정적 예측은 하지 말라.";
-    const prompt = `다음은 ${meta.label} 상장 종목 ${name}(${ticker})의 최근 시세, 관련 뉴스(현지어·영문·국문), 그리고 오늘의 주요 환율·국제금리다.
+    const prompt = `다음은 ${meta.label} 상장 종목 ${name}(${ticker})의 최근 시세, 6대 다차원 시장 시그널(현지 공시·기술적 위치·동종 업종 흐름), 관련 뉴스(현지어·영문·국문), 그리고 오늘의 주요 환율·국제금리다.
 
 [시세 데이터 (통화: ${currency} / ${unitLabel})]
 ${priceText}
-${historyText}
+${signalsBlock}${historyText}
 [오늘의 환율(매매기준율, 참고용)]
 ${fxText}
 
@@ -538,9 +538,10 @@ ${intlRateText}
 ${newsText}
 
 아래 형식으로 한국어 종합 분석을 작성해라.
-1. 최근 주가 흐름 (현지 통화 ${unitLabel} 기준 가격과 등락률 정확히 표기)
-2. 핵심 뉴스 및 실적·업황 이슈 요약 (외국어[ja/zh-CN/zh-TW/vi/id/th/de/fr/nl/en] 기사 원문을 한국어로 정확히 해석하되 확인된 사실만 추출)
-3. 주가 변동 원인: 뉴스·실적·업종 흐름·거시/환율 요인을 연결한 원인 분석.
+1. 최근 주가 흐름 (현지 통화 ${unitLabel} 기준 가격과 등락률, 52주 위치·RSI·거래량 배율 정확히 표기)
+2. 핵심 뉴스 및 현지 공시(TDnet 등)·실적·업황 이슈 요약 (외국어[ja/zh-CN/zh-TW/vi/id/th/de/fr/nl/en] 기사 원문을 한국어로 정확히 해석하되 확인된 사실만 추출)
+3. 주가 변동 원인: 뉴스·현지 공시·동종 업종(Peer) 흐름·기술적 위치·거시/환율 요인을 연결한 원인 분석.
+   뉴스가 잠잠한 날이라면 동종 업종(Peer) 동반 등락, 기술적 위치(과매수/과매도·52주 밴드), 환율 흐름 중 확인된 시그널을 원인으로 명확히 짚어라.
    ${meta.fxHint}
 4. 긍정 요인과 부정 요인
 5. 추가 확인할 리스크와 다음에 관찰할 지표
@@ -727,6 +728,7 @@ function buildRuleBasedBriefing(
   price: Price,
   news: NewsItem[],
   signals: StockMultiSignals | null,
+  overseasSignalsSummary?: string,
 ): Briefing {
   const rate = price.changeRate;
   const move = rate === null ? "등락 방향을 확인할 시세 데이터가 부족해요" :
@@ -809,9 +811,34 @@ function buildRuleBasedBriefing(
     });
   }
 
+  if (!signals && overseasSignalsSummary?.trim()) {
+    const firstLines = overseasSignalsSummary
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .slice(0, 3);
+    causes.push({
+      id: `cause-${causes.length + 1}`,
+      title: "현지 공시·기술적 위치 및 동종 업종 흐름",
+      impact: "medium",
+      summary: firstLines[0] || "현지 시그널과 동종 업종 흐름이 확인됐어요.",
+      conclusion: "개별 뉴스 외에 동종 업종·기술적 위치·환율 흐름을 함께 점검하세요.",
+      timeline: firstLines.slice(0, 2).map((line, idx) => ({
+        title: idx === 0 ? "시장 시그널" : "보조 지표",
+        desc: line,
+      })),
+      newsIndices: [],
+      expertOpinions: {
+        bullish: { count: 0, summary: "" },
+        bearish: { count: 0, summary: "" },
+      },
+      similarCase: "",
+    });
+  }
+
   const summaryText = signals
     ? "시세와 뉴스, 투자자별 수급(외인·기관·개인), 최근 전자공시, 증권사 컨센서스, 기술적 지표 및 동종 업종 흐름을 종합 정리했어요."
-    : "조회된 현지 시세와 최신 뉴스, 환율·거시 흐름을 바탕으로 핵심 이슈를 정리했어요.";
+    : "조회된 현지 시세와 최신 뉴스, 현지 공시·동종 업종·환율 흐름을 바탕으로 핵심 이슈를 정리했어요.";
   return {
     oneLiner: `${name}은(는) ${move}. ${signals ? signals.investorFlow.summary : ""}`.trim(),
     causes: causes.slice(0, 3),
@@ -928,7 +955,7 @@ async function generateAnalysis(userId: string, name: string, ticker: string, to
     briefing = await rewritePlain(name, ticker, raw, briefingNews, tone);
   } catch (error) {
     console.warn("[analyze] 2단계 LLM 전체 실패, 사실 기반 브리핑으로 대체:", errMsg(error));
-    briefing = buildRuleBasedBriefing(name, price, briefingNews, multiSignals);
+    briefing = buildRuleBasedBriefing(name, price, briefingNews, multiSignals, overseasPrimarySummary);
     fallbackUsed = true;
   }
 
@@ -942,7 +969,7 @@ async function generateAnalysis(userId: string, name: string, ticker: string, to
     news: briefingNews,
     overseas,
     hasPrimaryDisclosures,
-    hasMultiSignals: Boolean(multiSignals),
+    hasMultiSignals: Boolean(multiSignals || overseasPrimarySummary.trim()),
     fallbackUsed,
     verifiedAt: generatedAt,
   });
