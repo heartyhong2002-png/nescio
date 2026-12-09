@@ -989,6 +989,7 @@ async function generateAnalysis(userId: string, name: string, ticker: string, to
 function isRuleBasedFallbackBriefing(briefing: Briefing | undefined | null): boolean {
   if (!briefing) return true;
   if (briefing.provenance?.fallbackUsed) return true;
+  if (!Array.isArray(briefing.causes) || briefing.causes.length === 0) return true;
   return typeof briefing.oneLiner === "string" && briefing.oneLiner.includes("조회된 기준 시세가");
 }
 
