@@ -10,12 +10,14 @@ async function loadEnvHelpers(): Promise<typeof import("./server-env")> {
 }
 
 /**
- * 해외/현지어 뉴스 제목 배치 번역기 (Ollama qwen2.5:7b -> Groq GPT-OSS 120B -> Gemini Flash).
+ * 해외/현지어 뉴스 제목 배치 번역기
+ * (DeepL 번역 특화 API -> Groq GPT-OSS 120B -> Gemini 3.5 Flash-Lite/Flash -> Ollama TranslateGemma/Qwen2.5).
  *
- * - OLLAMA_BASE_URL이 설정된 환경(로컬 개발 또는 터널링)에서는 번역 전용 Ollama 모델(기본 qwen2.5:7b)을
- *   1순위로 사용해 외부 API 쿼터를 전혀 소모하지 않는다.
- * - Vercel 배포 환경처럼 OLLAMA_BASE_URL이 비어 있거나 Ollama가 꺼져 있으면 즉시 Groq -> Gemini로 폴백한다.
- * - 금융/증시 현지 용어(重訊, 外資提款, 下方修正, 破發 등)를 자연스러운 한국 증시 표현으로 의역한다.
+ * - DEEPL_API_KEY가 설정된 환경에서는 영문·일문·중문·유럽어(de/fr/nl) 배치를 DeepL API로 1순위 번역한다.
+ *   (태국어·베트남어 등 DeepL 미지원/제한 스크립트는 자동으로 다국어 LLM 체인으로 우회)
+ * - OLLAMA_BASE_URL이 설정된 환경(로컬 개발 또는 터널링)에서는 TranslateGemma/Qwen2.5 등 로컬 모델을 사용할 수 있으며,
+ *   OLLAMA_TRANSLATE_PRIORITY=primary 설정 시 최우선으로 동작한다.
+ * - 금융/증시 현지 용어를 자연스러운 한국 증시 표현으로 의역하고 통화 오역을 차단한다.
  * - 번역 결과는 제목 기준으로 6시간 인메모리 캐시하여 중복 호출을 막고,
  *   전체 실패 시에도 원문 그대로 반환하는 무중단 폴백을 보장한다.
  */
@@ -209,44 +211,111 @@ async function callGroqTranslate(titles: string[]): Promise<string> {
   }
 }
 
+export function resolveDeepLEndpoint(apiKey: string, overrideUrl?: string): string {
+  const trimmedOverride = overrideUrl?.trim();
+  if (trimmedOverride) return trimmedOverride;
+  return apiKey.trim().endsWith(":fx")
+    ? "https://api-free.deepl.com/v2/translate"
+    : "https://api.deepl.com/v2/translate";
+}
+
+/**
+ * 태국어(\u0E00-\u0E7F)나 베트남어 고유 성조 모음(\u1EA0-\u1EF9) 등
+ * DeepL이 공식 미지원하거나 품질이 불안정한 스크립트가 포함됐는지 판별한다.
+ */
+export function hasDeepLUnsupportedScript(titles: string[]): boolean {
+  return titles.some((title) => /[\u0E00-\u0E7F\u1EA0-\u1EF9]/.test(title));
+}
+
+async function callDeepLTranslate(titles: string[]): Promise<string> {
+  const { serverEnv } = await loadEnvHelpers();
+  const apiKey = serverEnv("DEEPL_API_KEY")?.trim();
+  if (!apiKey) throw new Error("DEEPL_API_KEY 미설정");
+  if (hasDeepLUnsupportedScript(titles)) {
+    throw new Error("DeepL 미지원 언어 스크립트 포함 -> 다국어 LLM 폴백");
+  }
+
+  const endpoint = resolveDeepLEndpoint(apiKey, serverEnv("DEEPL_API_URL"));
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TRANSLATE_TIMEOUT_MS);
+  try {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        Authorization: `DeepL-Auth-Key ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        text: titles,
+        target_lang: "KO",
+      }),
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error(`DeepL 번역 오류 (${response.status})`);
+    const payload = (await response.json()) as {
+      translations?: Array<{ text?: string }>;
+    };
+    const translated = (payload.translations ?? []).map((item) => (item.text ?? "").trim());
+    if (translated.length !== titles.length) {
+      throw new Error("DeepL 번역 배열 길이 불일치");
+    }
+    return JSON.stringify({ translations: translated });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function callGeminiTranslate(titles: string[]): Promise<string> {
   const { resolveGeminiModel, serverEnv } = await loadEnvHelpers();
   const apiKey = serverEnv("GEMINI_API_KEY");
   if (!apiKey) throw new Error("GEMINI_API_KEY 미설정");
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TRANSLATE_TIMEOUT_MS);
-  try {
-    const model = resolveGeminiModel();
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-      {
-        method: "POST",
-        headers: { "x-goog-api-key": apiKey, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-          contents: [{ role: "user", parts: [{ text: JSON.stringify({ titles }) }] }],
-          generationConfig: {
-            temperature: 0.1,
-            thinkingConfig: { thinkingLevel: "low" },
-            maxOutputTokens: 2000,
-            responseMimeType: "application/json",
-          },
-        }),
-        cache: "no-store",
-        signal: controller.signal,
-      },
-    );
-    if (!response.ok) throw new Error(`Gemini 번역 오류 (${response.status})`);
-    const payload = (await response.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    const content = payload.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("");
-    if (!content) throw new Error("Gemini 번역 응답 비어 있음");
-    return content;
-  } finally {
-    clearTimeout(timer);
+  const primaryModel = serverEnv("GEMINI_TRANSLATE_MODEL")?.trim() || "gemini-3.5-flash-lite";
+  const fallbackModel = resolveGeminiModel();
+  const candidates = primaryModel === fallbackModel ? [primaryModel] : [primaryModel, fallbackModel];
+
+  let lastError: unknown = null;
+  for (const model of candidates) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TRANSLATE_TIMEOUT_MS);
+    try {
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+        {
+          method: "POST",
+          headers: { "x-goog-api-key": apiKey, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+            contents: [{ role: "user", parts: [{ text: JSON.stringify({ titles }) }] }],
+            generationConfig: {
+              temperature: 0.1,
+              thinkingConfig: { thinkingLevel: "low" },
+              maxOutputTokens: 2000,
+              responseMimeType: "application/json",
+            },
+          }),
+          cache: "no-store",
+          signal: controller.signal,
+        },
+      );
+      if (!response.ok) {
+        lastError = new Error(`Gemini 번역 오류 (${model}: ${response.status})`);
+        continue;
+      }
+      const payload = (await response.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      };
+      const content = payload.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("");
+      if (content) return content;
+      lastError = new Error(`Gemini 번역 응답 비어 있음 (${model})`);
+    } catch (err) {
+      lastError = err;
+    } finally {
+      clearTimeout(timer);
+    }
   }
+  throw lastError instanceof Error ? lastError : new Error("Gemini 번역 실패");
 }
 
 async function translateChunkWithProviders(
@@ -267,11 +336,12 @@ async function translateChunkWithProviders(
     call: () => callOllamaTranslate(chunkTitles),
   };
   const cloudProviders = [
-    { hasKey: !!serverEnv("GROQ_API_KEY"), call: () => callGroqTranslate(chunkTitles) },
+    { hasKey: !!serverEnv("DEEPL_API_KEY")?.trim(), call: () => callDeepLTranslate(chunkTitles) },
     { hasKey: !!serverEnv("GEMINI_API_KEY"), call: () => callGeminiTranslate(chunkTitles) },
+    { hasKey: !!serverEnv("GROQ_API_KEY"), call: () => callGroqTranslate(chunkTitles) },
   ];
-  // 기본값은 번역 품질·속도가 검증된 Groq -> Gemini -> Ollama(로컬 비상 폴백) 순으로 호출한다.
-  // 로컬 Ollama를 최우선으로 쓰고 싶으면 OLLAMA_TRANSLATE_PRIORITY=primary를 설정하면 된다.
+  // 기본값은 번역 특화 DeepL(키 설정 시) -> 초고속 Gemini Flash-Lite/Flash -> Groq GPT-OSS 120B -> Ollama 순.
+  // 로컬 Ollama(translategemma 등)를 최우선으로 쓰고 싶으면 OLLAMA_TRANSLATE_PRIORITY=primary를 설정하면 된다.
   const preferOllama = serverEnv("OLLAMA_TRANSLATE_PRIORITY")?.toLowerCase() === "primary";
   const providers = preferOllama ? [ollamaProvider, ...cloudProviders] : [...cloudProviders, ollamaProvider];
 

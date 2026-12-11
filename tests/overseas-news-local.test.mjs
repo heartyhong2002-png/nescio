@@ -2,8 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildLocalMediaKeywords, matchesLocalMediaArticle } from "../src/lib/local-media-feeds.ts";
 import {
+  hasDeepLUnsupportedScript,
   needsKoreanTranslation,
   parseTranslationBatch,
+  resolveDeepLEndpoint,
   translateOverseasNewsTitles,
 } from "../src/lib/news-translator.ts";
 
@@ -98,4 +100,19 @@ test("translateOverseasNewsTitles translates non-Korean items, caches results, a
   assert.equal(failing.length, 1);
   assert.equal(failing[0].title, "贵州茅台_fail_test_3");
   assert.equal(failing[0].translatedTitle, undefined);
+});
+
+test("DeepL 엔드포인트 분기(:fx 무료 vs 유료) 및 미지원 스크립트(태국어/베트남어) 우회가 정확히 동작한다", () => {
+  assert.equal(resolveDeepLEndpoint("abc-123:fx"), "https://api-free.deepl.com/v2/translate");
+  assert.equal(resolveDeepLEndpoint("abc-123-pro"), "https://api.deepl.com/v2/translate");
+  assert.equal(
+    resolveDeepLEndpoint("abc-123:fx", "https://custom.deepl.local/v2/translate"),
+    "https://custom.deepl.local/v2/translate",
+  );
+
+  // 영문·일문·중문·독일어·프랑스어는 DeepL 지원
+  assert.equal(hasDeepLUnsupportedScript(["AstraZeneca rallies", "トヨタ、5000億円投資", "SAP steigert Umsatz"]), false);
+  // 태국어·베트남어 고유 성조는 다국어 LLM으로 우회
+  assert.equal(hasDeepLUnsupportedScript(["PTT เผยกำไรไตรมาส 3"]), true);
+  assert.equal(hasDeepLUnsupportedScript(["Cổ phiếu Vingroup tăng trần"]), true);
 });
