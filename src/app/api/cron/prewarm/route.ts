@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
+import { readSharedCache, writeSharedCache } from "@/lib/ai-shared-cache";
 import {
   analyzeGeopolitics,
-  hasFreshGeopoliticsCache,
   VALID_GEOPOLITICS_COUNTRIES,
 } from "@/lib/geopolitics-analyzer";
 import {
@@ -38,8 +38,16 @@ export async function GET(request: Request) {
   const startedAt = Date.now();
 
   try {
-    const morningPromise = getMorningBriefing([])
-      .then((res) => ({ ok: true, source: res.source }))
+    const morningPromise = getMorningBriefing([], "general")
+      .then(async (res) => {
+        if (res.source === "ai") {
+          await writeSharedCache("morning:v1:general:default", res, {
+            ttlMs: 30 * 60 * 1000,
+            staleTtlMs: 12 * 60 * 60 * 1000,
+          });
+        }
+        return { ok: true, source: res.source };
+      })
       .catch(() => ({ ok: false, source: "error" as const }));
 
     const countryResults: Array<{ country: string; status: "warmed" | "cached" | "failed"; source?: string }> = [];
@@ -48,7 +56,8 @@ export async function GET(request: Request) {
       const batch = VALID_GEOPOLITICS_COUNTRIES.slice(i, i + BATCH_SIZE);
       const settled = await Promise.allSettled(
         batch.map(async (country) => {
-          if (hasFreshGeopoliticsCache(country)) {
+          const existing = await readSharedCache(`geopolitics:v1:${country}`);
+          if (existing && existing.status === "fresh") {
             return { country, status: "cached" as const };
           }
           const [snapshot, news] = await Promise.all([
@@ -56,6 +65,13 @@ export async function GET(request: Request) {
             fetchCountryPoliticalNews(country, 15),
           ]);
           const briefing = await analyzeGeopolitics(country, snapshot, news);
+          if (briefing.analysisSource !== "rule") {
+            await writeSharedCache(
+              `geopolitics:v1:${country}`,
+              { snapshot, briefing },
+              { ttlMs: 60 * 60 * 1000, staleTtlMs: 24 * 60 * 60 * 1000 },
+            );
+          }
           return {
             country,
             status: "warmed" as const,

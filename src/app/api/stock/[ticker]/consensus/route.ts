@@ -1,5 +1,6 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import YahooFinance from "yahoo-finance2";
+import { readSharedCache, writeSharedCache } from "@/lib/ai-shared-cache";
 import { scrapeAnalystReports } from "@/lib/consensus-scraper";
 import {
   analyzeConsensus,
@@ -324,6 +325,25 @@ export async function GET(request: Request, context: { params: Promise<{ ticker:
         return NextResponse.json(cached.data);
       }
 
+      const l2Cached = await readSharedCache<StockConsensus>(cacheKey);
+      if (l2Cached) {
+        cache.set(cacheKey, { data: l2Cached.payload, expiry: now + 30 * 60 * 1000 });
+        if (l2Cached.status === "stale") {
+          after(() =>
+            fetchOverseasConsensus(normalized, persona)
+              .then((fresh) => {
+                cache.set(cacheKey, { data: fresh, expiry: Date.now() + 30 * 60 * 1000 });
+                return writeSharedCache(cacheKey, fresh, {
+                  ttlMs: 30 * 60 * 1000,
+                  staleTtlMs: 12 * 60 * 60 * 1000,
+                });
+              })
+              .catch(() => {}),
+          );
+        }
+        return NextResponse.json(l2Cached.payload);
+      }
+
       if (inFlightPromises.has(cacheKey)) {
         try {
           const data = await inFlightPromises.get(cacheKey);
@@ -337,6 +357,12 @@ export async function GET(request: Request, context: { params: Promise<{ ticker:
         try {
           const data = await fetchOverseasConsensus(normalized, persona);
           cache.set(cacheKey, { data, expiry: Date.now() + 30 * 60 * 1000 });
+          if (data.aiAnalysis) {
+            await writeSharedCache(cacheKey, data, {
+              ttlMs: 30 * 60 * 1000,
+              staleTtlMs: 12 * 60 * 60 * 1000,
+            });
+          }
           return data;
         } finally {
           inFlightPromises.delete(cacheKey);
@@ -379,6 +405,12 @@ export async function GET(request: Request, context: { params: Promise<{ ticker:
       return NextResponse.json(cached.data);
     }
 
+    const l2Cached = await readSharedCache<StockConsensus>(cacheKey);
+    if (l2Cached) {
+      cache.set(cacheKey, { data: l2Cached.payload, expiry: now + 30 * 60 * 1000 });
+      return NextResponse.json(l2Cached.payload);
+    }
+
     if (inFlightPromises.has(cacheKey)) {
       try {
         const data = await inFlightPromises.get(cacheKey);
@@ -404,6 +436,12 @@ export async function GET(request: Request, context: { params: Promise<{ ticker:
         };
         
         cache.set(cacheKey, { data, expiry: Date.now() + 30 * 60 * 1000 }); // 30 min TTL
+        if (data.aiAnalysis) {
+          await writeSharedCache(cacheKey, data, {
+            ttlMs: 30 * 60 * 1000,
+            staleTtlMs: 12 * 60 * 60 * 1000,
+          });
+        }
         return data;
       } finally {
         inFlightPromises.delete(cacheKey);

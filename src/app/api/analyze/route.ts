@@ -1,4 +1,5 @@
 import { after, NextResponse } from "next/server";
+import { readSharedCache, writeSharedCache } from "@/lib/ai-shared-cache";
 import { requireAuth } from "@/lib/require-auth";
 import { serverEnv, resolveGroqModel, resolveGeminiModel } from "@/lib/server-env";
 import { getPriceForTicker } from "@/lib/krx";
@@ -1076,6 +1077,21 @@ export async function POST(request: Request) {
           }
         }
       }
+
+      // 개인 영속 캐시가 없으면 Supabase 공용 캐시(L2, 모든 사용자/인스턴스 공유)를 확인한다.
+      const l2Shared = await readSharedCache<AnalysisResponseData>(sharedCacheKey);
+      if (l2Shared && !isRuleBasedFallbackBriefing(l2Shared.payload.briefing)) {
+        const entryState = l2Shared.status;
+        ANALYSIS_CACHE.set(sharedCacheKey, {
+          data: l2Shared.payload,
+          expiresAt: Date.now() + (entryState === "fresh" ? ANALYSIS_CACHE_TTL_MS : 30_000),
+          state: entryState,
+        });
+        if (entryState === "stale") {
+          after(() => refreshInBackground(auth.user.id, name, tickerKey, tone, sharedCacheKey));
+        }
+        return cachedResponse(l2Shared.payload, `shared-db-${entryState}`);
+      }
     }
 
     const { ok, retryAfterMs } = rateLimit(`analyze:${clientIp(request)}`, RATE_LIMIT.limit, RATE_LIMIT.windowMs);
@@ -1113,11 +1129,17 @@ export async function POST(request: Request) {
       };
       ANALYSIS_CACHE.set(cacheKey, freshEntry);
       ANALYSIS_CACHE.set(sharedCacheKey, freshEntry);
-      after(() =>
-        saveAnalysisForUser(auth.user.id, tickerKey, name, responseData).catch((error) => {
-          console.warn("[analyze] 영속 캐시 저장 실패:", error);
-        }),
-      );
+      after(async () => {
+        await Promise.allSettled([
+          saveAnalysisForUser(auth.user.id, tickerKey, name, responseData).catch((error) => {
+            console.warn("[analyze] 영속 캐시 저장 실패:", error);
+          }),
+          writeSharedCache(sharedCacheKey, responseData, {
+            ttlMs: ANALYSIS_CACHE_TTL_MS,
+            staleTtlMs: 6 * 60 * 60 * 1000,
+          }),
+        ]);
+      });
     }
     return cachedResponse(responseData, isRuleBasedFallbackBriefing(responseData.briefing) ? "fallback" : "generated");
   } catch (error) {

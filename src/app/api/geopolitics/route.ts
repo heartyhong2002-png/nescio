@@ -1,4 +1,5 @@
 import { after, NextResponse } from "next/server";
+import { readSharedCache, writeSharedCache } from "@/lib/ai-shared-cache";
 import {
   analyzeGeopolitics,
   COUNTRY_META,
@@ -12,6 +13,7 @@ import {
   fetchCountryMarketSnapshot,
   fetchCountryPoliticalNews,
 } from "@/lib/geopolitics-data";
+import type { GeopoliticsMarketSnapshot } from "@/lib/geopolitics-types";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { maskApiError, parseTickerList } from "@/lib/security";
 
@@ -21,6 +23,33 @@ export const dynamic = "force-dynamic";
 const RATE_LIMIT_PER_MIN = 15;
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const PRIORITY_PREWARM_COUNTRIES: readonly CountryKey[] = ["US", "KR", "CN", "JP"];
+const GEO_CACHE_TTL_MS = 60 * 60 * 1000; // 60분 fresh
+const GEO_STALE_TTL_MS = 24 * 60 * 60 * 1000; // 24시간 SWR
+
+interface GeopoliticsCachedPayload {
+  snapshot: GeopoliticsMarketSnapshot;
+  briefing: GeopoliticsBriefing;
+}
+
+function geoSharedCacheKey(country: CountryKey): string {
+  return `geopolitics:v1:${country}`;
+}
+
+async function computeAndPersistGeopolitics(country: CountryKey): Promise<GeopoliticsCachedPayload> {
+  const [snapshot, news] = await Promise.all([
+    fetchCountryMarketSnapshot(country),
+    fetchCountryPoliticalNews(country, 15),
+  ]);
+  const briefing = await analyzeGeopolitics(country, snapshot, news);
+  const payload: GeopoliticsCachedPayload = { snapshot, briefing };
+  if (briefing.analysisSource !== "rule") {
+    await writeSharedCache(geoSharedCacheKey(country), payload, {
+      ttlMs: GEO_CACHE_TTL_MS,
+      staleTtlMs: GEO_STALE_TTL_MS,
+    });
+  }
+  return payload;
+}
 
 function buildWatchlistImpactSummary(
   country: CountryKey,
@@ -82,12 +111,26 @@ export async function GET(request: Request) {
   }
 
   try {
-    const [snapshot, news] = await Promise.all([
-      fetchCountryMarketSnapshot(country),
-      fetchCountryPoliticalNews(country, 15),
-    ]);
+    const cached = await readSharedCache<GeopoliticsCachedPayload>(geoSharedCacheKey(country));
+    let snapshot: GeopoliticsMarketSnapshot;
+    let briefing: GeopoliticsBriefing;
 
-    const briefing = await analyzeGeopolitics(country, snapshot, news);
+    if (cached) {
+      snapshot = cached.payload.snapshot;
+      briefing = cached.payload.briefing;
+      if (cached.status === "stale") {
+        after(() =>
+          computeAndPersistGeopolitics(country).catch(() => {
+            /* SWR 백그라운드 갱신 실패 무시 */
+          }),
+        );
+      }
+    } else {
+      const fresh = await computeAndPersistGeopolitics(country);
+      snapshot = fresh.snapshot;
+      briefing = fresh.briefing;
+    }
+
     const watchlistImpact = buildWatchlistImpactSummary(country, watchlistTickers, briefing);
 
     // 아직 캐시되지 않은 주요국 1곳을 응답 후 백그라운드에서 조용히 사전 워밍한다.
@@ -95,17 +138,11 @@ export async function GET(request: Request) {
       (candidate) => candidate !== country && !hasFreshGeopoliticsCache(candidate),
     );
     if (nextPrewarmTarget) {
-      after(async () => {
-        try {
-          const [nextSnapshot, nextNews] = await Promise.all([
-            fetchCountryMarketSnapshot(nextPrewarmTarget),
-            fetchCountryPoliticalNews(nextPrewarmTarget, 15),
-          ]);
-          await analyzeGeopolitics(nextPrewarmTarget, nextSnapshot, nextNews);
-        } catch {
-          // 백그라운드 워밍 실패는 무시
-        }
-      });
+      after(() =>
+        computeAndPersistGeopolitics(nextPrewarmTarget).catch(() => {
+          /* 백그라운드 워밍 실패 무시 */
+        }),
+      );
     }
 
     return NextResponse.json(
