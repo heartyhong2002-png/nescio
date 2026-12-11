@@ -440,7 +440,10 @@ function LoginContent() {
         </div>
         </div>
         <div className="muted" style={{ fontSize: 12, textAlign: "center" }}>
-          시세·종목·정세·공모주는 로그인 없이도 바로 볼 수 있어요.
+          시세·종목·정세·공모주는 로그인 없이도 바로 볼 수 있어요. ·{" "}
+          <Link href="/privacy" style={{ color: "var(--ink-soft)", textDecoration: "underline" }}>
+            개인정보처리방침
+          </Link>
         </div>
       </div>
     </main>
