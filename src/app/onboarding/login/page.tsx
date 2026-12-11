@@ -21,7 +21,7 @@ function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const nextPath = resolveSafeNext(searchParams.get("next"));
-  const { sendEmailOtp, verifyEmailOtp, signIn, signUp } = useAuth();
+  const { sendEmailOtp, verifyEmailOtp, signInWithGoogle, signIn, signUp } = useAuth();
   const [mode, setMode] = useState<AuthMode>("otp");
   const [email, setEmail] = useState("");
   const [otpCode, setOtpCode] = useState("");
@@ -111,6 +111,17 @@ function LoginContent() {
     await routeAfterSignIn();
   }
 
+  async function handleGoogleSignIn() {
+    setError("");
+    setNotice("");
+    setSubmitting(true);
+    const { error: googleError } = await signInWithGoogle(nextPath);
+    if (googleError) {
+      setSubmitting(false);
+      setError(googleError);
+    }
+  }
+
   async function handlePasswordSubmit(event: FormEvent) {
     event.preventDefault();
     if (!email.trim() || !password.trim()) {
@@ -174,14 +185,122 @@ function LoginContent() {
       : "기존 이메일·비밀번호 계정이 있다면 아래에서 로그인할 수 있어요.";
 
   return (
-    <main className="page">
-      <div className="flow flow-center">
-        <div className="title-lg" style={{ margin: "16px 0 8px", alignSelf: "flex-start" }}>
-          {title}
-        </div>
-        <p className="muted" style={{ fontSize: 14, marginBottom: 24, alignSelf: "flex-start", lineHeight: 1.55 }}>
-          {subtitle}
-        </p>
+    <main className="page intelligence-page" style={{ minHeight: "100dvh", display: "flex", alignItems: "center", justifyContent: "center", padding: "32px 16px" }}>
+      <div style={{ width: "100%", maxWidth: 440, display: "flex", flexDirection: "column", gap: 18 }}>
+        <Link
+          href="/"
+          style={{
+            alignSelf: "flex-start",
+            fontSize: 13,
+            fontWeight: 600,
+            color: "var(--intel-accent-text, #c4b5fd)",
+            textDecoration: "none",
+          }}
+        >
+          ← 로그인 없이 홈 둘러보기
+        </Link>
+
+        <div
+          style={{
+            background: "var(--surface)",
+            border: "1px solid var(--line)",
+            borderRadius: 20,
+            padding: "30px 26px",
+            display: "flex",
+            flexDirection: "column",
+            gap: 16,
+          }}
+        >
+          <div>
+            <div style={{ fontSize: 12, fontWeight: 700, color: "var(--intel-accent-text, #c4b5fd)", marginBottom: 6 }}>
+              nescio · 3초 로그인
+            </div>
+            <h1 style={{ fontSize: 22, fontWeight: 700, lineHeight: 1.35, color: "var(--ink)", margin: 0 }}>
+              {title}
+            </h1>
+            <p className="muted" style={{ fontSize: 13.5, marginTop: 8, lineHeight: 1.55 }}>
+              {subtitle}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void handleGoogleSignIn()}
+            disabled={submitting}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 10,
+              width: "100%",
+              padding: "12px 16px",
+              borderRadius: 12,
+              border: "1px solid rgba(255,255,255,0.12)",
+              background: "#f7f8fc",
+              color: "#171a23",
+              fontSize: 14,
+              fontWeight: 700,
+              cursor: submitting ? "default" : "pointer",
+            }}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.5c-.3 1.5-1.1 2.7-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.7Z" />
+              <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.7-5H1.3v3.1C3.3 21.4 7.3 24 12 24Z" />
+              <path fill="#FBBC05" d="M5.3 14.3c-.2-.7-.4-1.5-.4-2.3s.2-1.6.4-2.3V6.6H1.3C.5 8.2 0 10 0 12s.5 3.8 1.3 5.4l4-3.1Z" />
+              <path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C17.9 1.2 15.2 0 12 0 7.3 0 3.3 2.6 1.3 6.6l4 3.1c.9-2.9 3.6-4.9 6.7-4.9Z" />
+            </svg>
+            Google로 3초 만에 시작하기
+          </button>
+
+          <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 12, color: "var(--muted)" }}>
+            <span style={{ flex: 1, height: 1, background: "var(--line)" }} />
+            <span>또는 이메일로 계속하기</span>
+            <span style={{ flex: 1, height: 1, background: "var(--line)" }} />
+          </div>
+
+          <div
+            role="tablist"
+            aria-label="로그인 방식 선택"
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(3, 1fr)",
+              gap: 4,
+              padding: 4,
+              borderRadius: 12,
+              background: "var(--bg)",
+            }}
+          >
+            {(
+              [
+                ["otp", "이메일 코드"],
+                ["password-login", "비밀번호"],
+                ["password-signup", "회원가입"],
+              ] as const
+            ).map(([key, label]) => {
+              const active = mode === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => switchMode(key)}
+                  style={{
+                    padding: "8px 6px",
+                    borderRadius: 9,
+                    border: "none",
+                    background: active ? "var(--surface)" : "transparent",
+                    color: active ? "var(--ink)" : "var(--muted)",
+                    fontSize: 12.5,
+                    fontWeight: active ? 700 : 500,
+                    cursor: "pointer",
+                  }}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
 
         {mode === "otp" && !otpSent && (
           <form onSubmit={handleSendOtp} style={{ display: "flex", flexDirection: "column", gap: 12, width: "100%", marginBottom: 18 }}>
@@ -318,6 +437,10 @@ function LoginContent() {
               </div>
             </>
           )}
+        </div>
+        </div>
+        <div className="muted" style={{ fontSize: 12, textAlign: "center" }}>
+          시세·종목·정세·공모주는 로그인 없이도 바로 볼 수 있어요.
         </div>
       </div>
     </main>

@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import AppShell from "@/components/AppShell";
 import CompanyLogo from "@/components/CompanyLogo";
@@ -21,7 +20,16 @@ import { useAuth, useOnboarded, useWatchlist } from "@/lib/storage";
 import { Currency, MarketIndex, Stock } from "@/lib/types";
 import { useLiveWatchlistPrices } from "@/lib/use-live-prices";
 
-type SummaryItem = Stock & { close: number | null; changeRate: number | null; newsCount: number | null; currency?: Currency };
+const FEATURED_EXPLORE_STOCKS: (Stock & { currency: Currency; tagline: string })[] = [
+  { ticker: "005930", name: "삼성전자", market: "KOSPI", currency: "KRW", tagline: "국내 대표 반도체 · HBM" },
+  { ticker: "000660", name: "SK하이닉스", market: "KOSPI", currency: "KRW", tagline: "AI 메모리 · HBM 핵심주" },
+  { ticker: "NVDA", name: "엔비디아", market: "NASDAQ", currency: "USD", tagline: "글로벌 AI GPU 대장주" },
+  { ticker: "AAPL", name: "애플", market: "NASDAQ", currency: "USD", tagline: "온디바이스 AI · 빅테크" },
+  { ticker: "ASML.AS", name: "ASML 홀딩", market: "AMS", currency: "EUR", tagline: "EUV 노광장비 독점 기업" },
+  { ticker: "AZN.L", name: "아스트라제네카", market: "LSE", currency: "GBP", tagline: "영국 글로벌 제약 · 바이오" },
+];
+
+type SummaryItem = Stock & { close: number | null; changeRate: number | null; newsCount: number | null; currency?: Currency; tagline?: string };
 
 function referenceFromChangeRate(price: number, changeRate: number) {
   return price / (1 + changeRate / 100);
@@ -341,9 +349,8 @@ function MarketAiComment({ comment, loading }: { comment: string | null; loading
 }
 
 export default function HomePage() {
-  const router = useRouter();
   const { user, loading: authLoading } = useAuth();
-  const { onboarded, loading } = useOnboarded();
+  const { onboarded, loading: profileLoading } = useOnboarded();
   const { watchlist, remove, loading: watchlistLoading } = useWatchlist();
   const [items, setItems] = useState<SummaryItem[] | null>(() => {
     if (typeof window === "undefined") return null;
@@ -354,59 +361,84 @@ export default function HomePage() {
       return null;
     }
   });
+  const [guestPrices, setGuestPrices] = useState<Record<string, { close: number; changeRate: number; currency?: Currency }>>({});
   const [error, setError] = useState("");
   const [regionTab, setRegionTab] = useState<MarketRegionTab>("KR");
   const [watchlistCountry, setWatchlistCountry] = useState<CountryCode>("ALL");
   const { indices, comment, commentLoading, domesticLoading, overseasLoading } = useMarketIndices();
-  const liveTickers = watchlist.map((stock) => stock.ticker);
+
+  const isGuestExplore = !authLoading && (!user || watchlist.length === 0);
+  const displayStocks: (Stock & { currency?: Currency; tagline?: string })[] = useMemo(
+    () => (watchlist.length > 0 ? watchlist : FEATURED_EXPLORE_STOCKS),
+    [watchlist],
+  );
+  const liveTickers = useMemo(() => displayStocks.map((stock) => stock.ticker), [displayStocks]);
   const livePrices = useLiveWatchlistPrices(liveTickers);
 
   useEffect(() => {
     if (authLoading) return;
-    if (!user) {
-      router.replace("/onboarding/login");
-      return;
-    }
-    if (!loading && !onboarded) {
-      router.replace("/onboarding/persona");
-    }
-  }, [authLoading, user, loading, onboarded, router]);
-
-  useEffect(() => {
-    if (watchlist.length === 0) return;
     let cancelled = false;
-    (async () => {
-      setError("");
-      try {
-        const res = await fetch("/api/watchlist-summary", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ stocks: watchlist }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "관심종목 요약을 불러오지 못했습니다.");
-        if (!cancelled) {
-          setItems(data.items);
-          try {
-            window.sessionStorage.setItem("nescio.watchlist-summary-v1", JSON.stringify(data.items));
-          } catch {
-            // ignore
+
+    // 로그인 사용자 + 관심종목 보유 시 기존 뉴스건수 포함 요약 API 호출
+    if (user && watchlist.length > 0) {
+      (async () => {
+        setError("");
+        try {
+          const res = await fetch("/api/watchlist-summary", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ stocks: watchlist }),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || "관심종목 요약을 불러오지 못했습니다.");
+          if (!cancelled) {
+            setItems(data.items);
+            try {
+              window.sessionStorage.setItem("nescio.watchlist-summary-v1", JSON.stringify(data.items));
+            } catch {
+              // ignore
+            }
           }
+        } catch (err) {
+          if (!cancelled) setItems((prev) => prev ?? []);
+          if (!cancelled) setError(err instanceof Error ? err.message : "관심종목 요약을 불러오지 못했습니다.");
         }
-      } catch (err) {
-        if (!cancelled) setItems((prev) => prev ?? []);
-        if (!cancelled) setError(err instanceof Error ? err.message : "관심종목 요약을 불러오지 못했습니다.");
-      }
-    })();
+      })();
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    // 비로그인 게스트 또는 관심종목 미등록 상태: 공개 /api/prices로 즉시 시세 조회
+    const tickersParam = displayStocks.map((s) => s.ticker).join(",");
+    if (!tickersParam) return;
+    fetch(`/api/prices?tickers=${encodeURIComponent(tickersParam)}`)
+      .then(async (res) => {
+        const data = await res.json();
+        if (!cancelled && res.ok && data.prices && typeof data.prices === "object") {
+          setGuestPrices(data.prices);
+        }
+      })
+      .catch(() => {});
+
     return () => {
       cancelled = true;
     };
-  }, [watchlist]);
+  }, [authLoading, user, watchlist, displayStocks]);
 
-  const rows: SummaryItem[] = useMemo(
-    () => items ?? watchlist.map((stock) => ({ ...stock, close: null, changeRate: null, newsCount: null })),
-    [items, watchlist],
-  );
+  const rows: SummaryItem[] = useMemo(() => {
+    if (user && watchlist.length > 0 && items) return items;
+    return displayStocks.map((stock) => {
+      const p = guestPrices[stock.ticker];
+      return {
+        ...stock,
+        close: p?.close ?? null,
+        changeRate: p?.changeRate ?? null,
+        newsCount: null,
+        currency: p?.currency ?? stock.currency,
+      };
+    });
+  }, [user, watchlist.length, items, displayStocks, guestPrices]);
 
   const countryTabs = useMemo(() => {
     const counts = new Map<Exclude<CountryCode, "ALL">, number>();
@@ -420,8 +452,6 @@ export default function HomePage() {
     }));
   }, [rows]);
 
-  if (loading || !onboarded) return null;
-
   const newsAlerts = items?.filter((item) => (item.newsCount ?? 0) > 0).length ?? 0;
   const activeCountry: CountryCode =
     watchlistCountry === "ALL" || countryTabs.some((t) => t.code === watchlistCountry) ? watchlistCountry : "ALL";
@@ -429,7 +459,7 @@ export default function HomePage() {
     activeCountry === "ALL"
       ? rows
       : rows.filter((stock) => getStockCountry(stock.market, stock.ticker) === activeCountry);
-  const summaryLoading = items === null && watchlist.length > 0;
+  const summaryLoading = Boolean(user && watchlist.length > 0 && items === null);
 
   return (
     <AppShell variant="intelligence">
@@ -440,11 +470,80 @@ export default function HomePage() {
             <h1>오늘의 시장 흐름</h1>
           </div>
           <div className="dashboard-topbar-actions">
-            <Link href="/alerts" className="dashboard-alert-link">
-              새 뉴스 <strong>{newsAlerts}</strong>
-            </Link>
+            {user ? (
+              <Link href="/alerts" className="dashboard-alert-link">
+                새 뉴스 <strong>{newsAlerts}</strong>
+              </Link>
+            ) : (
+              <Link href="/onboarding/login" className="btn btn-primary" style={{ padding: "8px 16px", fontSize: 13, minHeight: "unset", height: "auto", borderRadius: 12 }}>
+                로그인 · 내 종목 저장
+              </Link>
+            )}
           </div>
         </div>
+
+        {/* 게스트 체험 배너 (Figma Screen 01 ExploreHeroStrip 동기화) */}
+        {!authLoading && !user && (
+          <section
+            aria-label="로그인 없이 바로 체험"
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 14,
+              padding: "14px 18px",
+              borderRadius: 16,
+              background: "var(--surface)",
+              border: "1px solid var(--intel-accent-border, rgba(167, 139, 250, 0.28))",
+            }}
+          >
+            <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
+              <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.06em", color: "var(--intel-accent-text, #c4b5fd)" }}>
+                EXPLORE FIRST · 로그인 없이 바로 체험
+              </div>
+              <div style={{ fontSize: 14, fontWeight: 500, color: "var(--ink)" }}>
+                삼성전자 · 엔비디아 · ASML을 눌러 오늘 움직인 이유와 CEO 카드를 바로 확인해 보세요.
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 2 }}>
+                <Link href="/geopolitics" className="country-filter-pill" style={{ padding: "5px 12px", fontSize: 12 }}>
+                  🌍 8개국 정세
+                </Link>
+                <Link href="/compare" className="country-filter-pill" style={{ padding: "5px 12px", fontSize: 12 }}>
+                  ⚖️ 종목 비교
+                </Link>
+                <Link href="/ipo" className="country-filter-pill" style={{ padding: "5px 12px", fontSize: 12 }}>
+                  🆕 공모주 성적표
+                </Link>
+              </div>
+            </div>
+            <Link href="/onboarding/login" className="btn btn-primary" style={{ padding: "10px 16px", fontSize: 13, minHeight: "unset", height: "auto", borderRadius: 12, whiteSpace: "nowrap" }}>
+              3초 로그인하기 →
+            </Link>
+          </section>
+        )}
+
+        {!authLoading && user && !profileLoading && !onboarded && (
+          <section
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 12,
+              padding: "12px 16px",
+              borderRadius: 14,
+              background: "var(--surface)",
+              border: "1px solid var(--line)",
+            }}
+          >
+            <span style={{ fontSize: 13, color: "var(--ink-soft)" }}>
+              투자 성향을 설정하면 내 눈높이에 맞춘 브리핑을 받아볼 수 있어요.
+            </span>
+            <Link href="/onboarding/persona" className="intel-card-link" style={{ whiteSpace: "nowrap" }}>
+              성향 설정 →
+            </Link>
+          </section>
+        )}
 
         {error && <div className="error-box">{error}</div>}
 
@@ -461,11 +560,11 @@ export default function HomePage() {
           <MorningBriefingCard tickers={liveTickers} />
         </section>
 
-        {/* 2단: 내 관심종목 리스트 */}
-        <section className="dashboard-tier" aria-label="내 관심종목">
+        {/* 2단: 오늘의 주목 종목 · 내 관심종목 리스트 */}
+        <section className="dashboard-tier" aria-label="오늘의 주목 종목과 내 관심종목">
           <div className="dashboard-section-heading">
             <div>
-              <h2>내 관심종목</h2>
+              <h2>{user && watchlist.length > 0 ? "내 관심종목" : "오늘의 주목 종목"}</h2>
               <small>로고와 종목을 누르면 오늘 움직인 이유와 CEO 소개를 바로 볼 수 있어요</small>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
@@ -473,12 +572,12 @@ export default function HomePage() {
                 종목 비교
               </Link>
               <Link href="/watchlist/add" className="intel-card-link">
-                관리 ({watchlist.length}) →
+                {user ? `관리 (${watchlist.length}) →` : "전체 종목 →"}
               </Link>
             </div>
           </div>
 
-          {watchlistLoading ? (
+          {user && watchlistLoading ? (
             <div className="dashboard-watchlist">
               <div style={{ padding: 20, display: "grid", gap: 12 }}>
                 <div className="skeleton" style={{ height: 52, borderRadius: 12 }} />
@@ -486,10 +585,6 @@ export default function HomePage() {
                 <div className="skeleton" style={{ height: 52, borderRadius: 12 }} />
               </div>
             </div>
-          ) : watchlist.length === 0 ? (
-            <Link href="/watchlist/add" className="placeholder-box" style={{ padding: 36, fontSize: 14 }}>
-              아직 담은 종목이 없어요. 눌러서 관심종목을 담아보세요 →
-            </Link>
           ) : (
             <>
               {countryTabs.length > 2 && (
@@ -527,7 +622,9 @@ export default function HomePage() {
                     ? "시세 확인 중"
                     : stock.newsCount !== null && stock.newsCount > 0
                       ? `오늘 뉴스 ${stock.newsCount}건 · ${getMarketBadgeLabel(stock.market, stock.ticker)}`
-                      : `${getMarketBadgeLabel(stock.market, stock.ticker)} · ${stock.ticker}`;
+                      : stock.tagline
+                        ? `${stock.tagline} · ${getMarketBadgeLabel(stock.market, stock.ticker)}`
+                        : `${getMarketBadgeLabel(stock.market, stock.ticker)} · ${stock.ticker}`;
 
                   return (
                     <div key={stock.ticker} className="dashboard-stock-row">
@@ -567,18 +664,47 @@ export default function HomePage() {
                           </div>
                         )}
                       </Link>
-                      <button
-                        type="button"
-                        className="watchlist-remove-btn"
-                        aria-label={`${stock.name} 관심종목에서 삭제`}
-                        onClick={() => remove(stock.ticker)}
-                      >
-                        ×
-                      </button>
+                      {user && watchlist.length > 0 && (
+                        <button
+                          type="button"
+                          className="watchlist-remove-btn"
+                          aria-label={`${stock.name} 관심종목에서 삭제`}
+                          onClick={() => remove(stock.ticker)}
+                        >
+                          ×
+                        </button>
+                      )}
                     </div>
                   );
                 })}
               </div>
+
+              {isGuestExplore && (
+                <div
+                  style={{
+                    marginTop: 10,
+                    padding: "12px 16px",
+                    borderRadius: 12,
+                    background: "var(--surface)",
+                    border: "1px solid var(--line)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 12,
+                    flexWrap: "wrap",
+                    fontSize: 13,
+                  }}
+                >
+                  <span className="muted">
+                    {user
+                      ? "아직 담은 관심종목이 없어 대표 종목을 보여드리고 있어요."
+                      : "로그인하면 나만의 관심종목을 저장하고 AI 원인 분석을 바로 받아볼 수 있어요."}
+                  </span>
+                  <Link href={user ? "/watchlist/add" : "/onboarding/login"} className="intel-card-link">
+                    {user ? "관심종목 담기 →" : "관심종목 저장하기 →"}
+                  </Link>
+                </div>
+              )}
             </>
           )}
         </section>

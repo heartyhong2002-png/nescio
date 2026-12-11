@@ -72,6 +72,7 @@ CSS 기준: [`src/app/globals.css`](../src/app/globals.css) (`.intelligence-page
 | `7:721` | `Screen 05 / IPO Calendar & AI Verdict (1440px)` | `1440×614` | `/ipo` ([`src/app/ipo/page.tsx`](../src/app/ipo/page.tsx)) |
 | `7:843` | `Screen 06 / Global Macro & FX (1440px)` | `1440×614` | `/exchange-rates` ([`src/app/exchange-rates/page.tsx`](../src/app/exchange-rates/page.tsx)) |
 | `7:974` | `Screen 07 / Alerts & Calendar (1440px)` | `1440×614` | `/alerts` ([`src/app/alerts/page.tsx`](../src/app/alerts/page.tsx)) |
-| `5:455` | `Mobile 01 / Home (390px)` | `390×411` | `/` (Mobile) |
+| `11:958` | `Screen 08 / Login & Soft-Gate (1440px)` | `1440×760` | `/onboarding/login` ([`src/app/onboarding/login/page.tsx`](../src/app/onboarding/login/page.tsx)) |
+| `5:455` | `Mobile 01 / Home (390px)` | `390×516` | `/` (Mobile, Explore-first) |
 | `5:523` | `Mobile 02 / Stock Profile IP (390px)` | `390×454` | `/stock/[ticker]` (Mobile) |
 | `5:595` | `Mobile 03 / Geopolitics Russia RU (390px)` | `390×523` | `/geopolitics` (Mobile) |

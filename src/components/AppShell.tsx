@@ -78,9 +78,9 @@ function IntelligenceSidebar() {
         <span className="workspace-brief-action">가격 알림 확인 <span aria-hidden="true">→</span></span>
       </Link>
 
-      <Link href="/my" className="workspace-profile">
-        <span className="workspace-avatar" aria-hidden="true">{user?.email?.slice(0, 1).toUpperCase() ?? "N"}</span>
-        <span className="workspace-profile-copy"><strong>{loading ? "계정 확인 중" : user?.email?.split("@")[0] ?? "내 계정"}</strong><small>{user ? "개인 투자자" : "로그인 및 설정"}</small></span>
+      <Link href={user ? "/my" : "/onboarding/login"} className="workspace-profile">
+        <span className="workspace-avatar" aria-hidden="true">{user?.email?.slice(0, 1).toUpperCase() ?? "G"}</span>
+        <span className="workspace-profile-copy"><strong>{loading ? "계정 확인 중" : user?.email?.split("@")[0] ?? "게스트 둘러보기"}</strong><small>{user ? "개인 투자자" : "로그인하고 내 종목 저장"}</small></span>
         <span className="workspace-profile-chevron" aria-hidden="true">›</span>
       </Link>
     </aside>
@@ -97,6 +97,7 @@ const QUICK_SUGGESTIONS: Stock[] = [
 
 function IntelligenceTopbar() {
   const router = useRouter();
+  const { user, loading: authLoading } = useAuth();
   const wrapRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
@@ -261,11 +262,16 @@ function IntelligenceTopbar() {
       </div>
 
       <div className="workspace-topbar-actions">
-        <span className="workspace-market-status"><i /> 한국 · 미국 · 아시아</span>
+        <span className="workspace-market-status"><i /> 한국 · 미국 · 유럽 · 아시아</span>
         <Link href="/alerts" className="workspace-icon-link" aria-label="알림 및 일정">
           <WorkspaceIcon name="bell" />
           <i aria-hidden="true" />
         </Link>
+        {!authLoading && !user && (
+          <Link href="/onboarding/login" className="btn btn-primary" style={{ padding: "7px 14px", fontSize: 13, minHeight: "unset", height: "auto", borderRadius: 999 }}>
+            로그인
+          </Link>
+        )}
       </div>
     </header>
   );
