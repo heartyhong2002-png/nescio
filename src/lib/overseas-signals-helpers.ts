@@ -1,4 +1,4 @@
-import type { OverseasEarningsEvents, StockMultiSignals } from "./stock-signals";
+import type { OverseasEarningsEvents, PeerStockItem, StockMultiSignals } from "./stock-signals";
 import type { Currency } from "./types";
 
 // 주요 미국·아시아 섹터별 동종 업종(Peer) 매핑
@@ -247,6 +247,43 @@ export function extractOverseasEarningsAndEvents(
 }
 
 /**
+ * 타겟 종목과 동종업종(Peer)의 PER·PBR 멀티플을 비교해 AI 1차 프롬프트용 상대 밸류에이션 요약을 생성한다.
+ */
+export function buildPeerValuationComparison(
+  targetPer: number | null,
+  targetPbr: number | null,
+  peers: PeerStockItem[],
+): string | null {
+  const peerPers = peers.map((p) => p.per).filter((v): v is number => typeof v === "number" && Number.isFinite(v) && v > 0 && v < 300);
+  const peerPbrs = peers.map((p) => p.pbr).filter((v): v is number => typeof v === "number" && Number.isFinite(v) && v > 0 && v < 100);
+
+  const avg = (arr: number[]) => arr.reduce((a, b) => a + b, 0) / arr.length;
+  const r1 = (n: number) => Math.round(n * 10) / 10;
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+
+  const parts: string[] = [];
+  if (targetPer !== null && targetPer > 0 && targetPer < 300) {
+    if (peerPers.length > 0) {
+      const peerAvgPer = avg(peerPers);
+      const diffPct = Math.round(((targetPer - peerAvgPer) / peerAvgPer) * 100);
+      const stance = diffPct >= 10 ? `+${diffPct}% 할증` : diffPct <= -10 ? `${diffPct}% 할인` : "유사 수준";
+      parts.push(`PER ${r1(targetPer)}배 (업종 평균 ${r1(peerAvgPer)}배 대비 ${stance})`);
+    } else {
+      parts.push(`PER ${r1(targetPer)}배`);
+    }
+  }
+  if (targetPbr !== null && targetPbr > 0 && targetPbr < 100) {
+    if (peerPbrs.length > 0) {
+      const peerAvgPbr = avg(peerPbrs);
+      parts.push(`PBR ${r2(targetPbr)}배 (업종 평균 ${r2(peerAvgPbr)}배)`);
+    } else {
+      parts.push(`PBR ${r2(targetPbr)}배`);
+    }
+  }
+  return parts.length > 0 ? parts.join(", ") : null;
+}
+
+/**
  * 해외 종목 AI 1차 프롬프트용 6대 시그널 요약 텍스트를 생성한다.
  */
 export function formatOverseasSignalsForPrompt(s: StockMultiSignals): string {
@@ -261,6 +298,9 @@ export function formatOverseasSignalsForPrompt(s: StockMultiSignals): string {
           )
           .join(", ")}`
       : "";
+  const valuationText = s.sectorAndMacro.valuationComparison
+    ? ` | 상대 밸류에이션: ${s.sectorAndMacro.valuationComparison}`
+    : "";
   const lines: string[] = [
     `[해외 6대 다차원 시그널 (${s.ticker})]`,
     `1. 기관·거래량 수급: ${s.investorFlow.summary}`,
@@ -289,7 +329,7 @@ export function formatOverseasSignalsForPrompt(s: StockMultiSignals): string {
             .map((p) => `${p.name} ${p.changeRate !== null ? `${p.changeRate > 0 ? "+" : ""}${p.changeRate}%` : "—"}`)
             .join(", ")})`
         : ""
-    }${macroText}`,
+    }${macroText}${valuationText}`,
     `6. 리스크 체크: [${s.riskAndShort.statusLabel}] ${s.riskAndShort.summary}`,
   ];
   if (s.earningsAndEvents?.summary && s.earningsAndEvents.summary !== "집계된 실적 서프라이즈·예정 이벤트 없음") {

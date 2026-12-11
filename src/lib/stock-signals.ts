@@ -1,4 +1,5 @@
 import { scrapeAnalystReports } from "./consensus-scraper";
+import type { JpMarginSnapshot } from "./jp-margin";
 import { fetchKisRiskSnapshot } from "./kis";
 import { fetchMacroIndicators } from "./macro-data";
 import type { Currency } from "./types";
@@ -25,6 +26,8 @@ export type PeerStockItem = {
   name: string;
   closePrice: number | null;
   changeRate: number | null;
+  per?: number | null;
+  pbr?: number | null;
 };
 
 export type OverseasFlowSnapshot = {
@@ -55,6 +58,7 @@ export type StockMultiSignals = {
   currency?: Currency;
   overseasFlow?: OverseasFlowSnapshot | null;
   earningsAndEvents?: OverseasEarningsEvents | null;
+  jpMargin?: JpMarginSnapshot | null;
   // 1. 투자자별 수급 동향
   investorFlow: {
     foreignerHoldRatio: string | null;
@@ -113,6 +117,7 @@ export type StockMultiSignals = {
       value: string;
       changePercent: number | null;
     }>;
+    valuationComparison?: string | null;
     summary: string;
   };
   // 6. 신용·공매도·과열 리스크 시그널

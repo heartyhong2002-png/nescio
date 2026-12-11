@@ -2,7 +2,9 @@ import YahooFinance from "yahoo-finance2";
 import { fetchCnAnnouncements } from "./cn-disclosures";
 import { calculateOverseasConsensusScore } from "./consensus-types";
 import { fetchEastmoneyReports } from "./eastmoney-reports";
+import { fetchEuDisclosures } from "./eu-disclosures";
 import { formatPriceWithUnit } from "./format";
+import { fetchJpMarginBalance } from "./jp-margin";
 import { fetchMacroIndicators } from "./macro-data";
 import {
   fromYahooTicker,
@@ -14,6 +16,7 @@ import {
 } from "./overseas-stocks";
 import type { PeerStockItem, StockDisclosureItem, StockMultiSignals } from "./stock-signals";
 import {
+  buildPeerValuationComparison,
   calcRsi14FromCloses,
   extractOverseasEarningsAndEvents,
   formatOverseasSignalsForPrompt,
@@ -148,34 +151,52 @@ async function fetchOverseasTechnicals(normalized: string) {
   };
 }
 
-async function fetchOverseasPeers(normalized: string): Promise<PeerStockItem[]> {
+async function fetchOverseasPeersAndValuation(normalized: string): Promise<{
+  peers: PeerStockItem[];
+  targetPer: number | null;
+  targetPbr: number | null;
+}> {
+  const targetYahoo = toYahooTicker(normalized);
   const peerTickers = selectOverseasPeerTickers(normalized, 4);
-  if (peerTickers.length === 0) return [];
-
   const yahooPeers = peerTickers.map(toYahooTicker);
-  const quotes = await withTimeout(yahooFinance.quote(yahooPeers), null);
+  const quotes = await withTimeout(yahooFinance.quote([targetYahoo, ...yahooPeers]), null);
   const list = Array.isArray(quotes) ? quotes : quotes ? [quotes] : [];
   const nameMap = new Map(OVERSEAS_FEATURED_STOCKS.map((s) => [s.ticker, s.name]));
 
-  return list
-    .map((q) => {
-      const rec = q as Record<string, unknown>;
-      const rawSym = typeof rec.symbol === "string" ? rec.symbol : "";
-      if (!rawSym) return null;
-      const sym = fromYahooTicker(rawSym);
-      const rawPrice = finiteNum(rec.regularMarketPrice);
-      const recCurr = typeof rec.currency === "string" ? rec.currency : "";
-      const divisor = recCurr === "GBp" || recCurr === "GBX" || recCurr === "GBx" ? 100 : 1;
-      const closePrice = rawPrice !== null ? rawPrice / divisor : null;
-      const changeRateRaw = finiteNum(rec.regularMarketChangePercent);
-      return {
-        ticker: sym,
-        name: nameMap.get(sym) ?? (typeof rec.shortName === "string" ? rec.shortName : sym),
-        closePrice: closePrice !== null ? round2(closePrice) : null,
-        changeRate: changeRateRaw !== null ? round2(changeRateRaw) : null,
-      };
-    })
-    .filter((item): item is PeerStockItem => item !== null);
+  let targetPer: number | null = null;
+  let targetPbr: number | null = null;
+  const peers: PeerStockItem[] = [];
+
+  for (const q of list) {
+    const rec = q as Record<string, unknown>;
+    const rawSym = typeof rec.symbol === "string" ? rec.symbol : "";
+    if (!rawSym) continue;
+    const sym = fromYahooTicker(rawSym);
+    const per = finiteNum(rec.forwardPE) ?? finiteNum(rec.trailingPE);
+    const pbr = finiteNum(rec.priceToBook);
+
+    if (sym === normalized || rawSym.toUpperCase() === targetYahoo.toUpperCase()) {
+      targetPer = per !== null ? round1(per) : null;
+      targetPbr = pbr !== null ? round2(pbr) : null;
+      continue;
+    }
+
+    const rawPrice = finiteNum(rec.regularMarketPrice);
+    const recCurr = typeof rec.currency === "string" ? rec.currency : "";
+    const divisor = recCurr === "GBp" || recCurr === "GBX" || recCurr === "GBx" ? 100 : 1;
+    const closePrice = rawPrice !== null ? rawPrice / divisor : null;
+    const changeRateRaw = finiteNum(rec.regularMarketChangePercent);
+    peers.push({
+      ticker: sym,
+      name: nameMap.get(sym) ?? (typeof rec.shortName === "string" ? rec.shortName : sym),
+      closePrice: closePrice !== null ? round2(closePrice) : null,
+      changeRate: changeRateRaw !== null ? round2(changeRateRaw) : null,
+      per: per !== null ? round1(per) : null,
+      pbr: pbr !== null ? round2(pbr) : null,
+    });
+  }
+
+  return { peers, targetPer, targetPbr };
 }
 
 async function fetchYahooSignalModules(normalized: string): Promise<Record<string, unknown> | null> {
@@ -219,7 +240,7 @@ export async function fetchOverseasMultiSignals(ticker: string): Promise<StockMu
     const [
       technicals,
       summaryRes,
-      peers,
+      peerResult,
       macroData,
       tdnetItems,
       cnAnns,
@@ -229,10 +250,12 @@ export async function fetchOverseasMultiSignals(ticker: string): Promise<StockMu
       twRev,
       twDiv,
       secFilings,
+      euDisclosures,
+      jpMargin,
     ] = await Promise.all([
       fetchOverseasTechnicals(normalized),
       fetchYahooSignalModules(normalized),
-      fetchOverseasPeers(normalized),
+      fetchOverseasPeersAndValuation(normalized),
       withTimeout(fetchMacroIndicators(), []),
       fetchTdnetDisclosures(normalized, 5).catch(() => []),
       fetchCnAnnouncements(normalized, 5).catch(() => []),
@@ -242,7 +265,15 @@ export async function fetchOverseasMultiSignals(ticker: string): Promise<StockMu
       fetchTwseMonthlyRevenue(normalized).catch(() => null),
       fetchTwseDividend(normalized).catch(() => null),
       fetchSecEdgarFilings(normalized, 5).catch(() => []),
+      fetchEuDisclosures(normalized, undefined, 5).catch(() => []),
+      fetchJpMarginBalance(normalized).catch(() => null),
     ]);
+    const peers = peerResult.peers;
+    const valuationComparison = buildPeerValuationComparison(
+      peerResult.targetPer,
+      peerResult.targetPbr,
+      peers,
+    );
     const localBrokerReports =
       cnReports.length > 0
         ? cnReports
@@ -268,6 +299,7 @@ export async function fetchOverseasMultiSignals(ticker: string): Promise<StockMu
     if (institutionsPercentHeld !== null) flowSummaryParts.push(`기관 보유 비중 ${institutionsPercentHeld}%`);
     if (insidersPercentHeld !== null) flowSummaryParts.push(`내부자 비중 ${insidersPercentHeld}%`);
     if (shortPercentOfFloat !== null) flowSummaryParts.push(`공매도 비중 ${shortPercentOfFloat}%`);
+    if (jpMargin?.summary) flowSummaryParts.push(jpMargin.summary);
     if (technicals.volumeRatio20d !== null) {
       flowSummaryParts.push(`최근 거래량 20일 평균 대비 ${technicals.volumeRatio20d}배`);
     }
@@ -339,6 +371,9 @@ export async function fetchOverseasMultiSignals(ticker: string): Promise<StockMu
         category: sec.category,
         url: sec.url,
       });
+    }
+    for (const eu of euDisclosures) {
+      disclosureItems.push(eu);
     }
 
     // 3. 글로벌 컨센서스 & 현지 증권사 리포트
@@ -442,6 +477,21 @@ export async function fetchOverseasMultiSignals(ticker: string): Promise<StockMu
     if (shortPercentOfFloat !== null && shortPercentOfFloat >= 5) {
       checkpoints.push(`유통주식 대비 공매도 비중 ${shortPercentOfFloat}%`);
     }
+    if (jpMargin?.creditRatio !== null && jpMargin?.creditRatio !== undefined) {
+      if (jpMargin.creditRatio >= 5) {
+        checkpoints.push(`일본 신용배율 ${jpMargin.creditRatio}배 (매수잔고 부담)`);
+        if (status === "NORMAL") {
+          status = "CAUTION";
+          statusLabel = "신용매수 과열 주의";
+        }
+      } else if (jpMargin.creditRatio <= 1) {
+        checkpoints.push(`일본 신용배율 ${jpMargin.creditRatio}배 (대차매도 우위·숏커버 주시)`);
+        if (status === "NORMAL") {
+          status = "SHORT_COVER_WATCH";
+          statusLabel = "숏커버링 주시";
+        }
+      }
+    }
 
     const result: StockMultiSignals = {
       ticker: normalized,
@@ -449,6 +499,7 @@ export async function fetchOverseasMultiSignals(ticker: string): Promise<StockMu
       isOverseas: true,
       currency,
       earningsAndEvents: extractOverseasEarningsAndEvents(summaryRes),
+      jpMargin,
       overseasFlow: {
         institutionsPercentHeld,
         insidersPercentHeld,
@@ -499,6 +550,7 @@ export async function fetchOverseasMultiSignals(ticker: string): Promise<StockMu
         peerAvgChangeRate,
         relativeStatus,
         macroHighlights,
+        valuationComparison,
         summary: `${relativeStatus}${peerAvgChangeRate !== null ? ` (업종 평균 ${peerAvgChangeRate > 0 ? "+" : ""}${peerAvgChangeRate}%)` : ""}`,
       },
       riskAndShort: {
