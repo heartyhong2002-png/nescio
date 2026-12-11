@@ -37,12 +37,24 @@ export type OverseasFlowSnapshot = {
   volumeRatio20d: number | null; // 20일 평균 대비 거래량 배수
 };
 
+export type OverseasEarningsEvents = {
+  lastQuarterLabel: string | null;
+  epsActual: number | null;
+  epsEstimate: number | null;
+  surprisePercent: number | null;
+  nextEarningsDate: string | null;
+  exDividendDate: string | null;
+  recentRatingActions: string[];
+  summary: string;
+};
+
 export type StockMultiSignals = {
   ticker: string;
   fetchedAt: string;
   isOverseas?: boolean;
   currency?: Currency;
   overseasFlow?: OverseasFlowSnapshot | null;
+  earningsAndEvents?: OverseasEarningsEvents | null;
   // 1. 투자자별 수급 동향
   investorFlow: {
     foreignerHoldRatio: string | null;

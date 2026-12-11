@@ -1,4 +1,4 @@
-import type { StockMultiSignals } from "./stock-signals";
+import type { OverseasEarningsEvents, StockMultiSignals } from "./stock-signals";
 import type { Currency } from "./types";
 
 // 주요 미국·아시아 섹터별 동종 업종(Peer) 매핑
@@ -135,10 +135,132 @@ function formatCurrencyValue(value: number, currency?: Currency): string {
   return `${formatted}원`;
 }
 
+function toIsoDate(value: unknown): string | null {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    return value.toISOString().slice(0, 10);
+  }
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+    const ms = value > 1e12 ? value : value * 1000;
+    const d = new Date(ms);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
+  }
+  if (typeof value === "string" && value.trim()) {
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? value.slice(0, 10) : d.toISOString().slice(0, 10);
+  }
+  return null;
+}
+
+function toFiniteNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/**
+ * Yahoo Finance quoteSummary(earningsHistory · calendarEvents · upgradeDowngradeHistory)에서
+ * 직전 분기 실적 서프라이즈, 다음 실적/배당락 일정, 최근 IB 투자의견 변동을 추출한다.
+ */
+export function extractOverseasEarningsAndEvents(
+  summaryRes: Record<string, unknown> | null | undefined,
+  nowMs = Date.now(),
+): OverseasEarningsEvents {
+  const earningsHistory = summaryRes?.earningsHistory as { history?: Array<Record<string, unknown>> } | undefined;
+  const historyList = Array.isArray(earningsHistory?.history) ? earningsHistory.history : [];
+  const latest = [...historyList].reverse().find(
+    (item) => toFiniteNumber(item?.epsActual) !== null || toFiniteNumber(item?.epsEstimate) !== null,
+  );
+
+  const lastQuarterLabel = latest ? toIsoDate(latest.quarter) : null;
+  const epsActual = latest ? toFiniteNumber(latest.epsActual) : null;
+  const epsEstimate = latest ? toFiniteNumber(latest.epsEstimate) : null;
+  const surpriseRaw = latest ? toFiniteNumber(latest.surprisePercent) : null;
+  const surprisePercent =
+    surpriseRaw !== null
+      ? Math.round((Math.abs(surpriseRaw) <= 5 ? surpriseRaw * 100 : surpriseRaw) * 10) / 10
+      : null;
+
+  const calendar = summaryRes?.calendarEvents as Record<string, unknown> | undefined;
+  const calEarnings = calendar?.earnings as { earningsDate?: unknown[] } | undefined;
+  const nextEarningsDate = Array.isArray(calEarnings?.earningsDate) && calEarnings.earningsDate.length > 0
+    ? toIsoDate(calEarnings.earningsDate[0])
+    : null;
+  const exDividendDate = toIsoDate(calendar?.exDividendDate);
+
+  const upgradeModule = summaryRes?.upgradeDowngradeHistory as { history?: Array<Record<string, unknown>> } | undefined;
+  const ratingHistory = Array.isArray(upgradeModule?.history) ? upgradeModule.history : [];
+  const cutoffMs = nowMs - 45 * 24 * 60 * 60 * 1000;
+  const actionLabelMap: Record<string, string> = {
+    up: "상향",
+    down: "하향",
+    init: "신규커버",
+    main: "유지",
+    reit: "재확인",
+  };
+  const recentRatingActions = ratingHistory
+    .filter((entry) => {
+      const dateIso = toIsoDate(entry?.epochGradeDate);
+      if (!dateIso) return false;
+      const ts = new Date(dateIso).getTime();
+      return !Number.isNaN(ts) && ts >= cutoffMs;
+    })
+    .slice(0, 3)
+    .map((entry) => {
+      const firm = typeof entry.firm === "string" ? entry.firm.trim() : "IB";
+      const rawAction = typeof entry.action === "string" ? entry.action.toLowerCase() : "";
+      const actionLabel = actionLabelMap[rawAction] ?? "의견";
+      const fromGrade = typeof entry.fromGrade === "string" ? entry.fromGrade.trim() : "";
+      const toGrade = typeof entry.toGrade === "string" ? entry.toGrade.trim() : "";
+      const gradeText = fromGrade && toGrade && fromGrade !== toGrade ? `${fromGrade}→${toGrade}` : toGrade;
+      const dateIso = toIsoDate(entry.epochGradeDate) ?? "";
+      return `${firm} ${actionLabel}${gradeText ? `(${gradeText})` : ""}${dateIso ? ` [${dateIso.slice(5)}]` : ""}`;
+    });
+
+  const parts: string[] = [];
+  if (epsActual !== null) {
+    const estText = epsEstimate !== null ? ` (예상 ${epsEstimate}` : "";
+    const surpText =
+      surprisePercent !== null
+        ? `${estText ? ", " : " ("}서프라이즈 ${surprisePercent > 0 ? "+" : ""}${surprisePercent}%`
+        : "";
+    const closeParen = estText || surpText ? ")" : "";
+    parts.push(`직전 실적${lastQuarterLabel ? `(${lastQuarterLabel})` : ""} EPS ${epsActual}${estText}${surpText}${closeParen}`);
+  }
+  if (nextEarningsDate) {
+    parts.push(`다음 실적발표 예정 ${nextEarningsDate}`);
+  }
+  if (exDividendDate) {
+    parts.push(`배당락일 ${exDividendDate}`);
+  }
+  if (recentRatingActions.length > 0) {
+    parts.push(`최근 IB 투자의견: ${recentRatingActions.join(", ")}`);
+  }
+
+  return {
+    lastQuarterLabel,
+    epsActual,
+    epsEstimate,
+    surprisePercent,
+    nextEarningsDate,
+    exDividendDate,
+    recentRatingActions,
+    summary: parts.length > 0 ? parts.join(" · ") : "집계된 실적 서프라이즈·예정 이벤트 없음",
+  };
+}
+
 /**
  * 해외 종목 AI 1차 프롬프트용 6대 시그널 요약 텍스트를 생성한다.
  */
 export function formatOverseasSignalsForPrompt(s: StockMultiSignals): string {
+  const macroText =
+    s.sectorAndMacro.macroHighlights.length > 0
+      ? ` | 글로벌 매크로: ${s.sectorAndMacro.macroHighlights
+          .map(
+            (m) =>
+              `${m.name} ${m.value}${
+                m.changePercent !== null ? `(${m.changePercent > 0 ? "+" : ""}${m.changePercent}%)` : ""
+              }`,
+          )
+          .join(", ")}`
+      : "";
   const lines: string[] = [
     `[해외 6대 다차원 시그널 (${s.ticker})]`,
     `1. 기관·거래량 수급: ${s.investorFlow.summary}`,
@@ -161,14 +283,17 @@ export function formatOverseasSignalsForPrompt(s: StockMultiSignals): string {
         : "목표가 미집계")
     }`,
     `4. 기술적 위치: ${s.technicals.summary}`,
-    `5. 동종 업종(Peer): ${s.sectorAndMacro.summary}${
+    `5. 동종 업종(Peer) & 매크로: ${s.sectorAndMacro.summary}${
       s.sectorAndMacro.peers.length > 0
         ? ` (${s.sectorAndMacro.peers
             .map((p) => `${p.name} ${p.changeRate !== null ? `${p.changeRate > 0 ? "+" : ""}${p.changeRate}%` : "—"}`)
             .join(", ")})`
         : ""
-    }`,
+    }${macroText}`,
     `6. 리스크 체크: [${s.riskAndShort.statusLabel}] ${s.riskAndShort.summary}`,
   ];
+  if (s.earningsAndEvents?.summary && s.earningsAndEvents.summary !== "집계된 실적 서프라이즈·예정 이벤트 없음") {
+    lines.push(`7. 실적 서프라이즈·이벤트: ${s.earningsAndEvents.summary}`);
+  }
   return lines.join("\n");
 }

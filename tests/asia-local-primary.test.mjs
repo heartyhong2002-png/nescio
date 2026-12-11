@@ -35,6 +35,7 @@ import {
 import {
   selectOverseasPeerTickers,
   calcRsi14FromCloses,
+  extractOverseasEarningsAndEvents,
   formatOverseasSignalsForPrompt,
 } from "../src/lib/overseas-signals-helpers.ts";
 import {
@@ -300,8 +301,18 @@ test("selectOverseasPeerTickers, calcRsi14FromCloses, formatOverseasSignalsForPr
       peers: [{ ticker: "7267.T", name: "혼다", closePrice: 1500, changeRate: 1.2 }],
       peerAvgChangeRate: 1.2,
       relativeStatus: "동종 업종 전반 강세",
-      macroHighlights: [],
+      macroHighlights: [{ name: "미 국채 10년물 금리", value: "4.25", changePercent: 1.5 }],
       summary: "동종 업종 전반 강세 (업종 평균 +1.2%)",
+    },
+    earningsAndEvents: {
+      lastQuarterLabel: "2026-09-30",
+      epsActual: 1.42,
+      epsEstimate: 1.31,
+      surprisePercent: 8.4,
+      nextEarningsDate: "2027-01-29",
+      exDividendDate: null,
+      recentRatingActions: ["Goldman Sachs 상향(Neutral→Buy) [12-03]"],
+      summary: "직전 실적(2026-09-30) EPS 1.42 (예상 1.31, 서프라이즈 +8.4%) · 다음 실적발표 예정 2027-01-29 · 최근 IB 투자의견: Goldman Sachs 상향(Neutral→Buy) [12-03]",
     },
     riskAndShort: {
       marketWarning: "TSE 시장 기준",
@@ -318,6 +329,34 @@ test("selectOverseasPeerTickers, calcRsi14FromCloses, formatOverseasSignalsForPr
   assert.match(summaryText, /\[해외 6대 다차원 시그널 \(7203\.T\)\]/);
   assert.match(summaryText, /3,800엔/);
   assert.match(summaryText, /혼다 \+1\.2%/);
+  assert.match(summaryText, /글로벌 매크로: 미 국채 10년물 금리 4\.25\(\+1\.5%\)/);
+  assert.match(summaryText, /7\. 실적 서프라이즈·이벤트:.*서프라이즈 \+8\.4%/);
+
+  const nowMs = new Date("2026-12-12T00:00:00Z").getTime();
+  const parsedEvents = extractOverseasEarningsAndEvents(
+    {
+      earningsHistory: {
+        history: [{ quarter: "2026-09-30", epsActual: 2.15, epsEstimate: 1.98, surprisePercent: 0.0858 }],
+      },
+      calendarEvents: {
+        earnings: { earningsDate: [new Date("2027-02-05T00:00:00Z")] },
+        exDividendDate: new Date("2026-12-28T00:00:00Z"),
+      },
+      upgradeDowngradeHistory: {
+        history: [
+          { firm: "Nomura", action: "up", fromGrade: "Neutral", toGrade: "Buy", epochGradeDate: "2026-12-01" },
+          { firm: "OldFirm", action: "down", fromGrade: "Buy", toGrade: "Hold", epochGradeDate: "2026-06-01" },
+        ],
+      },
+    },
+    nowMs,
+  );
+  assert.equal(parsedEvents.epsActual, 2.15);
+  assert.equal(parsedEvents.surprisePercent, 8.6);
+  assert.equal(parsedEvents.nextEarningsDate, "2027-02-05");
+  assert.equal(parsedEvents.exDividendDate, "2026-12-28");
+  assert.equal(parsedEvents.recentRatingActions.length, 1);
+  assert.match(parsedEvents.recentRatingActions[0], /Nomura 상향\(Neutral→Buy\)/);
 
   // 동남아 5개국 티커 동종 업종(Peer) 선택 검증
   assert.ok(selectOverseasPeerTickers("D05.SI", 4).includes("O39.SI"));

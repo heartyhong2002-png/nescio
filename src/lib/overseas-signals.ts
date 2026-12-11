@@ -13,7 +13,12 @@ import {
   toYahooTicker,
 } from "./overseas-stocks";
 import type { PeerStockItem, StockDisclosureItem, StockMultiSignals } from "./stock-signals";
-import { calcRsi14FromCloses, formatOverseasSignalsForPrompt, selectOverseasPeerTickers } from "./overseas-signals-helpers";
+import {
+  calcRsi14FromCloses,
+  extractOverseasEarningsAndEvents,
+  formatOverseasSignalsForPrompt,
+  selectOverseasPeerTickers,
+} from "./overseas-signals-helpers";
 import { fetchSecEdgarFilings } from "./sec-edgar";
 import { fetchTdnetDisclosures } from "./tdnet-disclosures";
 import { fetchTwseDividend } from "./twse-dividend";
@@ -178,7 +183,16 @@ async function fetchYahooSignalModules(normalized: string): Promise<Record<strin
   return withTimeout(
     yahooFinance
       .quoteSummary(yahooSymbol, {
-        modules: ["financialData", "recommendationTrend", "majorHoldersBreakdown", "defaultKeyStatistics"],
+        modules: [
+          "financialData",
+          "recommendationTrend",
+          "majorHoldersBreakdown",
+          "defaultKeyStatistics",
+          "earningsHistory",
+          "calendarEvents",
+          "upgradeDowngradeHistory",
+          "price",
+        ],
       })
       .then((res) => (res ?? null) as Record<string, unknown> | null),
     null,
@@ -253,6 +267,7 @@ export async function fetchOverseasMultiSignals(ticker: string): Promise<StockMu
     const flowSummaryParts: string[] = [];
     if (institutionsPercentHeld !== null) flowSummaryParts.push(`기관 보유 비중 ${institutionsPercentHeld}%`);
     if (insidersPercentHeld !== null) flowSummaryParts.push(`내부자 비중 ${insidersPercentHeld}%`);
+    if (shortPercentOfFloat !== null) flowSummaryParts.push(`공매도 비중 ${shortPercentOfFloat}%`);
     if (technicals.volumeRatio20d !== null) {
       flowSummaryParts.push(`최근 거래량 20일 평균 대비 ${technicals.volumeRatio20d}배`);
     }
@@ -328,10 +343,21 @@ export async function fetchOverseasMultiSignals(ticker: string): Promise<StockMu
 
     // 3. 글로벌 컨센서스 & 현지 증권사 리포트
     const fd = summaryRes?.financialData as Record<string, unknown> | undefined;
+    const priceMod = summaryRes?.price as Record<string, unknown> | undefined;
+    const rawFdCurr =
+      (typeof priceMod?.currency === "string" && priceMod.currency) ||
+      (typeof fd?.financialCurrency === "string" && fd.financialCurrency) ||
+      "";
+    const fdDivisor = rawFdCurr === "GBp" || rawFdCurr === "GBX" || rawFdCurr === "GBx" ? 100 : 1;
+    const normFdPrice = (v: unknown) => {
+      const n = finiteNum(v);
+      return n !== null ? n / fdDivisor : null;
+    };
+
     const recTrend = summaryRes?.recommendationTrend as { trend?: Array<Record<string, unknown>> } | undefined;
     const latestTrend = recTrend?.trend?.[0];
-    const avgTargetPrice = finiteNum(fd?.targetMeanPrice);
-    const currentPriceForUpside = finiteNum(fd?.currentPrice) ?? technicals.currentPrice;
+    const avgTargetPrice = normFdPrice(fd?.targetMeanPrice);
+    const currentPriceForUpside = normFdPrice(fd?.currentPrice) ?? technicals.currentPrice;
     const upsidePercent =
       avgTargetPrice !== null && currentPriceForUpside && currentPriceForUpside > 0
         ? round1(((avgTargetPrice - currentPriceForUpside) / currentPriceForUpside) * 100)
@@ -351,8 +377,8 @@ export async function fetchOverseasMultiSignals(ticker: string): Promise<StockMu
       currency,
       currentPrice: currentPriceForUpside,
       averageTargetPrice: avgTargetPrice,
-      highTargetPrice: finiteNum(fd?.targetHighPrice),
-      lowTargetPrice: finiteNum(fd?.targetLowPrice),
+      highTargetPrice: normFdPrice(fd?.targetHighPrice),
+      lowTargetPrice: normFdPrice(fd?.targetLowPrice),
       analystCount: finiteNum(fd?.numberOfAnalystOpinions),
       recommendationKey: typeof fd?.recommendationKey === "string" ? fd.recommendationKey : null,
       recommendationTrend: trendCounts,
@@ -377,8 +403,12 @@ export async function fetchOverseasMultiSignals(ticker: string): Promise<StockMu
             : "동종 업종 보합권";
 
     const macroHighlights = (macroData ?? [])
-      .filter((m) => m.price !== null && ["^TNX", "^GSPC", "^IXIC", "^SOX", "CL=F", "^VIX"].includes(m.ticker))
-      .slice(0, 4)
+      .filter(
+        (m) =>
+          m.price !== null &&
+          ["^TNX", "DX-Y.NYB", "^SOX", "^NDX", "CL=F", "^VIX", "GC=F", "HG=F"].includes(m.ticker),
+      )
+      .slice(0, 5)
       .map((m) => ({
         name: m.name,
         value: `${m.price?.toLocaleString("en-US", { maximumFractionDigits: 2 })}`,
@@ -418,6 +448,7 @@ export async function fetchOverseasMultiSignals(ticker: string): Promise<StockMu
       fetchedAt: new Date().toISOString(),
       isOverseas: true,
       currency,
+      earningsAndEvents: extractOverseasEarningsAndEvents(summaryRes),
       overseasFlow: {
         institutionsPercentHeld,
         insidersPercentHeld,

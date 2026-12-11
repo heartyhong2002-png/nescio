@@ -25,8 +25,17 @@ const TARGETS = [
   { ticker: "^NDX", name: "나스닥 100", category: "index" as const },
 ];
 
+const MACRO_CACHE_TTL_MS = 3 * 60 * 1000;
+let macroCache: { data: MacroIndicator[]; expiresAt: number } | null = null;
+let macroInFlight: Promise<MacroIndicator[]> | null = null;
+
 export async function fetchMacroIndicators(): Promise<MacroIndicator[]> {
-  const results = await Promise.all(
+  if (macroCache && macroCache.expiresAt > Date.now()) {
+    return macroCache.data;
+  }
+  if (macroInFlight) return macroInFlight;
+
+  const promise = Promise.all(
     TARGETS.map(async (target) => {
       try {
         const data = await yahooFinance.quote(target.ticker);
@@ -50,6 +59,15 @@ export async function fetchMacroIndicators(): Promise<MacroIndicator[]> {
         };
       }
     }),
-  );
-  return results;
+  ).then((results) => {
+    macroCache = { data: results, expiresAt: Date.now() + MACRO_CACHE_TTL_MS };
+    return results;
+  });
+
+  macroInFlight = promise;
+  try {
+    return await promise;
+  } finally {
+    macroInFlight = null;
+  }
 }
