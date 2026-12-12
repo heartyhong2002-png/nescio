@@ -21,7 +21,7 @@ function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const nextPath = resolveSafeNext(searchParams.get("next"));
-  const { sendEmailOtp, verifyEmailOtp, signInWithGoogle, signIn, signUp } = useAuth();
+  const { sendEmailOtp, verifyEmailOtp, signInWithGoogle, signInWithKakao, signIn, signUp } = useAuth();
   const [mode, setMode] = useState<AuthMode>("otp");
   const [email, setEmail] = useState("");
   const [otpCode, setOtpCode] = useState("");
@@ -119,6 +119,17 @@ function LoginContent() {
     if (googleError) {
       setSubmitting(false);
       setError(googleError);
+    }
+  }
+
+  async function handleKakaoSignIn() {
+    setError("");
+    setNotice("");
+    setSubmitting(true);
+    const { error: kakaoError } = await signInWithKakao(nextPath);
+    if (kakaoError) {
+      setSubmitting(false);
+      setError(kakaoError);
     }
   }
 
@@ -223,34 +234,65 @@ function LoginContent() {
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => void handleGoogleSignIn()}
-            disabled={submitting}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 10,
-              width: "100%",
-              padding: "12px 16px",
-              borderRadius: 12,
-              border: "1px solid rgba(255,255,255,0.12)",
-              background: "#f7f8fc",
-              color: "#171a23",
-              fontSize: 14,
-              fontWeight: 700,
-              cursor: submitting ? "default" : "pointer",
-            }}
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
-              <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.5c-.3 1.5-1.1 2.7-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.7Z" />
-              <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.7-5H1.3v3.1C3.3 21.4 7.3 24 12 24Z" />
-              <path fill="#FBBC05" d="M5.3 14.3c-.2-.7-.4-1.5-.4-2.3s.2-1.6.4-2.3V6.6H1.3C.5 8.2 0 10 0 12s.5 3.8 1.3 5.4l4-3.1Z" />
-              <path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C17.9 1.2 15.2 0 12 0 7.3 0 3.3 2.6 1.3 6.6l4 3.1c.9-2.9 3.6-4.9 6.7-4.9Z" />
-            </svg>
-            Google로 3초 만에 시작하기
-          </button>
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <button
+              type="button"
+              onClick={() => void handleKakaoSignIn()}
+              disabled={submitting}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 10,
+                width: "100%",
+                padding: "12px 16px",
+                borderRadius: 12,
+                border: "none",
+                background: "#FEE500",
+                color: "#191919",
+                fontSize: 14,
+                fontWeight: 700,
+                cursor: submitting ? "default" : "pointer",
+              }}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  fill="#191919"
+                  d="M12 3C6.477 3 2 6.463 2 10.736c0 2.728 1.812 5.125 4.544 6.498l-.968 3.553c-.085.312.268.56.542.38l4.236-2.8c.536.07 1.086.106 1.646.106 5.523 0 10-3.463 10-7.737C22 6.463 17.523 3 12 3Z"
+                />
+              </svg>
+              카카오로 3초 만에 시작하기
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleGoogleSignIn()}
+              disabled={submitting}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 10,
+                width: "100%",
+                padding: "12px 16px",
+                borderRadius: 12,
+                border: "1px solid rgba(255,255,255,0.12)",
+                background: "#f7f8fc",
+                color: "#171a23",
+                fontSize: 14,
+                fontWeight: 700,
+                cursor: submitting ? "default" : "pointer",
+              }}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.5c-.3 1.5-1.1 2.7-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.7Z" />
+                <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.7-5H1.3v3.1C3.3 21.4 7.3 24 12 24Z" />
+                <path fill="#FBBC05" d="M5.3 14.3c-.2-.7-.4-1.5-.4-2.3s.2-1.6.4-2.3V6.6H1.3C.5 8.2 0 10 0 12s.5 3.8 1.3 5.4l4-3.1Z" />
+                <path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C17.9 1.2 15.2 0 12 0 7.3 0 3.3 2.6 1.3 6.6l4 3.1c.9-2.9 3.6-4.9 6.7-4.9Z" />
+              </svg>
+              Google로 3초 만에 시작하기
+            </button>
+          </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 12, color: "var(--muted)" }}>
             <span style={{ flex: 1, height: 1, background: "var(--line)" }} />

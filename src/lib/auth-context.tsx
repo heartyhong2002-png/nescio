@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { User } from "@supabase/supabase-js";
 import { createClient } from "./supabase/client";
+import { sanitizeRedirectPath } from "./security";
 
 /**
  * 인증 상태를 앱 전체에서 한 번만 구독해서 공유한다. 훅마다 각자 Supabase를 부르게 하면
@@ -15,6 +16,7 @@ type AuthContextValue = {
   sendEmailOtp: (email: string) => Promise<{ error: string | null }>;
   verifyEmailOtp: (email: string, token: string) => Promise<{ error: string | null }>;
   signInWithGoogle: (nextPath?: string) => Promise<{ error: string | null }>;
+  signInWithKakao: (nextPath?: string) => Promise<{ error: string | null }>;
   signIn: (email: string, password: string) => Promise<{ error: string | null }>;
   // needsEmailConfirm: Supabase "Confirm email"이 켜져 있으면 signUp이 성공해도 세션이 안 생긴다
   // (링크를 눌러야 로그인됨). 이 경우를 호출부가 구분 못 하면, 세션 없는(=user null) 상태로
@@ -38,7 +40,7 @@ function translateAuthError(message: string): string {
     return "인증코드가 만료되었거나 올바르지 않아요. 다시 확인하거나 새 코드를 받아주세요.";
   }
   if (lower.includes("unsupported provider") || lower.includes("provider is not enabled")) {
-    return "Google 로그인 설정이 아직 활성화되지 않았어요. 아래 이메일 인증코드로 바로 로그인해 주세요.";
+    return "소셜 로그인 설정이 아직 활성화되지 않았어요. 아래 이메일 인증코드로 바로 로그인해 주세요.";
   }
   if (lower.includes("rate limit") || lower.includes("too many requests") || lower.includes("for security purposes")) {
     return "요청이 너무 잦아요. 잠시 후 다시 시도하거나 아래 '비밀번호로 로그인'을 이용해 주세요.";
@@ -93,9 +95,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       async signInWithGoogle(nextPath = "/") {
         const origin = typeof window !== "undefined" ? window.location.origin : "";
-        const redirectTo = `${origin}/auth/callback?next=${encodeURIComponent(nextPath)}`;
+        const safeNext = sanitizeRedirectPath(nextPath, "/");
+        const redirectTo = `${origin}/auth/callback?next=${encodeURIComponent(safeNext)}`;
         const { error } = await supabase.auth.signInWithOAuth({
           provider: "google",
+          options: { redirectTo },
+        });
+        return { error: error ? translateAuthError(error.message) : null };
+      },
+      async signInWithKakao(nextPath = "/") {
+        const origin = typeof window !== "undefined" ? window.location.origin : "";
+        const safeNext = sanitizeRedirectPath(nextPath, "/");
+        const redirectTo = `${origin}/auth/callback?next=${encodeURIComponent(safeNext)}`;
+        const { error } = await supabase.auth.signInWithOAuth({
+          provider: "kakao",
           options: { redirectTo },
         });
         return { error: error ? translateAuthError(error.message) : null };

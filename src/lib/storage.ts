@@ -25,8 +25,8 @@ import { useWatchlistContext } from "./watchlist-context";
  */
 
 export function useAuth() {
-  const { user, loading, sendEmailOtp, verifyEmailOtp, signInWithGoogle, signIn, signUp, signOut } = useAuthContext();
-  return { user: user ? { email: user.email ?? "" } : null, loading, sendEmailOtp, verifyEmailOtp, signInWithGoogle, signIn, signUp, signOut };
+  const { user, loading, sendEmailOtp, verifyEmailOtp, signInWithGoogle, signInWithKakao, signIn, signUp, signOut } = useAuthContext();
+  return { user: user ? { email: user.email ?? "" } : null, loading, sendEmailOtp, verifyEmailOtp, signInWithGoogle, signInWithKakao, signIn, signUp, signOut };
 }
 
 export function useOnboarded() {
