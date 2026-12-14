@@ -29,8 +29,9 @@ export default function SiteHeader({ variant = "default" }: { variant?: "default
         <nav className="site-nav">
           {NAV.map((item) => {
             const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+            const isProtected = item.href === "/watchlist/add" || item.href === "/alerts";
             return (
-              <Link key={item.href} href={item.href} className={active ? "active" : undefined}>
+              <Link key={item.href} href={item.href} prefetch={isProtected ? false : undefined} className={active ? "active" : undefined}>
                 {item.label}
               </Link>
             );
@@ -41,6 +42,7 @@ export default function SiteHeader({ variant = "default" }: { variant?: "default
             user ? (
               <Link
                 href="/my"
+                prefetch={false}
                 style={{
                   fontSize: 12.5,
                   padding: "5px 10px",

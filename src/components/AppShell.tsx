@@ -49,6 +49,9 @@ function IntelligenceSidebar() {
 
   const targetStock = lastStock ?? watchlist[0] ?? { ticker: "005930", name: "삼성전자" };
   const stockHref = `/stock/${encodeURIComponent(targetStock.ticker)}?name=${encodeURIComponent(targetStock.name)}`;
+  const loginHref = pathname && pathname !== "/" && !pathname.startsWith("/onboarding")
+    ? `/onboarding/login?next=${encodeURIComponent(pathname)}`
+    : "/onboarding/login";
 
   return (
     <aside className="workspace-sidebar" aria-label="주요 메뉴">
@@ -62,8 +65,15 @@ function IntelligenceSidebar() {
         {INTELLIGENCE_NAV.map((item) => {
           const href = item.href === "/stock" ? stockHref : item.href;
           const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+          const isProtectedRoute = item.href === "/watchlist/add" || item.href === "/alerts";
           return (
-            <Link key={item.href} href={href} className={`workspace-nav-item${active ? " active" : ""}`} aria-current={active ? "page" : undefined}>
+            <Link
+              key={item.href}
+              href={href}
+              prefetch={isProtectedRoute ? false : undefined}
+              className={`workspace-nav-item${active ? " active" : ""}`}
+              aria-current={active ? "page" : undefined}
+            >
               <WorkspaceIcon name={item.icon} />
               <span>{item.label}</span>
               {item.label === "관심종목" && watchlist.length > 0 && <span className="workspace-nav-count">{watchlist.length}</span>}
@@ -72,13 +82,13 @@ function IntelligenceSidebar() {
         })}
       </nav>
 
-      <Link href="/alerts" className="workspace-brief-link">
+      <Link href="/alerts" prefetch={false} className="workspace-brief-link">
         <span className="workspace-brief-eyebrow">MARKET SIGNAL</span>
         <strong>관심종목의 변동을<br />놓치지 마세요</strong>
         <span className="workspace-brief-action">가격 알림 확인 <span aria-hidden="true">→</span></span>
       </Link>
 
-      <Link href={user ? "/my" : "/onboarding/login"} className="workspace-profile">
+      <Link href={user ? "/my" : loginHref} prefetch={false} className="workspace-profile">
         <span className="workspace-avatar" aria-hidden="true">{user?.email?.slice(0, 1).toUpperCase() ?? "G"}</span>
         <span className="workspace-profile-copy"><strong>{loading ? "계정 확인 중" : user?.email?.split("@")[0] ?? "게스트 둘러보기"}</strong><small>{user ? "개인 투자자" : "로그인하고 내 종목 저장"}</small></span>
         <span className="workspace-profile-chevron" aria-hidden="true">›</span>

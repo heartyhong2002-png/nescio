@@ -56,13 +56,15 @@ function resolveSafeNext(raw: string | null | undefined): string {
 }
 
 export default async function proxy(request: NextRequest) {
-  const { response, user, mfaRequired } = await updateSession(request);
   const { pathname, search } = request.nextUrl;
 
   // API 라우트는 각 라우트 핸들러의 requireAuth()가 401/403 JSON을 반환하도록 통과시킨다.
+  // 병렬 API 요청이 매번 updateSession()을 호출하면 Supabase Refresh Token 경합이 생길 수 있으므로 먼저 통과시킨다.
   if (pathname.startsWith("/api/")) {
-    return response;
+    return NextResponse.next();
   }
+
+  const { response, user, mfaRequired } = await updateSession(request);
 
   // 비로그인 상태에서 보호 경로 또는 2FA 검증 페이지 접근 시 로그인으로 (?next= 보존)
   if (!user && (isProtected(pathname) || pathname === MFA_PAGE)) {

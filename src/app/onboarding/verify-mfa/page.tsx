@@ -61,7 +61,10 @@ function VerifyMfaContent() {
       if (newAttempts >= 3) {
         await supabase.auth.signOut();
         setError("인증에 3회 실패했어요. 다시 로그인해 주세요.");
-        setTimeout(() => router.push(loginHref), 1800);
+        setTimeout(() => {
+          router.refresh();
+          router.replace(loginHref);
+        }, 1800);
         return;
       }
       setError(`코드가 올바르지 않아요. (${3 - newAttempts}회 남음)`);
@@ -74,17 +77,20 @@ function VerifyMfaContent() {
     const { data: userData } = await supabase.auth.getUser();
     const userId = userData.user?.id;
     if (!userId) {
-      router.push(nextPath);
+      router.refresh();
+      router.replace(nextPath);
       return;
     }
     const { data: profile } = await supabase.from("profiles").select("onboarded").eq("id", userId).single();
-    router.push(profile?.onboarded ? nextPath : "/onboarding/persona");
+    router.refresh();
+    router.replace(profile?.onboarded ? nextPath : "/onboarding/persona");
   }
 
   async function switchAccount() {
     setSubmitting(true);
     await supabase.auth.signOut();
-    router.push(loginHref);
+    router.refresh();
+    router.replace(loginHref);
   }
 
   return (

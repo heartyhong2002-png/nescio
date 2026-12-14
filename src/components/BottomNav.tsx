@@ -58,10 +58,12 @@ export default function BottomNav({ variant = "default" }: { variant?: "default"
         {items.map((item) => {
           const href = item.href === "/stock" ? stockHref : item.href;
           const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+          const isProtectedRoute = item.href === "/my" || item.href === "/watchlist/add";
           return (
             <Link
               key={item.href}
               href={href}
+              prefetch={isProtectedRoute ? false : undefined}
               className={`bottom-nav-item ${active ? "active" : ""}`}
               aria-current={active ? "page" : undefined}
             >

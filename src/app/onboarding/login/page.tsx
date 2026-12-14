@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, Suspense, useEffect, useState } from "react";
-import { sanitizeRedirectPath } from "@/lib/security";
+import { sanitizeRedirectPath, validatePasswordStrength } from "@/lib/security";
 import { useAuth } from "@/lib/storage";
 import { createClient } from "@/lib/supabase/client";
 
@@ -47,8 +47,8 @@ function LoginContent() {
     // 기존 TOTP 2FA가 등록된 사용자는 TOTP 검증 페이지로 보낸다.
     const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
     if (aalData && aalData.currentLevel === "aal1" && aalData.nextLevel === "aal2") {
-      setSubmitting(false);
-      router.push(
+      router.refresh();
+      router.replace(
         nextPath !== "/" ? `/onboarding/verify-mfa?next=${encodeURIComponent(nextPath)}` : "/onboarding/verify-mfa",
       );
       return;
@@ -56,13 +56,13 @@ function LoginContent() {
 
     const userId = userData.user?.id;
     if (!userId) {
-      setSubmitting(false);
-      router.push("/onboarding/persona");
+      router.refresh();
+      router.replace("/onboarding/persona");
       return;
     }
     const { data: profile } = await supabase.from("profiles").select("onboarded").eq("id", userId).single();
-    setSubmitting(false);
-    router.push(profile?.onboarded ? nextPath : "/onboarding/persona");
+    router.refresh();
+    router.replace(profile?.onboarded ? nextPath : "/onboarding/persona");
   }
 
   async function handleSendOtp(event?: FormEvent) {
@@ -144,6 +144,12 @@ function LoginContent() {
     setSubmitting(true);
 
     if (mode === "password-signup") {
+      const strength = validatePasswordStrength(password);
+      if (!strength.ok) {
+        setSubmitting(false);
+        setError(strength.error ?? "비밀번호 정책을 확인해 주세요.");
+        return;
+      }
       const { error: signUpError, needsEmailConfirm } = await signUp(email.trim(), password);
       setSubmitting(false);
       if (signUpError) {
@@ -151,11 +157,13 @@ function LoginContent() {
         return;
       }
       if (needsEmailConfirm) {
+        setSubmitting(false);
         setNotice("가입 확인 메일을 보냈어요. 메일함에서 인증 링크를 누른 뒤 다시 로그인해 주세요.");
         setMode("password-login");
         return;
       }
-      router.push("/onboarding/persona");
+      router.refresh();
+      router.replace("/onboarding/persona");
       return;
     }
 
@@ -438,48 +446,12 @@ function LoginContent() {
         )}
 
         {mode === "password-login" && (
-          <div style={{ textAlign: "right", width: "100%", marginBottom: 10 }}>
-            <Link href="/onboarding/reset-password" style={{ fontSize: 12, color: "var(--accent)" }}>
+          <div style={{ textAlign: "right", width: "100%" }}>
+            <Link href="/onboarding/reset-password" style={{ fontSize: 12, color: "var(--intel-accent-text, #c4b5fd)" }}>
               비밀번호를 잊으셨나요?
             </Link>
           </div>
         )}
-
-        <div className="muted" style={{ fontSize: 12.5, textAlign: "center", display: "flex", flexDirection: "column", gap: 8 }}>
-          {mode === "otp" ? (
-            <div>
-              기존 비밀번호 계정이 있으신가요?{" "}
-              <button type="button" style={{ textDecoration: "underline", color: "var(--ink)" }} onClick={() => switchMode("password-login")}>
-                비밀번호로 로그인
-              </button>
-            </div>
-          ) : (
-            <>
-              <div>
-                {mode === "password-login" ? (
-                  <>
-                    비밀번호 계정이 없으신가요?{" "}
-                    <button type="button" style={{ textDecoration: "underline", color: "var(--ink)" }} onClick={() => switchMode("password-signup")}>
-                      비밀번호로 회원가입
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    이미 계정이 있으신가요?{" "}
-                    <button type="button" style={{ textDecoration: "underline", color: "var(--ink)" }} onClick={() => switchMode("password-login")}>
-                      로그인
-                    </button>
-                  </>
-                )}
-              </div>
-              <div>
-                <button type="button" style={{ textDecoration: "underline", color: "var(--accent)" }} onClick={() => switchMode("otp")}>
-                  ← 비밀번호 없이 이메일 6자리 코드로 시작하기
-                </button>
-              </div>
-            </>
-          )}
-        </div>
         </div>
         <div className="muted" style={{ fontSize: 12, textAlign: "center" }}>
           시세·종목·정세·공모주는 로그인 없이도 바로 볼 수 있어요. ·{" "}
