@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { clientIp, rateLimit } from "@/lib/rate-limit";
+import { clientIp, rateLimitDistributed } from "@/lib/rate-limit";
 import { requireAuth } from "@/lib/require-auth";
-import { maskApiError } from "@/lib/security";
+import { maskApiError, verifySameOrigin } from "@/lib/security";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
@@ -17,11 +17,15 @@ import { createAdminClient } from "@/lib/supabase/admin";
  * 만들어뒀기 때문에, auth 사용자만 지우면 두 테이블 행은 별도 삭제 없이 자동으로 같이 지워진다.
  */
 export async function POST(request: Request) {
+  if (!verifySameOrigin(request)) {
+    return NextResponse.json({ error: "허용되지 않은 요청 출처입니다." }, { status: 403 });
+  }
+
   const auth = await requireAuth({ requireMfa: true });
   if (auth.response) return auth.response;
   const user = auth.user;
 
-  const { ok, retryAfterMs } = rateLimit(`account-delete:${user.id}:${clientIp(request)}`, 5, 60_000);
+  const { ok, retryAfterMs } = await rateLimitDistributed(`account-delete:${user.id}:${clientIp(request)}`, 5, 60_000);
   if (!ok) {
     return NextResponse.json(
       { error: "요청이 너무 잦아요. 잠시 후 다시 시도해 주세요." },

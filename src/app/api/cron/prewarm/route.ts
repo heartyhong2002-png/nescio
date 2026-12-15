@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { readSharedCache, writeSharedCache } from "@/lib/ai-shared-cache";
 import {
@@ -18,6 +19,13 @@ export const dynamic = "force-dynamic";
 
 const BATCH_SIZE = 2;
 
+function isAuthorizedCronRequest(authHeader: string, expectedSecret: string): boolean {
+  const expected = Buffer.from(`Bearer ${expectedSecret}`, "utf8");
+  const actual = Buffer.from(authHeader, "utf8");
+  if (actual.length !== expected.length) return false;
+  return timingSafeEqual(actual, expected);
+}
+
 export async function GET(request: Request) {
   const { ok, retryAfterMs } = rateLimit(`cron-prewarm:${clientIp(request)}`, 6, 60_000);
   if (!ok) {
@@ -28,9 +36,13 @@ export async function GET(request: Request) {
   }
 
   const cronSecret = serverEnv("CRON_SECRET")?.trim();
-  if (cronSecret) {
+  if (!cronSecret) {
+    if (process.env.NODE_ENV === "production") {
+      return NextResponse.json({ error: "워밍 인증 구성이 완료되지 않았습니다." }, { status: 503 });
+    }
+  } else {
     const authHeader = request.headers.get("authorization") ?? "";
-    if (authHeader !== `Bearer ${cronSecret}`) {
+    if (!isAuthorizedCronRequest(authHeader, cronSecret)) {
       return NextResponse.json({ error: "인증되지 않은 워밍 요청입니다." }, { status: 401 });
     }
   }

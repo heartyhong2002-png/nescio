@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
+import { livePricesSchema } from "@/lib/api-schemas";
 import { fetchCurrentPrices } from "@/lib/kis";
 import { fetchNaverStockPrice } from "@/lib/naver-stock";
-import { clientIp, rateLimit } from "@/lib/rate-limit";
-import { isValidTicker, maskApiError } from "@/lib/security";
+import { clientIp, rateLimitDistributed } from "@/lib/rate-limit";
+import { isValidTicker, maskApiError, verifySameOrigin } from "@/lib/security";
 
 // 홈 대시보드의 LiveSparkline이 몇 초 간격으로 이 엔드포인트를 두드린다. KIS 쪽 초당
 // 호출 수는 kis.ts의 전역 스로틀(callQueue)이 이미 눌러주지만, 그것과 별개로 이 라우트
@@ -12,7 +13,11 @@ const RATE_LIMIT = { limit: 30, windowMs: 60_000 };
 const MAX_TICKERS = 20;
 
 export async function POST(request: Request) {
-  const { ok, retryAfterMs } = rateLimit(`live-prices:${clientIp(request)}`, RATE_LIMIT.limit, RATE_LIMIT.windowMs);
+  if (!verifySameOrigin(request)) {
+    return NextResponse.json({ error: "허용되지 않은 요청 출처입니다." }, { status: 403 });
+  }
+
+  const { ok, retryAfterMs } = await rateLimitDistributed(`live-prices:${clientIp(request)}`, RATE_LIMIT.limit, RATE_LIMIT.windowMs);
   if (!ok) {
     return NextResponse.json(
       { error: "요청이 너무 잦아요. 잠시 후 다시 시도해 주세요." },
@@ -21,7 +26,12 @@ export async function POST(request: Request) {
   }
 
   try {
-    const { tickers } = (await request.json()) as { tickers?: string[] };
+    const rawBody = await request.json().catch(() => null);
+    const parsed = livePricesSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json({ error: "올바른 요청 형식이 아닙니다." }, { status: 400 });
+    }
+    const tickers = parsed.data.tickers;
     if (!Array.isArray(tickers) || tickers.length === 0) {
       return NextResponse.json({ prices: {} });
     }

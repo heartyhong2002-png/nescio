@@ -2,6 +2,7 @@
 
 import { useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
+import { validatePasswordStrength } from "@/lib/security";
 import { createClient } from "@/lib/supabase/client";
 
 export default function UpdatePasswordPage() {
@@ -16,8 +17,9 @@ export default function UpdatePasswordPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (password.length < 6) {
-      setError("비밀번호는 최소 6자 이상이어야 합니다.");
+    const strength = validatePasswordStrength(password);
+    if (!strength.ok) {
+      setError(strength.error ?? "비밀번호 정책을 확인해 주세요.");
       return;
     }
     if (password !== confirmPassword) {

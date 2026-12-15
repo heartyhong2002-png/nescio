@@ -81,5 +81,44 @@
 2. **한국수출입은행 TLS 우회 (`src/lib/exim.ts`)**: `oapi.koreaexim.go.kr`의 중간 인증서 체인 미비로 인해 해당 도메인 호출에 한해 `rejectUnauthorized: false`가 국소 적용되어 있습니다(공개 환율 데이터 전용).
 3. **CSP `unsafe-inline` / `unsafe-eval`**: Next.js App Router 및 인라인 스타일 호환성을 위해 현재 CSP에 포함되어 있으며, 향후 Nonce 기반 CSP 도입 시 추가 강화할 수 있습니다.
 4. **외부 대시보드 확인 사항**:
-   - Vercel Dashboard: `SUPABASE_SERVICE_ROLE_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY`, `KRX_AUTH_KEY`, `KIS_APP_KEY`/`SECRET`, `DART_API_KEY`, `EXIM_AUTH_KEY`가 Production/Preview 환경변수에 서버 전용으로 등록되어 있는지 확인.
-   - Supabase Dashboard: Authentication → URL Configuration(Site URL 및 Redirect URLs에 프로덕션 도메인만 화이트리스트 등록) 및 `v002_briefing_feedback.sql` 마이그레이션 적용 여부 확인.
+   - Vercel Dashboard: `SUPABASE_SERVICE_ROLE_KEY`, `CRON_SECRET`, `DEEPL_API_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY`, `KRX_AUTH_KEY`, `KIS_APP_KEY`/`SECRET`, `DART_API_KEY`, `EXIM_AUTH_KEY`가 Production/Preview 환경변수에 서버 전용으로 등록되어 있는지 확인.
+   - Supabase Dashboard: Authentication → URL Configuration(Site URL 및 Redirect URLs에 프로덕션 도메인 `/auth/callback` 포함 화이트리스트 등록) 및 `v002_briefing_feedback.sql`, `v003_ai_shared_cache.sql` 마이그레이션 적용 여부 확인.
+
+---
+
+## 5. 2차 전수 재감사 내역 (2026-12-12 — 대규모 기능 확장 이후)
+
+신규 추가된 **Google OAuth (`/auth/callback`) · AI Prewarm Cron (`/api/cron/prewarm`) · Supabase L2 공용 캐시 (`ai_shared_cache`) · 지정학/기업개요 API (`/api/geopolitics`, `/api/stock/[ticker]/profile`) · DeepL 번역 · EU 공시 · 일본 신용잔고**를 포함한 전체 27개 API 라우트 + 인증 콜백을 재감사했습니다.
+
+### 발견 및 패치 내역
+1. **[High] `/api/cron/prewarm` Fail-Open 인증 및 타이밍 공격 방어** (`src/app/api/cron/prewarm/route.ts`):
+   - **기존 문제**: `CRON_SECRET` 환경변수가 미설정된 경우 인증 없이 누구나 전체 LLM 워밍(`getMorningBriefing` + 지정학 전 국가)을 트리거할 수 있는 Fail-Open 구조였으며, 단순 문자열 비교(`!==`) 사용.
+   - **조치**: `NODE_ENV === "production"`에서 `CRON_SECRET` 미설정 시 `503`으로 차단(Fail-Closed)하고, `node:crypto`의 `timingSafeEqual` 기반 상수 시간 비교(`isAuthorizedCronRequest`)로 교체.
+2. **[Medium] `/auth/callback` Rate Limit · MFA(AAL2) 검증 · 리다이렉트 루프 차단** (`src/app/auth/callback/route.ts`):
+   - **조치**: IP 기반 `rateLimit(20 req/min)` 추가, `/onboarding/login`·`/onboarding/verify-mfa`·`/auth/callback` 자기 참조 루프 차단, Google OAuth 직후 TOTP 2FA(`aal1 → aal2`) 계정은 `/onboarding/verify-mfa?next=...`로 즉시 분기.
+3. **[Low] `signInWithGoogle` 다층 리다이렉트 검증 및 `profile` API `name` 길이 상한** (`src/lib/auth-context.tsx`, `src/app/api/stock/[ticker]/profile/route.ts`):
+   - `signInWithGoogle` 내부에도 `sanitizeRedirectPath()` 적용.
+   - `/api/stock/[ticker]/profile`의 `name` 쿼리 파라미터를 100자로 제한.
+4. **신규 기능 안전성 확인 완료**:
+   - `npm audit --omit=dev`: **0 vulnerabilities** 유지.
+   - 27개 전체 API 라우트 `rateLimit` 적용 및 에러 마스킹(`error.message` 미노출) 확인.
+   - `v003_ai_shared_cache.sql`: RLS 활성화 + `anon`/`authenticated` 정책 미부여로 서버 전용(`service_role`) 격리 확인.
+   - `CompanyProfileCard`, `geopolitics/page.tsx`, `StockMultiSignalCard` 등 신규 외부 링크 전부 `safeExternalUrl()` 적용 및 `src/` 내 `dangerouslySetInnerHTML` **0건** 확인.
+   - `eu-disclosures.ts`, `jp-margin.ts`, `news-translator.ts`(DeepL), `company-profile.ts` 외부 `fetch()` SSRF 없음 확인.
+   - 회귀 테스트 보강: `tests/security-hardening.test.mjs`에 `cron/prewarm` fail-closed/`timingSafeEqual` 및 `auth/callback` rateLimit/sanitize/MFA 검증 추가.
+
+---
+
+## 6. 실전 서비스 수준 보안 강화 4종 패키지 적용 (2026-12-14)
+
+1. **분산 Rate Limit (`@upstash/ratelimit` + `@upstash/redis`)**:
+   - `src/lib/rate-limit.ts`에 `rateLimitDistributed()` 추가: `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` 설정 시 Redis 기반 전역 분산 차단 수행, 미설정(로컬) 또는 장애 시 인메모리 버킷으로 자동 폴백.
+   - 전체 9개 POST API 라우트에 `rateLimitDistributed()` 적용.
+2. **엄격한 API 입력 스키마 검증 (`zod`)**:
+   - `src/lib/api-schemas.ts` 신설 및 8개 JSON POST API(`analyze`, `compare/analyze`, `valuation/interpret`, `feedback/briefing`, `live-prices`, `watchlist-summary`, `ipos/analyze`, `ipos/monthly-analysis`)에 `safeParse` 적용으로 비정상 타입·길이·형식 일괄 `400` 차단.
+3. **CSRF Origin/Referer 검증 (`verifySameOrigin`)**:
+   - `src/lib/security.ts`에 `verifySameOrigin()` 구현 (`sec-fetch-site: cross-site`, `Origin: null`, 호스트 불일치 `Origin`/`Referer` 차단).
+   - `POST /api/account/delete`를 포함한 모든 상태 변경 POST API 라우트 9곳에 적용.
+4. **서버 로그 PII/시크릿 마스킹 + 비밀번호 정책 강화**:
+   - `src/lib/security.ts`에 `redactSecrets()` 추가 및 `maskApiError()` 서버 로그 출력에 적용(쿼리 내 API 키, `Bearer`/`DeepL-Auth-Key` 토큰, `sk-`/`AIza` 키, 이메일 마스킹).
+   - `validatePasswordStrength()`(8자 이상 128자 이하, 영문자 + 숫자/특수문자 조합) 신설 및 회원가입([login/page.tsx](file:///c:/Users/홍준기/Desktop/nescio/src/app/onboarding/login/page.tsx))·비밀번호 변경([update-password/page.tsx](file:///c:/Users/홍준기/Desktop/nescio/src/app/onboarding/update-password/page.tsx))에 적용.

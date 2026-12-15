@@ -24,7 +24,7 @@ export async function GET(request: Request, context: { params: Promise<{ ticker:
     }
 
     const { searchParams } = new URL(request.url);
-    const name = searchParams.get("name")?.trim() || undefined;
+    const name = searchParams.get("name")?.trim().slice(0, 100) || undefined;
 
     const data = await getCompanyProfile(cleaned, name);
     return NextResponse.json(data, {

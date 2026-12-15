@@ -81,12 +81,80 @@ export function sanitizeRedirectPath(next: string | null | undefined, fallback =
 }
 
 /**
+ * 로그 문자열에서 API 키, Bearer 토큰, 이메일 등 민감정보를 마스킹한다.
+ */
+export function redactSecrets(input: string): string {
+  return input
+    .replace(
+      /([?&](?:authkey|crtfc_key|serviceKey|apiKey|api_key|key|token|access_token|refresh_token|password|secret)=)[^&\s]+/gi,
+      "$1[REDACTED]",
+    )
+    .replace(/(Bearer|DeepL-Auth-Key)\s+[A-Za-z0-9._:-]+/gi, "$1 [REDACTED]")
+    .replace(/\b(?:sk|gsk|nvapi)-[A-Za-z0-9_-]{10,}\b/g, "[REDACTED_KEY]")
+    .replace(/\bAIza[0-9A-Za-z_-]{20,}\b/g, "[REDACTED_KEY]")
+    .replace(/\b([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/g, "$1***@$2");
+}
+
+/**
+ * 상태 변경(POST/PUT/PATCH/DELETE) 요청의 Origin/Referer를 검증해 교차 사이트 요청 위조(CSRF)를 방어한다.
+ */
+export function verifySameOrigin(request: Request): boolean {
+  const secFetchSite = request.headers.get("sec-fetch-site")?.toLowerCase();
+  if (secFetchSite === "cross-site") return false;
+
+  const expectedHost = (request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "").split(",")[0].trim().toLowerCase();
+  const origin = request.headers.get("origin");
+  if (origin) {
+    if (origin === "null") return false;
+    try {
+      const originHost = new URL(origin).host.toLowerCase();
+      return expectedHost ? originHost === expectedHost : true;
+    } catch {
+      return false;
+    }
+  }
+
+  const referer = request.headers.get("referer");
+  if (referer) {
+    try {
+      const refererHost = new URL(referer).host.toLowerCase();
+      return expectedHost ? refererHost === expectedHost : true;
+    } catch {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+/**
+ * 회원가입 및 비밀번호 재설정 시 최소 비밀번호 강도를 검증한다.
+ * - 8자 이상 128자 이하
+ * - 영문자 + (숫자 또는 특수문자) 조합 필수
+ */
+export function validatePasswordStrength(password: string): { ok: boolean; error?: string } {
+  if (password.length < 8) {
+    return { ok: false, error: "비밀번호는 최소 8자 이상이어야 해요." };
+  }
+  if (password.length > 128) {
+    return { ok: false, error: "비밀번호는 128자 이하로 입력해 주세요." };
+  }
+  const hasLetter = /[A-Za-z]/.test(password);
+  const hasDigitOrSymbol = /[0-9]|[^A-Za-z0-9]/.test(password);
+  if (!hasLetter || !hasDigitOrSymbol) {
+    return { ok: false, error: "비밀번호는 영문자와 숫자(또는 특수문자)를 모두 포함해야 해요." };
+  }
+  return { ok: true };
+}
+
+/**
  * API catch 블록에서 내부 오류 원문(스택, 파일 경로, API 키가 포함된 URL, DB 오류)이
- * 클라이언트에 직접 노출되지 않도록 서버 로그만 남기고 안전한 사용자 메시지를 반환한다.
+ * 클라이언트에 직접 노출되지 않도록 서버 로그만(민감정보 마스킹 후) 남기고 안전한 사용자 메시지를 반환한다.
  */
 export function maskApiError(error: unknown, fallbackMessage: string, context?: string): string {
   if (context) {
-    console.error(`[${context}]`, error);
+    const raw = error instanceof Error ? error.stack || error.message : String(error);
+    console.error(`[${context}]`, redactSecrets(raw));
   }
   return fallbackMessage;
 }

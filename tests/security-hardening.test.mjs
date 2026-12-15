@@ -6,9 +6,18 @@ import {
   isValidTicker,
   maskApiError,
   parseTickerList,
+  redactSecrets,
   safeExternalUrl,
   sanitizeRedirectPath,
+  validatePasswordStrength,
+  verifySameOrigin,
 } from "../src/lib/security.ts";
+import { rateLimitDistributed } from "../src/lib/rate-limit.ts";
+import {
+  analyzeRequestSchema,
+  briefingFeedbackSchema,
+  ipoMonthlySchema,
+} from "../src/lib/api-schemas.ts";
 
 test("Security: sanitizeRedirectPath blocks open redirects and preserves safe internal paths", () => {
   assert.equal(sanitizeRedirectPath("/my"), "/my");
@@ -98,7 +107,7 @@ test("Security: all 27 API routes include rateLimit and no dangerouslySetInnerHT
 
   for (const file of routeFiles) {
     const content = fs.readFileSync(file, "utf8");
-    assert.ok(content.includes("rateLimit("), `Missing rateLimit() in ${file}`);
+    assert.ok(/rateLimit(?:Distributed)?\(/.test(content), `Missing rateLimit() in ${file}`);
   }
 
   // Verify dangerouslySetInnerHTML is completely absent from src/
@@ -118,4 +127,83 @@ test("Security: all 27 API routes include rateLimit and no dangerouslySetInnerHT
   }
   scanSrc(srcDir);
   assert.deepEqual(unsafeHits, [], `Found dangerouslySetInnerHTML in: ${unsafeHits.join(", ")}`);
+});
+
+test("Security: cron/prewarm fails closed in production with timingSafeEqual and auth/callback is rate-limited", () => {
+  const cronFile = path.join(process.cwd(), "src", "app", "api", "cron", "prewarm", "route.ts");
+  const cronSrc = fs.readFileSync(cronFile, "utf8");
+  assert.ok(cronSrc.includes("timingSafeEqual"), "cron/prewarm should use timingSafeEqual for CRON_SECRET");
+  assert.ok(
+    cronSrc.includes('process.env.NODE_ENV === "production"'),
+    "cron/prewarm must fail closed in production when CRON_SECRET is unset",
+  );
+
+  const callbackFile = path.join(process.cwd(), "src", "app", "auth", "callback", "route.ts");
+  const callbackSrc = fs.readFileSync(callbackFile, "utf8");
+  assert.ok(callbackSrc.includes("rateLimit("), "auth/callback must include rateLimit");
+  assert.ok(callbackSrc.includes("sanitizeRedirectPath("), "auth/callback must sanitize ?next= redirect");
+  assert.ok(callbackSrc.includes("getAuthenticatorAssuranceLevel"), "auth/callback must check MFA AAL2 requirement");
+});
+
+test("Security: verifySameOrigin blocks cross-site and mismatched Origin/Referer requests", () => {
+  const sameOriginReq = new Request("https://nescio.app/api/account/delete", {
+    method: "POST",
+    headers: { host: "nescio.app", origin: "https://nescio.app", "sec-fetch-site": "same-origin" },
+  });
+  assert.equal(verifySameOrigin(sameOriginReq), true);
+
+  const crossSiteReq = new Request("https://nescio.app/api/account/delete", {
+    method: "POST",
+    headers: { host: "nescio.app", origin: "https://evil.com", "sec-fetch-site": "cross-site" },
+  });
+  assert.equal(verifySameOrigin(crossSiteReq), false);
+
+  const nullOriginReq = new Request("https://nescio.app/api/account/delete", {
+    method: "POST",
+    headers: { host: "nescio.app", origin: "null" },
+  });
+  assert.equal(verifySameOrigin(nullOriginReq), false);
+
+  const badRefererReq = new Request("https://nescio.app/api/account/delete", {
+    method: "POST",
+    headers: { host: "nescio.app", referer: "https://attacker.example/csrf.html" },
+  });
+  assert.equal(verifySameOrigin(badRefererReq), false);
+});
+
+test("Security: redactSecrets masks API keys, Bearer tokens, and emails", () => {
+  const raw =
+    "Error at https://oapi.koreaexim.go.kr?authkey=MY_SECRET_123 Bearer eyJhbGciOiJIUzI1NiJ9 user@example.com sk-1234567890abcdef";
+  const redacted = redactSecrets(raw);
+  assert.equal(redacted.includes("MY_SECRET_123"), false);
+  assert.equal(redacted.includes("eyJhbGciOiJIUzI1NiJ9"), false);
+  assert.equal(redacted.includes("user@example.com"), false);
+  assert.equal(redacted.includes("sk-1234567890abcdef"), false);
+  assert.ok(redacted.includes("[REDACTED]"));
+  assert.ok(redacted.includes("u***@example.com"));
+});
+
+test("Security: validatePasswordStrength enforces >= 8 chars and mixed character classes", () => {
+  assert.equal(validatePasswordStrength("abc1234").ok, false);
+  assert.equal(validatePasswordStrength("12345678").ok, false);
+  assert.equal(validatePasswordStrength("abcdefgh").ok, false);
+  assert.equal(validatePasswordStrength("nescio12").ok, true);
+  assert.equal(validatePasswordStrength("Nescio!2026").ok, true);
+});
+
+test("Security: Zod API schemas reject malformed payloads and rateLimitDistributed falls back cleanly", async () => {
+  assert.equal(analyzeRequestSchema.safeParse({ name: "삼성전자", ticker: "005930" }).success, true);
+  assert.equal(analyzeRequestSchema.safeParse({ name: "", ticker: "../etc/passwd" }).success, false);
+  assert.equal(briefingFeedbackSchema.safeParse({ ticker: "AAPL", vote: "helpful" }).success, true);
+  assert.equal(briefingFeedbackSchema.safeParse({ ticker: "AAPL", vote: "invalid" }).success, false);
+  assert.equal(ipoMonthlySchema.safeParse({ month: "2026-12" }).success, true);
+  assert.equal(ipoMonthlySchema.safeParse({ month: "2026/12" }).success, false);
+
+  const key = `test-dist-${Date.now()}`;
+  const r1 = await rateLimitDistributed(key, 2, 60_000);
+  const r2 = await rateLimitDistributed(key, 2, 60_000);
+  const r3 = await rateLimitDistributed(key, 2, 60_000);
+  assert.equal(r1.ok, true);
+  assert.equal(r2.ok, true);
+  assert.equal(r3.ok, false);
 });

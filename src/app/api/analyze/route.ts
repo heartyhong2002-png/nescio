@@ -1,5 +1,6 @@
 import { after, NextResponse } from "next/server";
 import { readSharedCache, writeSharedCache } from "@/lib/ai-shared-cache";
+import { analyzeRequestSchema } from "@/lib/api-schemas";
 import { requireAuth } from "@/lib/require-auth";
 import { serverEnv, resolveGroqModel, resolveGeminiModel } from "@/lib/server-env";
 import { getPriceForTicker } from "@/lib/krx";
@@ -20,8 +21,8 @@ import {
   isOverseasTicker,
   normalizeOverseasTicker,
 } from "@/lib/overseas-stocks";
-import { clientIp, rateLimit } from "@/lib/rate-limit";
-import { isValidTicker, maskApiError } from "@/lib/security";
+import { clientIp, rateLimitDistributed } from "@/lib/rate-limit";
+import { maskApiError, verifySameOrigin } from "@/lib/security";
 import { fetchStockMultiSignals, formatSignalsForPrompt, StockMultiSignals } from "@/lib/stock-signals";
 import { fetchOverseasMultiSignals, formatOverseasSignalsForPrompt } from "@/lib/overseas-signals";
 import { createClient as createServerSupabaseClient } from "@/lib/supabase/server";
@@ -1023,24 +1024,24 @@ function cachedResponse(data: AnalysisResponseData, status: string) {
 
 export async function POST(request: Request) {
   try {
+    if (!verifySameOrigin(request)) {
+      return NextResponse.json({ error: "허용되지 않은 요청 출처입니다." }, { status: 403 });
+    }
+
     const auth = await requireAuth();
     if (auth.response) return auth.response;
 
-    const body = await request.json();
-    const { name: rawName, ticker } = body as { name?: unknown; ticker?: unknown };
-    if (typeof rawName !== "string" || !rawName.trim()) {
-      return NextResponse.json({ error: "종목명이 필요합니다." }, { status: 400 });
+    const rawBody = await request.json().catch(() => null);
+    const parsed = analyzeRequestSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "잘못된 요청입니다." }, { status: 400 });
     }
-    const name = rawName.trim().slice(0, 100);
-
-    const requestedTone = (body as { tone?: unknown }).tone;
+    const name = parsed.data.name;
+    const requestedTone = parsed.data.tone;
     const tone: Tone =
       typeof requestedTone === "string" && requestedTone in TONE_RULES ? (requestedTone as Tone) : DEFAULT_TONE;
-    const forceRefresh = (body as { refresh?: unknown }).refresh === true;
-    const rawTicker = typeof ticker === "string" ? ticker.trim() : "";
-    if (rawTicker && !isValidTicker(rawTicker)) {
-      return NextResponse.json({ error: "올바르지 않은 종목 코드예요." }, { status: 400 });
-    }
+    const forceRefresh = parsed.data.refresh === true;
+    const rawTicker = parsed.data.ticker;
     const tickerKey = isOverseasTicker(rawTicker) || isEuropeanTicker(rawTicker)
       ? normalizeOverseasTicker(rawTicker)
       : rawTicker;
@@ -1094,7 +1095,7 @@ export async function POST(request: Request) {
       }
     }
 
-    const { ok, retryAfterMs } = rateLimit(`analyze:${clientIp(request)}`, RATE_LIMIT.limit, RATE_LIMIT.windowMs);
+    const { ok, retryAfterMs } = await rateLimitDistributed(`analyze:${clientIp(request)}`, RATE_LIMIT.limit, RATE_LIMIT.windowMs);
     if (!ok) {
       return NextResponse.json(
         { error: "요청이 너무 잦아요. 잠시 후 다시 시도해 주세요." },

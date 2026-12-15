@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { watchlistSummarySchema } from "@/lib/api-schemas";
 import { requireAuth } from "@/lib/require-auth";
 import { serverEnv } from "@/lib/server-env";
 import { getPricesForTickers } from "@/lib/krx";
@@ -9,8 +10,8 @@ import {
   isOverseasTicker,
   normalizeOverseasTicker,
 } from "@/lib/overseas-stocks";
-import { clientIp, rateLimit } from "@/lib/rate-limit";
-import { isValidTicker, maskApiError } from "@/lib/security";
+import { clientIp, rateLimitDistributed } from "@/lib/rate-limit";
+import { isValidTicker, maskApiError, verifySameOrigin } from "@/lib/security";
 import { Price, Stock } from "@/lib/types";
 
 const NAVER_URL = "https://openapi.naver.com/v1/search/news.json";
@@ -49,7 +50,11 @@ const MAX_WATCHLIST_ITEMS = 50;
 
 export async function POST(request: Request) {
   try {
-    const { ok, retryAfterMs } = rateLimit(`watchlist-summary:${clientIp(request)}`, 15, 60_000);
+    if (!verifySameOrigin(request)) {
+      return NextResponse.json({ error: "허용되지 않은 요청 출처입니다." }, { status: 403 });
+    }
+
+    const { ok, retryAfterMs } = await rateLimitDistributed(`watchlist-summary:${clientIp(request)}`, 15, 60_000);
     if (!ok) {
       return NextResponse.json(
         { error: "요청이 너무 잦아요. 잠시 후 다시 시도해 주세요." },
@@ -60,8 +65,13 @@ export async function POST(request: Request) {
     const auth = await requireAuth();
     if (auth.response) return auth.response;
 
-    const { stocks } = (await request.json()) as { stocks: Stock[] };
-    if (!Array.isArray(stocks) || stocks.length === 0) {
+    const rawBody = await request.json().catch(() => null);
+    const parsed = watchlistSummarySchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json({ error: "올바른 요청 형식이 아닙니다." }, { status: 400 });
+    }
+    const stocks = (parsed.data.stocks ?? []) as Stock[];
+    if (stocks.length === 0) {
       return NextResponse.json({ items: [] });
     }
     const capped = stocks
