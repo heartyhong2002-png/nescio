@@ -405,7 +405,7 @@ export default function HomePage() {
           const res = await fetch("/api/watchlist-summary", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ stocks: watchlist }),
+            body: JSON.stringify({ stocks: watchlist.slice(0, 50) }),
           });
           const data = await res.json();
           if (res.status === 429 && cached) {

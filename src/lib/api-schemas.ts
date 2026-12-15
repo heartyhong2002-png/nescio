@@ -27,7 +27,7 @@ export const analyzeRequestSchema = z.object({
 });
 
 export const livePricesSchema = z.object({
-  tickers: z.array(z.unknown()).max(100).optional(),
+  tickers: z.array(z.unknown()).max(500).optional(),
 });
 
 export const watchlistSummarySchema = z.object({
@@ -39,7 +39,7 @@ export const watchlistSummarySchema = z.object({
         market: z.string().trim().max(20).optional(),
       }),
     )
-    .max(100)
+    .max(500)
     .optional(),
 });
 

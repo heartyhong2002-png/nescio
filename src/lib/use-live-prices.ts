@@ -20,13 +20,14 @@ export function useLiveWatchlistPrices(tickers: string[], intervalMs = 4000) {
   // tickers 배열은 매 렌더마다 새 참조로 들어올 수 있어서, "내용"이 바뀔 때만
   // 폴링을 재시작하도록 join한 문자열을 의존성으로 쓴다. ref 갱신은 렌더 중이 아니라
   // 커밋 후(effect)에 해야 해서 별도 effect로 뺐다.
-  const tickersKey = tickers.join(",");
+  const normalizedTickers = Array.from(new Set(tickers.map((t) => t.trim()).filter(Boolean))).slice(0, 20);
+  const tickersKey = normalizedTickers.join(",");
   useEffect(() => {
-    tickersRef.current = tickers;
+    tickersRef.current = normalizedTickers;
   });
 
   useEffect(() => {
-    if (tickers.length === 0) return;
+    if (normalizedTickers.length === 0) return;
     let cancelled = false;
 
     const poll = async () => {
