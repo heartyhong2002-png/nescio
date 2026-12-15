@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { useAuthContext } from "./auth-context";
 import { useProfileContext } from "./profile-context";
 import { useWatchlistContext } from "./watchlist-context";
@@ -26,7 +26,12 @@ import { useWatchlistContext } from "./watchlist-context";
 
 export function useAuth() {
   const { user, loading, sendEmailOtp, verifyEmailOtp, signInWithGoogle, signInWithKakao, signIn, signUp, signOut } = useAuthContext();
-  return { user: user ? { email: user.email ?? "" } : null, loading, sendEmailOtp, verifyEmailOtp, signInWithGoogle, signInWithKakao, signIn, signUp, signOut };
+  const userEmail = user?.email ?? null;
+  const stableUser = useMemo(() => (userEmail !== null ? { email: userEmail } : null), [userEmail]);
+  return useMemo(
+    () => ({ user: stableUser, loading, sendEmailOtp, verifyEmailOtp, signInWithGoogle, signInWithKakao, signIn, signUp, signOut }),
+    [stableUser, loading, sendEmailOtp, verifyEmailOtp, signInWithGoogle, signInWithKakao, signIn, signUp, signOut],
+  );
 }
 
 export function useOnboarded() {

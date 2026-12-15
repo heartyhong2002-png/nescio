@@ -373,6 +373,9 @@ export default function HomePage() {
     [watchlist],
   );
   const liveTickers = useMemo(() => displayStocks.map((stock) => stock.ticker), [displayStocks]);
+  const watchlistKey = useMemo(() => watchlist.map((stock) => stock.ticker).join(","), [watchlist]);
+  const displayTickersKey = useMemo(() => liveTickers.join(","), [liveTickers]);
+  const userEmail = user?.email ?? null;
   const livePrices = useLiveWatchlistPrices(liveTickers);
 
   useEffect(() => {
@@ -380,7 +383,7 @@ export default function HomePage() {
     let cancelled = false;
 
     // 로그인 사용자 + 관심종목 보유 시 기존 뉴스건수 포함 요약 API 호출
-    if (user && watchlist.length > 0) {
+    if (userEmail !== null && watchlist.length > 0) {
       (async () => {
         setError("");
         try {
@@ -410,9 +413,8 @@ export default function HomePage() {
     }
 
     // 비로그인 게스트 또는 관심종목 미등록 상태: 공개 /api/prices로 즉시 시세 조회
-    const tickersParam = displayStocks.map((s) => s.ticker).join(",");
-    if (!tickersParam) return;
-    fetch(`/api/prices?tickers=${encodeURIComponent(tickersParam)}`)
+    if (!displayTickersKey) return;
+    fetch(`/api/prices?tickers=${encodeURIComponent(displayTickersKey)}`)
       .then(async (res) => {
         const data = await res.json();
         if (!cancelled && res.ok && data.prices && typeof data.prices === "object") {
@@ -424,7 +426,8 @@ export default function HomePage() {
     return () => {
       cancelled = true;
     };
-  }, [authLoading, user, watchlist, displayStocks]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authLoading, userEmail, watchlistKey, displayTickersKey]);
 
   const rows: SummaryItem[] = useMemo(() => {
     if (user && watchlist.length > 0 && items) return items;
