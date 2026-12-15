@@ -348,19 +348,29 @@ function MarketAiComment({ comment, loading }: { comment: string | null; loading
   );
 }
 
+const WATCHLIST_SUMMARY_CACHE_KEY = "nescio.watchlist-summary-v2";
+const WATCHLIST_SUMMARY_TTL_MS = 60_000;
+
+function readCachedWatchlistSummary(key: string): { items: SummaryItem[]; fresh: boolean } | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(WATCHLIST_SUMMARY_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { key?: string; fetchedAt?: number; items?: SummaryItem[] };
+    if (!Array.isArray(parsed.items)) return null;
+    if (key && parsed.key !== key) return null;
+    const fresh = typeof parsed.fetchedAt === "number" && Date.now() - parsed.fetchedAt < WATCHLIST_SUMMARY_TTL_MS;
+    return { items: parsed.items, fresh };
+  } catch {
+    return null;
+  }
+}
+
 export default function HomePage() {
   const { user, loading: authLoading } = useAuth();
   const { onboarded, loading: profileLoading } = useOnboarded();
   const { watchlist, remove, loading: watchlistLoading } = useWatchlist();
-  const [items, setItems] = useState<SummaryItem[] | null>(() => {
-    if (typeof window === "undefined") return null;
-    try {
-      const cached = window.sessionStorage.getItem("nescio.watchlist-summary-v1");
-      return cached ? (JSON.parse(cached) as SummaryItem[]) : null;
-    } catch {
-      return null;
-    }
-  });
+  const [items, setItems] = useState<SummaryItem[] | null>(() => readCachedWatchlistSummary("")?.items ?? null);
   const [guestPrices, setGuestPrices] = useState<Record<string, { close: number; changeRate: number; currency?: Currency }>>({});
   const [error, setError] = useState("");
   const [regionTab, setRegionTab] = useState<MarketRegionTab>("KR");
@@ -379,11 +389,16 @@ export default function HomePage() {
   const livePrices = useLiveWatchlistPrices(liveTickers);
 
   useEffect(() => {
-    if (authLoading) return;
+    if (authLoading || watchlistLoading) return;
     let cancelled = false;
 
-    // 로그인 사용자 + 관심종목 보유 시 기존 뉴스건수 포함 요약 API 호출
+    // 로그인 사용자 + 관심종목 보유 시 기존 뉴스건수 포함 요약 API 호출 (60초 캐시 재사용)
     if (userEmail !== null && watchlist.length > 0) {
+      const cached = readCachedWatchlistSummary(watchlistKey);
+      if (cached?.fresh) {
+        return;
+      }
+
       (async () => {
         setError("");
         try {
@@ -393,18 +408,24 @@ export default function HomePage() {
             body: JSON.stringify({ stocks: watchlist }),
           });
           const data = await res.json();
+          if (res.status === 429 && cached) {
+            return;
+          }
           if (!res.ok) throw new Error(data.error || "관심종목 요약을 불러오지 못했습니다.");
           if (!cancelled) {
             setItems(data.items);
             try {
-              window.sessionStorage.setItem("nescio.watchlist-summary-v1", JSON.stringify(data.items));
+              window.sessionStorage.setItem(
+                WATCHLIST_SUMMARY_CACHE_KEY,
+                JSON.stringify({ key: watchlistKey, fetchedAt: Date.now(), items: data.items }),
+              );
             } catch {
               // ignore
             }
           }
         } catch (err) {
           if (!cancelled) setItems((prev) => prev ?? []);
-          if (!cancelled) setError(err instanceof Error ? err.message : "관심종목 요약을 불러오지 못했습니다.");
+          if (!cancelled && !cached) setError(err instanceof Error ? err.message : "관심종목 요약을 불러오지 못했습니다.");
         }
       })();
       return () => {
@@ -427,7 +448,7 @@ export default function HomePage() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authLoading, userEmail, watchlistKey, displayTickersKey]);
+  }, [authLoading, watchlistLoading, userEmail, watchlistKey, displayTickersKey]);
 
   const rows: SummaryItem[] = useMemo(() => {
     if (user && watchlist.length > 0 && items) return items;

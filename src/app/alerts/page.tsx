@@ -82,7 +82,8 @@ export default function AlertsPage() {
     return () => {
       cancelled = true;
     };
-  }, [watchlist, watchlistLoading, retryTick]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tickerKey, watchlistLoading, retryTick]);
 
   useEffect(() => {
     if (watchlistLoading) return;
