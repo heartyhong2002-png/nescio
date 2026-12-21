@@ -72,4 +72,24 @@ export const COUNTRY_LEADERS: Record<CountryKey, CountryLeader> = {
     roleKo: "대한민국 대통령",
     imageUrl: thumb("5/59/President_Lee_Jae_Myung_20260306.jpg/330px-President_Lee_Jae_Myung_20260306.jpg"),
   },
+  TW: {
+    nameKo: "라이칭더",
+    nameEn: "Lai Ching-te",
+    roleKo: "대만 총통",
+    imageUrl: thumb(
+      "8/8d/Official_portrait_of_President_Lai_Ching-te_%28cropped%29.jpg/330px-Official_portrait_of_President_Lai_Ching-te_%28cropped%29.jpg",
+    ),
+  },
+  ME: {
+    nameKo: "OPEC+·주요 산유국",
+    nameEn: "OPEC+ & Middle East",
+    roleKo: "산유국 협의체·중동 주요국",
+    imageUrl: "",
+  },
+  ASEAN: {
+    nameKo: "아세안 정상회의",
+    nameEn: "ASEAN Summit",
+    roleKo: "동남아시아국가연합",
+    imageUrl: "",
+  },
 };

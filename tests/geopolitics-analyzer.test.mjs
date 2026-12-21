@@ -49,8 +49,8 @@ const SAMPLE_US_NEWS = [
   },
 ];
 
-test("국가 코드 화이트리스트는 8개국만 허용하고 비정상 입력은 차단한다", () => {
-  assert.deepEqual([...VALID_GEOPOLITICS_COUNTRIES], ["US", "CN", "JP", "EU", "UK", "IN", "RU", "KR"]);
+test("국가 코드 화이트리스트는 11개국·권역만 허용하고 비정상 입력은 차단한다", () => {
+  assert.deepEqual([...VALID_GEOPOLITICS_COUNTRIES], ["US", "CN", "JP", "EU", "UK", "IN", "RU", "KR", "TW", "ME", "ASEAN"]);
 
   for (const code of VALID_GEOPOLITICS_COUNTRIES) {
     assert.equal(isValidCountryKey(code), true);

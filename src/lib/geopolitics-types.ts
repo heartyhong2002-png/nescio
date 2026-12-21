@@ -1,8 +1,23 @@
 import { buildTitleBigrams, jaccardSimilarity, normalizeNewsText } from "./news-preprocessor";
 
-export type CountryKey = "US" | "CN" | "JP" | "EU" | "UK" | "IN" | "RU" | "KR";
+export type CountryKey = "US" | "CN" | "JP" | "EU" | "UK" | "IN" | "RU" | "KR" | "TW" | "ME" | "ASEAN";
 
-export const COUNTRY_KEYS: readonly CountryKey[] = ["US", "CN", "JP", "EU", "UK", "IN", "RU", "KR"] as const;
+export const COUNTRY_KEYS: readonly CountryKey[] = [
+  "US",
+  "CN",
+  "JP",
+  "EU",
+  "UK",
+  "IN",
+  "RU",
+  "KR",
+  "TW",
+  "ME",
+  "ASEAN",
+] as const;
+
+export const MIDDLE_EAST_FEED_NOTICE =
+  "중동·OPEC+ 권역은 단일 주가지수 대신 브렌트유·WTI 원유·금 등 글로벌 에너지·안전자산 지표를 기준으로 표시합니다.";
 
 export const RUSSIA_FEED_NOTICE =
   "서방 금융 제재로 실시간 지수 피드가 제한되어 루블 환율과 에너지 지표를 기준으로 표시합니다.";
@@ -208,6 +223,51 @@ export const GEOPOLITICS_COUNTRY_META: Record<CountryKey, GeopoliticsCountryMeta
     centralBank: "한국은행(BOK)",
     leaderTitle: "정부·국회",
   },
+  TW: {
+    key: "TW",
+    nameKo: "대만",
+    nameEn: "Taiwan",
+    flag: "🇹🇼",
+    indexName: "가권지수",
+    indexTicker: "^TWII",
+    currency: "TWD",
+    fxLabel: "USD/TWD",
+    fxTicker: "TWD=X",
+    centralBank: "대만중앙은행(CBC)",
+    leaderTitle: "총통·행정부",
+  },
+  ME: {
+    key: "ME",
+    nameKo: "중동·OPEC+",
+    nameEn: "Middle East & OPEC+",
+    flag: "🛢️",
+    indexName: "OPEC+·에너지 지표",
+    indexTicker: null,
+    currency: "USD",
+    fxLabel: "브렌트유",
+    fxTicker: "BZ=F",
+    extraIndicatorLabel: "WTI 원유",
+    extraIndicatorTicker: "CL=F",
+    extraIndicatorUnit: "USD",
+    centralBank: "OPEC+·주요 산유국",
+    leaderTitle: "산유국·OPEC+ 장관회의",
+  },
+  ASEAN: {
+    key: "ASEAN",
+    nameKo: "아세안",
+    nameEn: "ASEAN",
+    flag: "🌏",
+    indexName: "싱가포르 STI",
+    indexTicker: "^STI",
+    currency: "SGD",
+    fxLabel: "USD/SGD",
+    fxTicker: "SGD=X",
+    extraIndicatorLabel: "USD/VND",
+    extraIndicatorTicker: "VND=X",
+    extraIndicatorUnit: "VND",
+    centralBank: "아세안 주요 중앙은행",
+    leaderTitle: "아세안 정상회의·각국 정부",
+  },
 };
 
 export function normalizeCountryKey(input: string | null | undefined): CountryKey | null {
@@ -254,6 +314,41 @@ export function buildRussiaMarketSnapshot(params: {
     feedNotice: RUSSIA_FEED_NOTICE,
     asOf: params.asOf ?? new Date().toISOString(),
     source: "Yahoo Finance (FX · 에너지 지표)",
+  };
+}
+
+export function buildMiddleEastMarketSnapshot(params: {
+  brentPrice: number | null;
+  brentChangeRate?: number | null;
+  wtiPrice: number | null;
+  wtiChangeRate?: number | null;
+  goldPrice?: number | null;
+  goldChangeRate?: number | null;
+  asOf?: string;
+}): GeopoliticsMarketSnapshot {
+  const meta = GEOPOLITICS_COUNTRY_META.ME;
+  const gold = params.goldPrice ?? null;
+  return {
+    country: "ME",
+    countryName: meta.nameKo,
+    flag: meta.flag,
+    indexName: meta.indexName,
+    indexValue: null,
+    indexChangeRate: null,
+    secondaryIndexName: gold !== null ? "금(Gold)" : null,
+    secondaryIndexValue: gold,
+    secondaryIndexChangeRate: params.goldChangeRate ?? null,
+    currency: meta.currency,
+    fxLabel: meta.fxLabel,
+    fxValue: params.brentPrice,
+    fxChangeRate: params.brentChangeRate ?? null,
+    extraIndicatorLabel: "WTI 원유",
+    extraIndicatorValue: params.wtiPrice,
+    extraIndicatorUnit: params.wtiPrice !== null ? "USD" : undefined,
+    extraIndicatorChangeRate: params.wtiChangeRate ?? null,
+    feedNotice: MIDDLE_EAST_FEED_NOTICE,
+    asOf: params.asOf ?? new Date().toISOString(),
+    source: "Yahoo Finance (원유 · 안전자산 지표)",
   };
 }
 

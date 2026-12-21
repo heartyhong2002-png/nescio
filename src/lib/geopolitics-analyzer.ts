@@ -15,7 +15,7 @@
  *       런타임 모듈(./server-env)은 동적 import로 지연 로드한다.
  */
 
-export type CountryKey = "US" | "CN" | "JP" | "EU" | "UK" | "IN" | "RU" | "KR";
+export type CountryKey = "US" | "CN" | "JP" | "EU" | "UK" | "IN" | "RU" | "KR" | "TW" | "ME" | "ASEAN";
 
 export const VALID_GEOPOLITICS_COUNTRIES: readonly CountryKey[] = [
   "US",
@@ -26,6 +26,9 @@ export const VALID_GEOPOLITICS_COUNTRIES: readonly CountryKey[] = [
   "IN",
   "RU",
   "KR",
+  "TW",
+  "ME",
+  "ASEAN",
 ] as const;
 
 const VALID_COUNTRY_SET = new Set<string>(VALID_GEOPOLITICS_COUNTRIES);
@@ -47,6 +50,9 @@ export const COUNTRY_META: Record<CountryKey, CountryMetadata> = {
   IN: { code: "IN", nameKo: "인도", nameEn: "India", centralBank: "인도중앙은행(RBI)", defaultIndexName: "Nifty 50" },
   RU: { code: "RU", nameKo: "러시아", nameEn: "Russia", centralBank: "러시아중앙은행(CBR)", defaultIndexName: "러시아 증시" },
   KR: { code: "KR", nameKo: "한국", nameEn: "South Korea", centralBank: "한국은행(BOK)", defaultIndexName: "코스피" },
+  TW: { code: "TW", nameKo: "대만", nameEn: "Taiwan", centralBank: "대만중앙은행(CBC)", defaultIndexName: "가권지수" },
+  ME: { code: "ME", nameKo: "중동·OPEC+", nameEn: "Middle East & OPEC+", centralBank: "OPEC+·주요 산유국", defaultIndexName: "OPEC+·에너지 지표" },
+  ASEAN: { code: "ASEAN", nameKo: "아세안", nameEn: "ASEAN", centralBank: "아세안 주요 중앙은행", defaultIndexName: "싱가포르 STI" },
 };
 
 export interface GeopoliticsMarketSnapshot {
@@ -153,7 +159,7 @@ export function getCountryProviderChain(
       { kind: "gemini", model: geminiDefaultModel },
     ];
   }
-  if (country === "JP") {
+  if (country === "JP" || country === "TW") {
     return [
       { kind: "groq", model: GROQ_QWEN_MODEL, reasoningEffort: "none", maxTokens: QWEN_GROQ_MAX_TOKENS },
       { kind: "nvidia", model: nvidiaDefaultModel },
@@ -267,8 +273,9 @@ function inferSectorsFromText(text: string, country: CountryKey): string[] {
   if (/(?:defense|sanction|military|제재|안보|방산|지정학)/i.test(lower)) sectors.push("방산·지정학");
 
   if (sectors.length === 0) {
-    if (country === "RU") return ["에너지·원자재", "외환·원자재 공급망"];
-    if (country === "US" || country === "KR") return ["반도체·수출주", "금융·외환"];
+    if (country === "RU" || country === "ME") return ["에너지·원자재", "해운·방산·인플레"];
+    if (country === "US" || country === "KR" || country === "TW") return ["반도체·수출주", "금융·외환"];
+    if (country === "ASEAN") return ["공급망·제조업", "수출·외환"];
     return ["거시경제·외환", "주요 수출 산업"];
   }
   return Array.from(new Set(sectors)).slice(0, 3);

@@ -4,6 +4,7 @@ import {
   COUNTRY_KEYS,
   GEOPOLITICS_COUNTRY_META,
   RUSSIA_FEED_NOTICE,
+  buildMiddleEastMarketSnapshot,
   buildRussiaMarketSnapshot,
   dedupeGeopoliticsNews,
   normalizeCountryKey,
@@ -25,6 +26,7 @@ export {
   COUNTRY_KEYS,
   GEOPOLITICS_COUNTRY_META,
   RUSSIA_FEED_NOTICE,
+  buildMiddleEastMarketSnapshot,
   buildRussiaMarketSnapshot,
   dedupeGeopoliticsNews,
   normalizeCountryKey,
@@ -183,10 +185,31 @@ async function fetchDomesticKrSnapshot(eximRates: ExchangeRate[]): Promise<Geopo
 
 async function fetchCountrySnapshotUncached(country: CountryKey): Promise<GeopoliticsMarketSnapshot> {
   const meta = GEOPOLITICS_COUNTRY_META[country];
-  const eximRates = country === "IN" || country === "RU" ? [] : await fetchEximRatesSafe();
+  const eximRates =
+    country === "IN" || country === "RU" || country === "TW" || country === "ME" || country === "ASEAN"
+      ? []
+      : await fetchEximRatesSafe();
 
   if (country === "KR") {
     return fetchDomesticKrSnapshot(eximRates);
+  }
+
+  if (country === "ME") {
+    const [brentQuote, wtiQuote, goldQuote] = await Promise.all([
+      fetchYahooQuoteValue("BZ=F"),
+      fetchYahooQuoteValue("CL=F"),
+      fetchYahooQuoteValue("GC=F"),
+    ]);
+
+    return buildMiddleEastMarketSnapshot({
+      brentPrice: brentQuote?.value ?? null,
+      brentChangeRate: brentQuote?.changeRate ?? null,
+      wtiPrice: wtiQuote?.value ?? null,
+      wtiChangeRate: wtiQuote?.changeRate ?? null,
+      goldPrice: goldQuote?.value ?? null,
+      goldChangeRate: goldQuote?.changeRate ?? null,
+      asOf: brentQuote?.asOf ?? wtiQuote?.asOf ?? new Date().toISOString(),
+    });
   }
 
   if (country === "RU") {
@@ -368,6 +391,24 @@ const COUNTRY_NEWS_QUERIES: Record<CountryKey, CountryNewsQuerySpec[]> = {
     { category: "leader", language: "ko", query: "(한국은행 OR 금통위) (기준금리 OR 환율 OR 물가)", limit: 6 },
     { category: "economy", language: "ko", query: "(국회 OR 대통령 OR 코스피) (경제 OR 밸류업 OR 공급망 OR 증시)", limit: 6 },
     { category: "economy", language: "en", query: "(South Korea OR Bank of Korea OR Seoul) (tariff OR economy OR interest rate OR chip)", limit: 5 },
+  ],
+  TW: [
+    { category: "policy", language: "en", query: "(Taiwan government OR Taipei) (semiconductor OR chip export OR tariff OR subsidy OR energy) economy when:14d", limit: 6 },
+    { category: "leader", language: "en", query: "(Lai Ching-te OR Taiwan president OR Central Bank of Taiwan) cross-strait policy rate when:14d", limit: 6 },
+    { category: "economy", language: "en", query: "(TSMC OR Taiwan Strait OR US China Taiwan) supply chain economy market when:14d", limit: 5 },
+    { category: "policy", language: "ko", query: "대만 라이칭더 TSMC 반도체 양안 관세 경제", limit: 5 },
+  ],
+  ME: [
+    { category: "policy", language: "en", query: "(OPEC OR OPEC+ OR Saudi Arabia) (production cut OR output OR oil price OR energy policy) when:14d", limit: 6 },
+    { category: "leader", language: "en", query: "(Middle East OR Iran OR Israel OR Saudi Aramco) (oil OR Strait of Hormuz OR Red Sea shipping) when:14d", limit: 6 },
+    { category: "economy", language: "en", query: "(Brent crude OR WTI oil OR Middle East conflict) inflation shipping market economy when:14d", limit: 5 },
+    { category: "economy", language: "ko", query: "중동 OPEC 원유 감산 국제유가 호르무즈 홍해 지정학", limit: 5 },
+  ],
+  ASEAN: [
+    { category: "policy", language: "en", query: "(ASEAN OR Vietnam OR Indonesia OR Singapore) (tariff OR trade OR supply chain OR nickel OR subsidy) economy when:14d", limit: 6 },
+    { category: "leader", language: "en", query: "(ASEAN summit OR Bank Indonesia OR MAS Singapore OR Vietnam government) rate policy when:14d", limit: 6 },
+    { category: "economy", language: "en", query: "(Southeast Asia OR Thailand OR Malaysia) (China plus one OR manufacturing OR exports) market when:14d", limit: 5 },
+    { category: "policy", language: "ko", query: "아세안 베트남 인도네시아 싱가포르 공급망 관세 경제", limit: 5 },
   ],
 };
 
