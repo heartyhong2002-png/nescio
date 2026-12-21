@@ -27,6 +27,9 @@ const GEOPOLITICS_COUNTRIES: readonly GeopoliticsCountryTab[] = [
   { code: "IN", flag: "🇮🇳", label: "인도" },
   { code: "RU", flag: "🇷🇺", label: "러시아" },
   { code: "KR", flag: "🇰🇷", label: "한국" },
+  { code: "TW", flag: "🇹🇼", label: "대만" },
+  { code: "ME", flag: "🛢️", label: "중동·OPEC+" },
+  { code: "ASEAN", flag: "🌏", label: "아세안" },
 ] as const;
 
 type GeopoliticsApiResponse = {
@@ -158,10 +161,10 @@ function GeopoliticsContent() {
           <div>
             <div className="eyebrow">GLOBAL GEOPOLITICS &amp; POLICY</div>
             <h1 className="page-title" style={{ margin: "4px 0 6px" }}>
-              8대 주요국 정세 · 정책 브리핑
+              주요 11개국·권역 정세 · 정책 브리핑
             </h1>
             <p className="muted" style={{ fontSize: 13, margin: 0, wordBreak: "keep-all" }}>
-              미국·중국·일본·EU·영국·인도·러시아·한국의 시장 스냅샷과 정부 경제·산업 정책, 지도자·중앙은행 동향 및 증시 파급 경로를 팩트 중심으로 정리합니다.
+              미국·중국·일본·EU·영국·인도·러시아·한국·대만·중동(OPEC+)·아세안의 시장 스냅샷과 정부 경제·산업 정책, 지도자·중앙은행 동향 및 증시 파급 경로를 팩트 중심으로 정리합니다.
             </p>
           </div>
         </div>
@@ -172,12 +175,12 @@ function GeopoliticsContent() {
             원자재 · 환율 매크로
           </Link>
           <Link href="/geopolitics" className="global-mode-tab active" aria-current="page">
-            8대국 정세 · 정책
+            주요국 정세 · 정책
           </Link>
         </nav>
 
-        {/* 8개국 선택 바 */}
-        <div className="geo-country-bar" role="tablist" aria-label="주요국 선택">
+        {/* 11개국·권역 선택 바 */}
+        <div className="geo-country-bar" role="tablist" aria-label="주요국·권역 선택">
           {GEOPOLITICS_COUNTRIES.map((item) => {
             const active = selectedCountry === item.code;
             return (
@@ -238,13 +241,17 @@ function GeopoliticsContent() {
             <section aria-label={`${data.meta.nameKo} 시장 스냅샷`}>
               <div className="geo-snapshot-grid">
                 <div className="geo-snapshot-card">
-                  <span className="geo-snapshot-label">{snapshot.indexName} (대표 지수)</span>
+                  <span className="geo-snapshot-label">
+                    {snapshot.indexName} {selectedCountry === "ME" ? "" : "(대표 지수)"}
+                  </span>
                   <strong className="geo-snapshot-value">
                     {snapshot.indexValue !== null
                       ? formatMetricNumber(snapshot.indexValue)
-                      : snapshot.feedNotice
-                        ? "피드 제한"
-                        : "미집계"}
+                      : selectedCountry === "ME"
+                        ? "에너지 지표"
+                        : snapshot.feedNotice
+                          ? "피드 제한"
+                          : "미집계"}
                   </strong>
                   <div className="geo-snapshot-meta">
                     {snapshot.indexChangeRate !== null && snapshot.indexChangeRate !== undefined ? (
@@ -253,11 +260,13 @@ function GeopoliticsContent() {
                       </span>
                     ) : (
                       <span>
-                        {snapshot.feedNotice
-                          ? "제재로 미제공"
-                          : snapshot.indexValue === null
-                            ? "지수 집계 대기"
-                            : "변동률 집계 중"}
+                        {selectedCountry === "ME"
+                          ? "단일 지수 없음"
+                          : snapshot.feedNotice
+                            ? "제재로 미제공"
+                            : snapshot.indexValue === null
+                              ? "지수 집계 대기"
+                              : "변동률 집계 중"}
                       </span>
                     )}
                     <span>· {snapshot.currency}</span>
@@ -269,6 +278,9 @@ function GeopoliticsContent() {
                     <span className="geo-snapshot-label">{snapshot.secondaryIndexName}</span>
                     <strong className="geo-snapshot-value">
                       {formatMetricNumber(snapshot.secondaryIndexValue)}
+                      {selectedCountry === "ME" && snapshot.secondaryIndexValue !== null ? (
+                        <small style={{ fontSize: 13, fontWeight: 600, marginLeft: 4 }}>USD</small>
+                      ) : null}
                     </strong>
                     <div className="geo-snapshot-meta">
                       {snapshot.secondaryIndexChangeRate !== null && snapshot.secondaryIndexChangeRate !== undefined ? (
@@ -276,16 +288,21 @@ function GeopoliticsContent() {
                           {formatPctBadge(snapshot.secondaryIndexChangeRate)}
                         </span>
                       ) : (
-                        <span>보조 지표</span>
+                        <span>{selectedCountry === "ME" ? "안전자산 지표" : "보조 지표"}</span>
                       )}
                     </div>
                   </div>
                 )}
 
                 <div className="geo-snapshot-card">
-                  <span className="geo-snapshot-label">{snapshot.fxLabel} (환율)</span>
+                  <span className="geo-snapshot-label">
+                    {selectedCountry === "ME" ? snapshot.fxLabel : `${snapshot.fxLabel} (환율)`}
+                  </span>
                   <strong className="geo-snapshot-value">
                     {formatMetricNumber(snapshot.fxValue, snapshot.currency === "USD" || snapshot.currency === "JPY" || snapshot.currency === "CNY" ? 2 : 4)}
+                    {selectedCountry === "ME" && snapshot.fxValue !== null ? (
+                      <small style={{ fontSize: 13, fontWeight: 600, marginLeft: 4 }}>USD</small>
+                    ) : null}
                   </strong>
                   <div className="geo-snapshot-meta">
                     {snapshot.fxChangeRate !== null && snapshot.fxChangeRate !== undefined ? (
@@ -293,7 +310,7 @@ function GeopoliticsContent() {
                         {formatPctBadge(snapshot.fxChangeRate)}
                       </span>
                     ) : (
-                      <span>공식·시장 기준율</span>
+                      <span>{selectedCountry === "ME" ? "원유 기준 지표" : "공식·시장 기준율"}</span>
                     )}
                   </div>
                 </div>
@@ -333,7 +350,7 @@ function GeopoliticsContent() {
             <section className="card intel-card intel-card--briefing" aria-label="정세 핵심 요약">
               <div className="geo-report-meta">
                 <span>
-                  {activeTab.flag} {data.meta.nameKo} ({data.meta.nameEn}) · 중앙은행: {data.meta.centralBank}
+                  {activeTab.flag} {data.meta.nameKo} ({data.meta.nameEn}) · {selectedCountry === "ME" ? "주요 협의체" : "중앙은행"}: {data.meta.centralBank}
                 </span>
                 <span>
                   {briefing.analysisSource === "rule" ? "팩트 기반 요약" : "AI 심층 리포트"} · 기준 {formatSourceDate(briefing.generatedAt)}

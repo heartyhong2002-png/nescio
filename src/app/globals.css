@@ -2935,6 +2935,23 @@ div.list-row:hover {
   margin-bottom: 18px;
 }
 
+@media (max-width: 767px) {
+  .geo-country-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 4px;
+  }
+  .geo-country-bar::-webkit-scrollbar {
+    display: none;
+  }
+  .geo-country-btn {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+}
+
 .geo-country-btn {
   display: inline-flex;
   align-items: center;
@@ -3867,6 +3884,12 @@ a.geo-source-item:focus-visible {
 .leader-avatar strong {
   font-size: 22px;
   font-weight: 700;
+}
+
+.leader-avatar strong.leader-avatar-badge {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
 }
 
 .leader-card-body {

@@ -6,9 +6,25 @@ import { COUNTRY_LEADERS } from "@/lib/leader-portraits";
 import { safeExternalUrl } from "@/lib/security";
 import type { CountryKey } from "@/lib/geopolitics-types";
 
-function LeaderAvatar({ nameKo, imageUrl, size }: { nameKo: string; imageUrl: string | null; size: number }) {
+const REGION_BADGE_LABELS: Partial<Record<CountryKey, string>> = {
+  ME: "OPEC+",
+  ASEAN: "ASEAN",
+};
+
+function LeaderAvatar({
+  country,
+  nameKo,
+  imageUrl,
+  size,
+}: {
+  country: CountryKey;
+  nameKo: string;
+  imageUrl: string | null;
+  size: number;
+}) {
   const [failed, setFailed] = useState(false);
   const showImage = Boolean(imageUrl) && !failed;
+  const badgeLabel = REGION_BADGE_LABELS[country];
   return (
     <span className="leader-avatar" style={{ width: size, height: size }}>
       {showImage ? (
@@ -19,6 +35,10 @@ function LeaderAvatar({ nameKo, imageUrl, size }: { nameKo: string; imageUrl: st
           referrerPolicy="no-referrer"
           onError={() => setFailed(true)}
         />
+      ) : badgeLabel ? (
+        <strong className="leader-avatar-badge" aria-hidden="true">
+          {badgeLabel}
+        </strong>
       ) : (
         <strong aria-hidden="true">{nameKo.slice(0, 1)}</strong>
       )}
@@ -32,7 +52,7 @@ export default function LeaderCard({ country }: { country: CountryKey }) {
   const imageUrl = safeExternalUrl(leader.imageUrl) ?? null;
   return (
     <section className="leader-card" aria-label={`${leader.roleKo} 정보`}>
-      <LeaderAvatar key={country} nameKo={leader.nameKo} imageUrl={imageUrl} size={64} />
+      <LeaderAvatar key={country} country={country} nameKo={leader.nameKo} imageUrl={imageUrl} size={64} />
       <div className="leader-card-body">
         <span className="leader-card-role">{leader.roleKo}</span>
         <strong className="leader-card-name">{leader.nameKo}</strong>
