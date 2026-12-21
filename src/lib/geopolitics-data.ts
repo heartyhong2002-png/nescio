@@ -4,6 +4,8 @@ import {
   COUNTRY_KEYS,
   GEOPOLITICS_COUNTRY_META,
   RUSSIA_FEED_NOTICE,
+  buildAfricaMarketSnapshot,
+  buildCentralAsiaMarketSnapshot,
   buildMiddleEastMarketSnapshot,
   buildRussiaMarketSnapshot,
   dedupeGeopoliticsNews,
@@ -26,6 +28,8 @@ export {
   COUNTRY_KEYS,
   GEOPOLITICS_COUNTRY_META,
   RUSSIA_FEED_NOTICE,
+  buildAfricaMarketSnapshot,
+  buildCentralAsiaMarketSnapshot,
   buildMiddleEastMarketSnapshot,
   buildRussiaMarketSnapshot,
   dedupeGeopoliticsNews,
@@ -186,12 +190,48 @@ async function fetchDomesticKrSnapshot(eximRates: ExchangeRate[]): Promise<Geopo
 async function fetchCountrySnapshotUncached(country: CountryKey): Promise<GeopoliticsMarketSnapshot> {
   const meta = GEOPOLITICS_COUNTRY_META[country];
   const eximRates =
-    country === "IN" || country === "RU" || country === "TW" || country === "ME" || country === "ASEAN"
-      ? []
-      : await fetchEximRatesSafe();
+    country === "KR" || country === "US" || country === "CN" || country === "JP" || country === "EU" || country === "UK"
+      ? await fetchEximRatesSafe()
+      : [];
 
   if (country === "KR") {
     return fetchDomesticKrSnapshot(eximRates);
+  }
+
+  if (country === "AF") {
+    const [zarQuote, goldQuote, brentQuote] = await Promise.all([
+      fetchYahooQuoteValue("ZAR=X"),
+      fetchYahooQuoteValue("GC=F"),
+      fetchYahooQuoteValue("BZ=F"),
+    ]);
+
+    return buildAfricaMarketSnapshot({
+      zarFxValue: zarQuote?.value ?? null,
+      zarFxChangeRate: zarQuote?.changeRate ?? null,
+      goldPrice: goldQuote?.value ?? null,
+      goldChangeRate: goldQuote?.changeRate ?? null,
+      brentPrice: brentQuote?.value ?? null,
+      brentChangeRate: brentQuote?.changeRate ?? null,
+      asOf: goldQuote?.asOf ?? zarQuote?.asOf ?? new Date().toISOString(),
+    });
+  }
+
+  if (country === "CA") {
+    const [kztQuote, brentQuote, goldQuote] = await Promise.all([
+      fetchYahooQuoteValue("KZT=X"),
+      fetchYahooQuoteValue("BZ=F"),
+      fetchYahooQuoteValue("GC=F"),
+    ]);
+
+    return buildCentralAsiaMarketSnapshot({
+      kztFxValue: kztQuote?.value ?? null,
+      kztFxChangeRate: kztQuote?.changeRate ?? null,
+      brentPrice: brentQuote?.value ?? null,
+      brentChangeRate: brentQuote?.changeRate ?? null,
+      goldPrice: goldQuote?.value ?? null,
+      goldChangeRate: goldQuote?.changeRate ?? null,
+      asOf: brentQuote?.asOf ?? kztQuote?.asOf ?? new Date().toISOString(),
+    });
   }
 
   if (country === "ME") {
@@ -409,6 +449,36 @@ const COUNTRY_NEWS_QUERIES: Record<CountryKey, CountryNewsQuerySpec[]> = {
     { category: "leader", language: "en", query: "(ASEAN summit OR Bank Indonesia OR MAS Singapore OR Vietnam government) rate policy when:14d", limit: 6 },
     { category: "economy", language: "en", query: "(Southeast Asia OR Thailand OR Malaysia) (China plus one OR manufacturing OR exports) market when:14d", limit: 5 },
     { category: "policy", language: "ko", query: "아세안 베트남 인도네시아 싱가포르 공급망 관세 경제", limit: 5 },
+  ],
+  NA: [
+    { category: "policy", language: "en", query: "(Canada OR Mexico OR USMCA) (tariff OR trade OR auto OR nearshoring OR energy) economy when:14d", limit: 6 },
+    { category: "leader", language: "en", query: "(Bank of Canada OR Banxico OR Canada prime minister OR Mexico president) rate policy when:14d", limit: 6 },
+    { category: "economy", language: "en", query: "(TSX OR Canadian dollar OR Mexican peso) North America trade economy when:14d", limit: 5 },
+    { category: "policy", language: "ko", query: "캐나다 멕시코 USMCA 북미 관세 자동차 경제", limit: 5 },
+  ],
+  LATAM: [
+    { category: "policy", language: "en", query: "(Brazil OR Argentina OR Chile OR Latin America) (tariff OR lithium OR copper OR fiscal OR reform) economy when:14d", limit: 6 },
+    { category: "leader", language: "en", query: "(Lula OR Brazil central bank OR Milei OR Argentina) interest rate inflation policy when:14d", limit: 6 },
+    { category: "economy", language: "en", query: "(Bovespa OR Brazilian real OR Latin America commodities) market economy when:14d", limit: 5 },
+    { category: "policy", language: "ko", query: "중남미 브라질 아르헨티나 칠레 리튬 구리 원자재 경제", limit: 5 },
+  ],
+  AF: [
+    { category: "policy", language: "en", query: "(Africa OR South Africa OR Nigeria OR Egypt) (mining OR energy OR trade OR IMF OR tariff) economy when:14d", limit: 6 },
+    { category: "leader", language: "en", query: "(African Union OR South African Reserve Bank OR SARB OR Ramaphosa) rate policy when:14d", limit: 6 },
+    { category: "economy", language: "en", query: "(African critical minerals OR cobalt OR gold OR South African rand) economy when:14d", limit: 5 },
+    { category: "economy", language: "ko", query: "아프리카 남아공 이집트 나이지리아 핵심광물 원자재 경제", limit: 5 },
+  ],
+  OC: [
+    { category: "policy", language: "en", query: "(Australia OR New Zealand) (iron ore OR lithium OR LNG OR China trade OR tariff) economy when:14d", limit: 6 },
+    { category: "leader", language: "en", query: "(Reserve Bank of Australia OR RBA OR RBNZ OR Australia prime minister) rate policy when:14d", limit: 6 },
+    { category: "economy", language: "en", query: "(ASX 200 OR Australian dollar) mining commodities economy when:14d", limit: 5 },
+    { category: "policy", language: "ko", query: "호주 뉴질랜드 오세아니아 리튬 철광석 RBA 금리 경제", limit: 5 },
+  ],
+  CA: [
+    { category: "policy", language: "en", query: "(Central Asia OR Kazakhstan OR Uzbekistan) (oil OR uranium OR critical minerals OR pipeline OR trade) economy when:14d", limit: 6 },
+    { category: "leader", language: "en", query: "(Kazakhstan president OR Uzbekistan OR Central Asia China Russia) diplomacy economy when:14d", limit: 6 },
+    { category: "economy", language: "en", query: "(Middle Corridor OR Caspian OR tenge OR Central Asia) supply chain economy when:14d", limit: 5 },
+    { category: "economy", language: "ko", query: "중앙아시아 카자흐스탄 우즈베키스탄 우라늄 원유 공급망 경제", limit: 5 },
   ],
 };
 

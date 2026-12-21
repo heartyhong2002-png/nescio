@@ -15,7 +15,23 @@
  *       런타임 모듈(./server-env)은 동적 import로 지연 로드한다.
  */
 
-export type CountryKey = "US" | "CN" | "JP" | "EU" | "UK" | "IN" | "RU" | "KR" | "TW" | "ME" | "ASEAN";
+export type CountryKey =
+  | "US"
+  | "CN"
+  | "JP"
+  | "EU"
+  | "UK"
+  | "IN"
+  | "RU"
+  | "KR"
+  | "TW"
+  | "ME"
+  | "ASEAN"
+  | "NA"
+  | "LATAM"
+  | "AF"
+  | "OC"
+  | "CA";
 
 export const VALID_GEOPOLITICS_COUNTRIES: readonly CountryKey[] = [
   "US",
@@ -29,6 +45,11 @@ export const VALID_GEOPOLITICS_COUNTRIES: readonly CountryKey[] = [
   "TW",
   "ME",
   "ASEAN",
+  "NA",
+  "LATAM",
+  "AF",
+  "OC",
+  "CA",
 ] as const;
 
 const VALID_COUNTRY_SET = new Set<string>(VALID_GEOPOLITICS_COUNTRIES);
@@ -53,6 +74,11 @@ export const COUNTRY_META: Record<CountryKey, CountryMetadata> = {
   TW: { code: "TW", nameKo: "대만", nameEn: "Taiwan", centralBank: "대만중앙은행(CBC)", defaultIndexName: "가권지수" },
   ME: { code: "ME", nameKo: "중동·OPEC+", nameEn: "Middle East & OPEC+", centralBank: "OPEC+·주요 산유국", defaultIndexName: "OPEC+·에너지 지표" },
   ASEAN: { code: "ASEAN", nameKo: "아세안", nameEn: "ASEAN", centralBank: "아세안 주요 중앙은행", defaultIndexName: "싱가포르 STI" },
+  NA: { code: "NA", nameKo: "북미·USMCA", nameEn: "North America (USMCA)", centralBank: "캐나다은행(BOC)·Banxico", defaultIndexName: "캐나다 TSX" },
+  LATAM: { code: "LATAM", nameKo: "중남미", nameEn: "Latin America", centralBank: "브라질중앙은행(BCB)", defaultIndexName: "브라질 보베스파" },
+  AF: { code: "AF", nameKo: "아프리카", nameEn: "Africa", centralBank: "남아공중앙은행(SARB)·역내 중앙은행", defaultIndexName: "아프리카 자원·FX 지표" },
+  OC: { code: "OC", nameKo: "오세아니아", nameEn: "Oceania", centralBank: "호주중앙은행(RBA)·RBNZ", defaultIndexName: "호주 ASX 200" },
+  CA: { code: "CA", nameKo: "중앙아시아", nameEn: "Central Asia", centralBank: "카자흐스탄·우즈베키스탄 중앙은행", defaultIndexName: "중앙아시아 자원·FX 지표" },
 };
 
 export interface GeopoliticsMarketSnapshot {
@@ -273,8 +299,10 @@ function inferSectorsFromText(text: string, country: CountryKey): string[] {
   if (/(?:defense|sanction|military|제재|안보|방산|지정학)/i.test(lower)) sectors.push("방산·지정학");
 
   if (sectors.length === 0) {
-    if (country === "RU" || country === "ME") return ["에너지·원자재", "해운·방산·인플레"];
+    if (country === "RU" || country === "ME" || country === "CA") return ["에너지·원자재", "해운·방산·인플레"];
+    if (country === "LATAM" || country === "AF" || country === "OC") return ["원자재·광물·금", "환율·신흥국·수출"];
     if (country === "US" || country === "KR" || country === "TW") return ["반도체·수출주", "금융·외환"];
+    if (country === "NA") return ["자동차·니어쇼어링", "관세·에너지"];
     if (country === "ASEAN") return ["공급망·제조업", "수출·외환"];
     return ["거시경제·외환", "주요 수출 산업"];
   }

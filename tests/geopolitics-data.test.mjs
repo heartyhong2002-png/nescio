@@ -32,9 +32,26 @@ const {
   parseGoogleNewsRssItems,
 } = await import("../src/lib/geopolitics-types.ts");
 
-test("11개 주요국·권역 메타 매핑(US, CN, JP, EU, UK, IN, RU, KR, TW, ME, ASEAN) 및 코드 정규화가 정확하다", () => {
-  assert.deepEqual(COUNTRY_KEYS, ["US", "CN", "JP", "EU", "UK", "IN", "RU", "KR", "TW", "ME", "ASEAN"]);
-  assert.equal(Object.keys(GEOPOLITICS_COUNTRY_META).length, 11);
+test("16개 주요국·권역 메타 매핑 및 코드 정규화가 정확하다", () => {
+  assert.deepEqual(COUNTRY_KEYS, [
+    "US",
+    "CN",
+    "JP",
+    "EU",
+    "UK",
+    "IN",
+    "RU",
+    "KR",
+    "TW",
+    "ME",
+    "ASEAN",
+    "NA",
+    "LATAM",
+    "AF",
+    "OC",
+    "CA",
+  ]);
+  assert.equal(Object.keys(GEOPOLITICS_COUNTRY_META).length, 16);
 
   assert.equal(GEOPOLITICS_COUNTRY_META.US.indexTicker, "^GSPC");
   assert.equal(GEOPOLITICS_COUNTRY_META.CN.indexTicker, "000001.SS");
@@ -47,12 +64,22 @@ test("11개 주요국·권역 메타 매핑(US, CN, JP, EU, UK, IN, RU, KR, TW, 
   assert.equal(GEOPOLITICS_COUNTRY_META.TW.indexTicker, "^TWII");
   assert.equal(GEOPOLITICS_COUNTRY_META.ME.indexTicker, null);
   assert.equal(GEOPOLITICS_COUNTRY_META.ASEAN.indexTicker, "^STI");
+  assert.equal(GEOPOLITICS_COUNTRY_META.NA.indexTicker, "^GSPTSE");
+  assert.equal(GEOPOLITICS_COUNTRY_META.LATAM.indexTicker, "^BVSP");
+  assert.equal(GEOPOLITICS_COUNTRY_META.AF.indexTicker, null);
+  assert.equal(GEOPOLITICS_COUNTRY_META.OC.indexTicker, "^AXJO");
+  assert.equal(GEOPOLITICS_COUNTRY_META.CA.indexTicker, null);
 
   assert.equal(normalizeCountryKey("us"), "US");
   assert.equal(normalizeCountryKey(" kr "), "KR");
   assert.equal(normalizeCountryKey("tw"), "TW");
   assert.equal(normalizeCountryKey("me"), "ME");
   assert.equal(normalizeCountryKey("asean"), "ASEAN");
+  assert.equal(normalizeCountryKey("na"), "NA");
+  assert.equal(normalizeCountryKey("latam"), "LATAM");
+  assert.equal(normalizeCountryKey("af"), "AF");
+  assert.equal(normalizeCountryKey("oc"), "OC");
+  assert.equal(normalizeCountryKey("ca"), "CA");
   assert.equal(normalizeCountryKey("XX"), null);
   assert.equal(normalizeCountryKey(null), null);
 });

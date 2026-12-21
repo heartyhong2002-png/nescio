@@ -1,6 +1,22 @@
 import { buildTitleBigrams, jaccardSimilarity, normalizeNewsText } from "./news-preprocessor";
 
-export type CountryKey = "US" | "CN" | "JP" | "EU" | "UK" | "IN" | "RU" | "KR" | "TW" | "ME" | "ASEAN";
+export type CountryKey =
+  | "US"
+  | "CN"
+  | "JP"
+  | "EU"
+  | "UK"
+  | "IN"
+  | "RU"
+  | "KR"
+  | "TW"
+  | "ME"
+  | "ASEAN"
+  | "NA"
+  | "LATAM"
+  | "AF"
+  | "OC"
+  | "CA";
 
 export const COUNTRY_KEYS: readonly CountryKey[] = [
   "US",
@@ -14,7 +30,18 @@ export const COUNTRY_KEYS: readonly CountryKey[] = [
   "TW",
   "ME",
   "ASEAN",
+  "NA",
+  "LATAM",
+  "AF",
+  "OC",
+  "CA",
 ] as const;
+
+export const AFRICA_FEED_NOTICE =
+  "아프리카 권역은 단일 대표 주가지수 대신 남아공 랜드 환율(USD/ZAR)과 금·원유 등 핵심 원자재 지표를 기준으로 표시합니다.";
+
+export const CENTRAL_ASIA_FEED_NOTICE =
+  "중앙아시아 권역은 실시간 대표 주가지수 피드가 제한되어 카자흐스탄 텡게 환율(USD/KZT)과 원유·금 지표를 기준으로 표시합니다.";
 
 export const MIDDLE_EAST_FEED_NOTICE =
   "중동·OPEC+ 권역은 단일 주가지수 대신 브렌트유·WTI 원유·금 등 글로벌 에너지·안전자산 지표를 기준으로 표시합니다.";
@@ -268,6 +295,86 @@ export const GEOPOLITICS_COUNTRY_META: Record<CountryKey, GeopoliticsCountryMeta
     centralBank: "아세안 주요 중앙은행",
     leaderTitle: "아세안 정상회의·각국 정부",
   },
+  NA: {
+    key: "NA",
+    nameKo: "북미·USMCA",
+    nameEn: "North America (USMCA)",
+    flag: "🌎",
+    indexName: "캐나다 TSX",
+    indexTicker: "^GSPTSE",
+    currency: "CAD",
+    fxLabel: "USD/CAD",
+    fxTicker: "USDCAD=X",
+    extraIndicatorLabel: "USD/MXN",
+    extraIndicatorTicker: "MXN=X",
+    extraIndicatorUnit: "MXN",
+    centralBank: "캐나다은행(BOC)·Banxico",
+    leaderTitle: "USMCA·캐나다·멕시코 정부",
+  },
+  LATAM: {
+    key: "LATAM",
+    nameKo: "중남미",
+    nameEn: "Latin America",
+    flag: "🇧🇷",
+    indexName: "브라질 보베스파",
+    indexTicker: "^BVSP",
+    currency: "BRL",
+    fxLabel: "USD/BRL",
+    fxTicker: "BRL=X",
+    extraIndicatorLabel: "구리 선물",
+    extraIndicatorTicker: "HG=F",
+    extraIndicatorUnit: "USD",
+    centralBank: "브라질중앙은행(BCB)",
+    leaderTitle: "중남미 주요국 정상",
+  },
+  AF: {
+    key: "AF",
+    nameKo: "아프리카",
+    nameEn: "Africa",
+    flag: "🌍",
+    indexName: "아프리카 자원·FX 지표",
+    indexTicker: null,
+    currency: "ZAR",
+    fxLabel: "USD/ZAR",
+    fxTicker: "ZAR=X",
+    extraIndicatorLabel: "금(Gold)",
+    extraIndicatorTicker: "GC=F",
+    extraIndicatorUnit: "USD",
+    centralBank: "남아공중앙은행(SARB)·역내 중앙은행",
+    leaderTitle: "아프리카연합(AU)·주요국 정상",
+  },
+  OC: {
+    key: "OC",
+    nameKo: "오세아니아",
+    nameEn: "Oceania",
+    flag: "🇦🇺",
+    indexName: "호주 ASX 200",
+    indexTicker: "^AXJO",
+    currency: "AUD",
+    fxLabel: "AUD/USD",
+    fxTicker: "AUDUSD=X",
+    extraIndicatorLabel: "구리 선물",
+    extraIndicatorTicker: "HG=F",
+    extraIndicatorUnit: "USD",
+    centralBank: "호주중앙은행(RBA)·RBNZ",
+    leaderTitle: "호주·뉴질랜드 정부",
+  },
+  CA: {
+    key: "CA",
+    nameKo: "중앙아시아",
+    nameEn: "Central Asia",
+    flag: "🏔️",
+    indexName: "중앙아시아 자원·FX 지표",
+    indexTicker: null,
+    currency: "KZT",
+    fxLabel: "USD/KZT",
+    fxTicker: "KZT=X",
+    extraIndicatorLabel: "브렌트유",
+    extraIndicatorTicker: "BZ=F",
+    extraIndicatorUnit: "USD",
+    centralBank: "카자흐스탄·우즈베키스탄 중앙은행",
+    leaderTitle: "중앙아시아 주요국 정부",
+  },
 };
 
 export function normalizeCountryKey(input: string | null | undefined): CountryKey | null {
@@ -349,6 +456,76 @@ export function buildMiddleEastMarketSnapshot(params: {
     feedNotice: MIDDLE_EAST_FEED_NOTICE,
     asOf: params.asOf ?? new Date().toISOString(),
     source: "Yahoo Finance (원유 · 안전자산 지표)",
+  };
+}
+
+export function buildAfricaMarketSnapshot(params: {
+  zarFxValue: number | null;
+  zarFxChangeRate?: number | null;
+  goldPrice: number | null;
+  goldChangeRate?: number | null;
+  brentPrice?: number | null;
+  brentChangeRate?: number | null;
+  asOf?: string;
+}): GeopoliticsMarketSnapshot {
+  const meta = GEOPOLITICS_COUNTRY_META.AF;
+  const brent = params.brentPrice ?? null;
+  return {
+    country: "AF",
+    countryName: meta.nameKo,
+    flag: meta.flag,
+    indexName: meta.indexName,
+    indexValue: null,
+    indexChangeRate: null,
+    secondaryIndexName: brent !== null ? "브렌트유" : null,
+    secondaryIndexValue: brent,
+    secondaryIndexChangeRate: params.brentChangeRate ?? null,
+    currency: meta.currency,
+    fxLabel: meta.fxLabel,
+    fxValue: params.zarFxValue,
+    fxChangeRate: params.zarFxChangeRate ?? null,
+    extraIndicatorLabel: "금(Gold)",
+    extraIndicatorValue: params.goldPrice,
+    extraIndicatorUnit: params.goldPrice !== null ? "USD" : undefined,
+    extraIndicatorChangeRate: params.goldChangeRate ?? null,
+    feedNotice: AFRICA_FEED_NOTICE,
+    asOf: params.asOf ?? new Date().toISOString(),
+    source: "Yahoo Finance (FX · 원자재 지표)",
+  };
+}
+
+export function buildCentralAsiaMarketSnapshot(params: {
+  kztFxValue: number | null;
+  kztFxChangeRate?: number | null;
+  brentPrice: number | null;
+  brentChangeRate?: number | null;
+  goldPrice?: number | null;
+  goldChangeRate?: number | null;
+  asOf?: string;
+}): GeopoliticsMarketSnapshot {
+  const meta = GEOPOLITICS_COUNTRY_META.CA;
+  const gold = params.goldPrice ?? null;
+  return {
+    country: "CA",
+    countryName: meta.nameKo,
+    flag: meta.flag,
+    indexName: meta.indexName,
+    indexValue: null,
+    indexChangeRate: null,
+    secondaryIndexName: gold !== null ? "금(Gold)" : null,
+    secondaryIndexValue: gold,
+    secondaryIndexChangeRate: params.goldChangeRate ?? null,
+    currency: meta.currency,
+    fxLabel: meta.fxLabel,
+    fxValue: params.kztFxValue,
+    fxChangeRate: params.kztFxChangeRate ?? null,
+    extraIndicatorLabel: "브렌트유",
+    extraIndicatorValue: params.brentPrice,
+    extraIndicatorUnit: params.brentPrice !== null ? "USD" : undefined,
+    extraIndicatorChangeRate: params.brentChangeRate ?? null,
+    feedNotice: CENTRAL_ASIA_FEED_NOTICE,
+    asOf: params.asOf ?? new Date().toISOString(),
+    source: "Yahoo Finance (FX · 에너지 지표)",
   };
 }
 

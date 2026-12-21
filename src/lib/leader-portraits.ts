@@ -92,4 +92,34 @@ export const COUNTRY_LEADERS: Record<CountryKey, CountryLeader> = {
     roleKo: "동남아시아국가연합",
     imageUrl: "",
   },
+  NA: {
+    nameKo: "북미·USMCA",
+    nameEn: "North America & USMCA",
+    roleKo: "캐나다·멕시코·미국 무역권",
+    imageUrl: "",
+  },
+  LATAM: {
+    nameKo: "중남미 주요국",
+    nameEn: "Latin America",
+    roleKo: "브라질·아르헨티나·칠레 등",
+    imageUrl: "",
+  },
+  AF: {
+    nameKo: "아프리카연합(AU)",
+    nameEn: "African Union",
+    roleKo: "남아공·나이지리아·이집트 등",
+    imageUrl: "",
+  },
+  OC: {
+    nameKo: "오세아니아 주요국",
+    nameEn: "Oceania",
+    roleKo: "호주·뉴질랜드 정부",
+    imageUrl: "",
+  },
+  CA: {
+    nameKo: "중앙아시아 주요국",
+    nameEn: "Central Asia",
+    roleKo: "카자흐스탄·우즈베키스탄 등",
+    imageUrl: "",
+  },
 };
