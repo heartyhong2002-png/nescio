@@ -28,9 +28,22 @@ const GEOPOLITICS_COUNTRIES: readonly GeopoliticsCountryTab[] = [
   { code: "RU", flag: "🇷🇺", label: "러시아" },
   { code: "KR", flag: "🇰🇷", label: "한국" },
   { code: "TW", flag: "🇹🇼", label: "대만" },
-  { code: "ME", flag: "🛢️", label: "중동·OPEC+" },
   { code: "ASEAN", flag: "🌏", label: "아세안" },
+  { code: "OC", flag: "🇦🇺", label: "오세아니아" },
+  { code: "NA", flag: "🌎", label: "북미·USMCA" },
+  { code: "LATAM", flag: "🇧🇷", label: "중남미" },
+  { code: "ME", flag: "🛢️", label: "중동·OPEC+" },
+  { code: "AF", flag: "🌍", label: "아프리카" },
+  { code: "CA", flag: "🏔️", label: "중앙아시아" },
 ] as const;
+
+const GEO_COUNTRY_GROUPS: ReadonlyArray<{ label: string; codes: readonly CountryKey[] }> = [
+  { label: "주요국", codes: ["US", "CN", "JP", "EU", "UK", "IN", "RU", "KR"] },
+  { label: "아시아·오세아니아", codes: ["TW", "ASEAN", "OC"] },
+  { label: "미주·중동·아프리카·중앙아", codes: ["NA", "LATAM", "ME", "AF", "CA"] },
+];
+
+const INDICATOR_ONLY_REGIONS = new Set<CountryKey>(["ME", "AF", "CA"]);
 
 type GeopoliticsApiResponse = {
   country: CountryKey;
@@ -161,10 +174,10 @@ function GeopoliticsContent() {
           <div>
             <div className="eyebrow">GLOBAL GEOPOLITICS &amp; POLICY</div>
             <h1 className="page-title" style={{ margin: "4px 0 6px" }}>
-              주요 11개국·권역 정세 · 정책 브리핑
+              글로벌 주요국·권역(16) 정세 · 정책 브리핑
             </h1>
             <p className="muted" style={{ fontSize: 13, margin: 0, wordBreak: "keep-all" }}>
-              미국·중국·일본·EU·영국·인도·러시아·한국·대만·중동(OPEC+)·아세안의 시장 스냅샷과 정부 경제·산업 정책, 지도자·중앙은행 동향 및 증시 파급 경로를 팩트 중심으로 정리합니다.
+              전 세계 주요 16개국·권역의 시장 스냅샷과 정부 경제·산업 정책, 지도자·중앙은행 동향 및 증시 파급 경로를 팩트 중심으로 정리합니다.
             </p>
           </div>
         </div>
@@ -175,29 +188,38 @@ function GeopoliticsContent() {
             원자재 · 환율 매크로
           </Link>
           <Link href="/geopolitics" className="global-mode-tab active" aria-current="page">
-            주요국 정세 · 정책
+            전 세계 주요국·권역 정세
           </Link>
         </nav>
 
-        {/* 11개국·권역 선택 바 */}
-        <div className="geo-country-bar" role="tablist" aria-label="주요국·권역 선택">
-          {GEOPOLITICS_COUNTRIES.map((item) => {
-            const active = selectedCountry === item.code;
-            return (
-              <button
-                key={item.code}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                className={`geo-country-btn${active ? " active" : ""}`}
-                onClick={() => loadCountry(item.code)}
-              >
-                <span aria-hidden="true">{item.flag}</span>
-                <span>{item.label}</span>
-                <small>{item.code}</small>
-              </button>
-            );
-          })}
+        {/* 16개국·권역 그룹 선택 바 */}
+        <div className="geo-country-groups" role="tablist" aria-label="전 세계 주요국·권역 선택">
+          {GEO_COUNTRY_GROUPS.map((group) => (
+            <div key={group.label} className="geo-country-group">
+              <span className="geo-country-group-label">{group.label}</span>
+              <div className="geo-country-bar">
+                {group.codes.map((code) => {
+                  const item = GEOPOLITICS_COUNTRIES.find((c) => c.code === code);
+                  if (!item) return null;
+                  const active = selectedCountry === item.code;
+                  return (
+                    <button
+                      key={item.code}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      className={`geo-country-btn${active ? " active" : ""}`}
+                      onClick={() => loadCountry(item.code)}
+                    >
+                      <span aria-hidden="true">{item.flag}</span>
+                      <span>{item.label}</span>
+                      <small>{item.code}</small>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </div>
 
         {loading && (
@@ -242,16 +264,18 @@ function GeopoliticsContent() {
               <div className="geo-snapshot-grid">
                 <div className="geo-snapshot-card">
                   <span className="geo-snapshot-label">
-                    {snapshot.indexName} {selectedCountry === "ME" ? "" : "(대표 지수)"}
+                    {snapshot.indexName} {INDICATOR_ONLY_REGIONS.has(selectedCountry) ? "" : "(대표 지수)"}
                   </span>
                   <strong className="geo-snapshot-value">
                     {snapshot.indexValue !== null
                       ? formatMetricNumber(snapshot.indexValue)
                       : selectedCountry === "ME"
                         ? "에너지 지표"
-                        : snapshot.feedNotice
-                          ? "피드 제한"
-                          : "미집계"}
+                        : INDICATOR_ONLY_REGIONS.has(selectedCountry)
+                          ? "대체 지표"
+                          : snapshot.feedNotice
+                            ? "피드 제한"
+                            : "미집계"}
                   </strong>
                   <div className="geo-snapshot-meta">
                     {snapshot.indexChangeRate !== null && snapshot.indexChangeRate !== undefined ? (
@@ -260,7 +284,7 @@ function GeopoliticsContent() {
                       </span>
                     ) : (
                       <span>
-                        {selectedCountry === "ME"
+                        {INDICATOR_ONLY_REGIONS.has(selectedCountry)
                           ? "단일 지수 없음"
                           : snapshot.feedNotice
                             ? "제재로 미제공"
@@ -278,7 +302,7 @@ function GeopoliticsContent() {
                     <span className="geo-snapshot-label">{snapshot.secondaryIndexName}</span>
                     <strong className="geo-snapshot-value">
                       {formatMetricNumber(snapshot.secondaryIndexValue)}
-                      {selectedCountry === "ME" && snapshot.secondaryIndexValue !== null ? (
+                      {INDICATOR_ONLY_REGIONS.has(selectedCountry) && snapshot.secondaryIndexValue !== null ? (
                         <small style={{ fontSize: 13, fontWeight: 600, marginLeft: 4 }}>USD</small>
                       ) : null}
                     </strong>
@@ -288,7 +312,7 @@ function GeopoliticsContent() {
                           {formatPctBadge(snapshot.secondaryIndexChangeRate)}
                         </span>
                       ) : (
-                        <span>{selectedCountry === "ME" ? "안전자산 지표" : "보조 지표"}</span>
+                        <span>{INDICATOR_ONLY_REGIONS.has(selectedCountry) ? "원자재·안전자산 지표" : "보조 지표"}</span>
                       )}
                     </div>
                   </div>
@@ -299,7 +323,16 @@ function GeopoliticsContent() {
                     {selectedCountry === "ME" ? snapshot.fxLabel : `${snapshot.fxLabel} (환율)`}
                   </span>
                   <strong className="geo-snapshot-value">
-                    {formatMetricNumber(snapshot.fxValue, snapshot.currency === "USD" || snapshot.currency === "JPY" || snapshot.currency === "CNY" ? 2 : 4)}
+                    {formatMetricNumber(
+                      snapshot.fxValue,
+                      snapshot.currency === "USD" ||
+                        snapshot.currency === "JPY" ||
+                        snapshot.currency === "CNY" ||
+                        snapshot.currency === "ZAR" ||
+                        snapshot.currency === "KZT"
+                        ? 2
+                        : 4,
+                    )}
                     {selectedCountry === "ME" && snapshot.fxValue !== null ? (
                       <small style={{ fontSize: 13, fontWeight: 600, marginLeft: 4 }}>USD</small>
                     ) : null}

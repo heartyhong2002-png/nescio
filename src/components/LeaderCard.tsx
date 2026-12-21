@@ -9,6 +9,11 @@ import type { CountryKey } from "@/lib/geopolitics-types";
 const REGION_BADGE_LABELS: Partial<Record<CountryKey, string>> = {
   ME: "OPEC+",
   ASEAN: "ASEAN",
+  NA: "USMCA",
+  LATAM: "LATAM",
+  AF: "AU",
+  OC: "ANZ",
+  CA: "CA",
 };
 
 function LeaderAvatar({
