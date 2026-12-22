@@ -16,6 +16,8 @@ import { rateLimitDistributed } from "../src/lib/rate-limit.ts";
 import {
   analyzeRequestSchema,
   briefingFeedbackSchema,
+  feedbackPostAdminUpdateSchema,
+  feedbackPostCreateSchema,
   ipoMonthlySchema,
 } from "../src/lib/api-schemas.ts";
 
@@ -92,7 +94,7 @@ test("Security: maskApiError never leaks internal error details, keys, or stack 
   assert.equal(masked.includes("/app/src"), false);
 });
 
-test("Security: all 27 API routes include rateLimit and no dangerouslySetInnerHTML remains in src/", () => {
+test("Security: all 28 API routes include rateLimit and no dangerouslySetInnerHTML remains in src/", () => {
   const apiDir = path.join(process.cwd(), "src", "app", "api");
   const routeFiles = [];
   function walk(dir) {
@@ -103,7 +105,7 @@ test("Security: all 27 API routes include rateLimit and no dangerouslySetInnerHT
     }
   }
   walk(apiDir);
-  assert.equal(routeFiles.length, 27, `Expected 27 API routes, found ${routeFiles.length}`);
+  assert.equal(routeFiles.length, 28, `Expected 28 API routes, found ${routeFiles.length}`);
 
   for (const file of routeFiles) {
     const content = fs.readFileSync(file, "utf8");
@@ -198,6 +200,18 @@ test("Security: Zod API schemas reject malformed payloads and rateLimitDistribut
   assert.equal(briefingFeedbackSchema.safeParse({ ticker: "AAPL", vote: "invalid" }).success, false);
   assert.equal(ipoMonthlySchema.safeParse({ month: "2026-12" }).success, true);
   assert.equal(ipoMonthlySchema.safeParse({ month: "2026/12" }).success, false);
+  assert.equal(
+    feedbackPostCreateSchema.safeParse({
+      category: "bug",
+      title: "차트 단위 오류",
+      content: "영국 종목이 원으로 표시됩니다.",
+      contactType: "phone",
+      contactValue: "010-1234-5678",
+    }).success,
+    true,
+  );
+  assert.equal(feedbackPostCreateSchema.safeParse({ category: "bug", title: "a", content: "short" }).success, false);
+  assert.equal(feedbackPostAdminUpdateSchema.safeParse({ id: "not-a-uuid", status: "resolved" }).success, false);
 
   const key = `test-dist-${Date.now()}`;
   const r1 = await rateLimitDistributed(key, 2, 60_000);

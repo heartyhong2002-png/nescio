@@ -95,3 +95,20 @@ export const ipoMonthlySchema = z.object({
     .optional()
     .default("ALL"),
 });
+
+export const feedbackPostCreateSchema = z.object({
+  category: z.enum(["bug", "data", "feature", "other"]).default("bug"),
+  title: z.string().trim().min(2, "제목을 2자 이상 입력해 주세요.").max(120),
+  content: z.string().trim().min(5, "내용을 5자 이상 입력해 주세요.").max(2000),
+  pagePath: z.string().trim().max(200).optional().nullable(),
+  contactType: z.enum(["phone", "kakao", "google"]).optional().nullable(),
+  contactValue: z.string().trim().max(120).optional().nullable(),
+  // 봇 스팸 방지용 숨김 필드 (정상 사용자는 항상 비어 있음)
+  website: z.string().max(200).optional(),
+});
+
+export const feedbackPostAdminUpdateSchema = z.object({
+  id: z.string().uuid("올바른 제보 ID가 아닙니다."),
+  status: z.enum(["received", "in_progress", "resolved"]).optional(),
+  adminReply: z.string().trim().max(1000).nullable().optional(),
+});

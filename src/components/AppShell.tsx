@@ -20,6 +20,7 @@ const INTELLIGENCE_NAV = [
   { href: "/exchange-rates", label: "글로벌", icon: "globe" },
   { href: "/geopolitics", label: "정세·정책", icon: "landmark" },
   { href: "/alerts", label: "알림·일정", icon: "bell" },
+  { href: "/feedback", label: "1:1 제보", icon: "message" },
 ] as const;
 
 function WorkspaceIcon({ name }: { name: (typeof INTELLIGENCE_NAV)[number]["icon"] }) {
@@ -32,6 +33,7 @@ function WorkspaceIcon({ name }: { name: (typeof INTELLIGENCE_NAV)[number]["icon
     globe: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18" /></>,
     landmark: <><path d="M3 21h18" /><path d="M4 10h16" /><path d="M6 10v8M10 10v8M14 10v8M18 10v8" /><path d="M12 3 3 8h18l-9-5Z" /></>,
     bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></>,
+    message: <><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></>,
   };
 
   return (

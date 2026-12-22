@@ -67,6 +67,9 @@ export default function PrivacyPolicyPage() {
               <li>
                 <strong>계정 보안 정보</strong>: 2단계 인증(TOTP MFA) 등록 여부 및 인증 세션 상태(보안 유지를 위한 쿠키)
               </li>
+              <li>
+                <strong>1:1 제보·버그 신고</strong>: 제보 제목·내용·발생 페이지 경로(선택), 비로그인 제보 시 회신용 연락처(전화번호·카카오 아이디·Google 아이디 중 선택 — 작성자와 운영자에게만 비공개 표시)
+              </li>
             </ul>
           </section>
 
