@@ -19,7 +19,7 @@ function parsePersonaParam(raw: string | null): Persona {
 
 function morningSharedCacheKey(tickers: string[], persona: Persona): string {
   const normalized = [...new Set(tickers.map((t) => t.trim().toUpperCase()).filter(Boolean))].slice(0, 5).sort();
-  return `morning:v1:${persona}:${normalized.join(",") || "default"}`;
+  return `morning:v2-jh:${persona}:${normalized.join(",") || "default"}`;
 }
 
 async function computeAndPersistMorning(tickers: string[], persona: Persona): Promise<MorningBriefing> {

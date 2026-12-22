@@ -53,7 +53,7 @@ export async function GET(request: Request) {
     const morningPromise = getMorningBriefing([], "general")
       .then(async (res) => {
         if (res.source === "ai") {
-          await writeSharedCache("morning:v1:general:default", res, {
+          await writeSharedCache("morning:v2-jh:general:default", res, {
             ttlMs: 30 * 60 * 1000,
             staleTtlMs: 12 * 60 * 60 * 1000,
           });

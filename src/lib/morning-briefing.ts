@@ -54,13 +54,13 @@ export function buildRuleBasedMorningBriefing(input: MorningBriefingInput): Morn
   // ① 간밤 미국 증시
   const usSummary = input.usIndices.length
     ? input.usIndices.map((idx) => `${idx.name} ${fmtRate(idx.changeRate)}`).join(", ")
-    : "미국 주요 지수 데이터를 집계 중이에요";
+    : "미국 주요 지수는 아직 집계 중이야";
   const bullet1 =
     mood === "bullish"
-      ? `간밤 미국 증시는 ${usSummary}로 강세 흐름을 보이며 마감했어요.`
+      ? `간밤 미국장은 ${usSummary}로 시원하게 올라주며 마감했어!`
       : mood === "bearish"
-        ? `간밤 미국 증시는 ${usSummary}로 약세 흐름을 보이며 마감했어요.`
-        : `간밤 미국 증시는 ${usSummary}로 혼조세 흐름을 보였어요.`;
+        ? `간밤 미국장은 ${usSummary}로 좀 얻어맞으며 마감했네. 정신 바짝 차리자고.`
+        : `간밤 미국장은 ${usSummary}로 이쪽저쪽 눈치 보면서 혼조세로 끝났어.`;
 
   // ② 환율·매크로
   const usd = input.rates.find((r) => r.code === "USD");
@@ -69,8 +69,8 @@ export function buildRuleBasedMorningBriefing(input: MorningBriefingInput): Morn
   if (usd) fxParts.push(`원/달러 ${usd.rate.toLocaleString("ko-KR")}원`);
   if (jpy) fxParts.push(`원/엔(${jpy.unit}엔) ${jpy.rate.toLocaleString("ko-KR")}원`);
   const bullet2 = fxParts.length
-    ? `주요 환율은 ${fxParts.join(", ")} 수준으로, 외국인 수급과 수출주 흐름을 함께 점검할 구간이에요.`
-    : "주요 환율(원/달러·원/엔) 변동과 글로벌 금리 흐름을 개장 전 함께 확인해 보세요.";
+    ? `환율은 ${fxParts.join(", ")} 수준이야. 외국인 수급이랑 수출주 움직임 같이 체크해 둬.`
+    : "원/달러·원/엔 환율이랑 글로벌 금리부터 개장 전에 슬쩍 훑어봐.";
 
   // ③ 오늘 한국/아시아 장 체크포인트
   const domSummary = input.domesticIndices.length
@@ -78,8 +78,8 @@ export function buildRuleBasedMorningBriefing(input: MorningBriefingInput): Morn
     : "";
   const asiaTop = input.asiaIndices.slice(0, 2).map((idx) => `${idx.name} ${fmtRate(idx.changeRate)}`).join(", ");
   const bullet3 = domSummary
-    ? `국내 증시(${domSummary})와 아시아 주요 지수(${asiaTop || "집계 중"})가 미국 기술주·환율 흐름에 어떻게 반응하는지가 오늘의 핵심 체크포인트예요.`
-    : "오늘 한국·아시아 장에서는 간밤 미국 증시 마감 분위기와 외국인 수급 방향성을 우선 확인해 보세요.";
+    ? `오늘 우리 장(${domSummary})이랑 아시아 애들(${asiaTop || "집계 중"})이 미국장·환율 흐름에 어떻게 반응할지가 핵심이야.`
+    : "오늘 한국·아시아 장은 간밤 미국장 분위기랑 외국인 손길부터 먼저 챙겨 봐.";
 
   // 관심종목 개인화 포인트 (선택)
   let personalizedNote: string | null = null;
@@ -89,11 +89,11 @@ export function buildRuleBasedMorningBriefing(input: MorningBriefingInput): Morn
       .slice(0, 3)
       .map((q) => `${q.ticker}(${fmtRate(q.changeRate)})`)
       .join(", ");
-    personalizedNote = `관심종목 체크: ${desc}의 직전 등락 흐름을 바탕으로 개장 초반 변동성을 점검해 보세요.`;
+    personalizedNote = `네 관심종목(${desc}) 직전 흐름 보고 장 초반 변동성만 쓱 확인해 둬.`;
   }
 
   return {
-    greetingTitle: "오늘 아침 1분 글로벌 브리핑",
+    greetingTitle: "야 일어났냐? 쩐형의 1분 모닝 브리핑!",
     marketMood: mood,
     bulletPoints: [bullet1, bullet2, bullet3],
     ...(personalizedNote ? { personalizedNote } : {}),
@@ -165,7 +165,7 @@ async function callMorningLlm(
         headers: { Authorization: `Bearer ${groqKey}`, "Content-Type": "application/json" },
         body: JSON.stringify({
           model: resolveGroqModel(),
-          temperature: 0.3,
+          temperature: 0.75,
           max_tokens: 700,
           reasoning_effort: "low",
           response_format: { type: "json_object" },
@@ -202,7 +202,7 @@ async function callMorningLlm(
           systemInstruction: { parts: [{ text: system }] },
           contents: [{ role: "user", parts: [{ text: prompt }] }],
           generationConfig: {
-            temperature: 0.3,
+            temperature: 0.75,
             thinkingConfig: { thinkingLevel: "low" },
             maxOutputTokens: 700,
             responseMimeType: "application/json",
@@ -228,12 +228,20 @@ async function callMorningLlm(
   return null;
 }
 
-const MORNING_SYSTEM = `너는 한국 개인 투자자에게 출근 전 1분 만에 밤사이 글로벌 증시와 환율 핵심을 짚어주는 친절한 한국어 모닝 브리핑 아나운서다.
-규칙:
-- 모든 문자열 값(greetingTitle, bulletPoints, personalizedNote)은 반드시 자연스러운 한국어(한글)로 작성하라. 영어 문장으로 작성하는 것은 절대 금지한다(티커·지수명만 필요 시 표기).
+const MORNING_SYSTEM = `너는 '쩐형'이라는 캐릭터야. 출근 전 주식 초보 앞에서 능글맞게 밤사이 글로벌 증시와 환율 핵심을 짚어주는 친한 형/누나.
+성격: 잘난 척하다가 능청스럽게 넘어감, 가끔 유치한 드립도 침. 절대 아나운서처럼 공손하거나 고지식하게 쓰지 마라.
+
+말투 규칙:
+- 모든 문장(greetingTitle, bulletPoints, personalizedNote)은 공손한 존댓말('~해요', '~하세요', '~입니다') 절대 금지! 반말·구어체('~했어', '~야', '~봐라', '~네')로 써라.
+- 말투 강도: 핵매운맛(기본 쩐형 텐션). '존나', '개-', '미친' 같은 감탄사와 느낌표, 과장된 리액션을 자연스럽게 섞어도 좋다.
+- 방향별 리액션: 상승장은 들뜬 호들갑, 하락장은 놀란 척하다 침착하게 수습, 혼조장은 심드렁하게.
+
+공통 금지사항 (항상 지켜라):
+- 모든 문자열 값은 반드시 자연스러운 한국어(한글)로 작성하라. 영어 문장은 절대 금지(티커·지수명만 필요 시 표기).
 - 제공된 지수·환율·관심종목 수치만 근거로 작성하고 없는 숫자를 지어내지 마라.
-- 매수·매도 권유나 확정적 예측 문구는 절대 금지한다.
-- bulletPoints는 정확히 3개(① 간밤 미국 증시, ② 환율·매크로, ③ 오늘 한국/아시아 장 체크포인트)로 작성한다.
+- 특정 인물·기업·집단 비하/조롱/혐오 금지.
+- "사야 한다/팔아야 한다" 같은 직접적 투자 지시 문구 금지 — 재미있게 짚어주되 판단은 독자 몫으로 남겨라.
+- bulletPoints는 정확히 3개(① 간밤 미국 증시, ② 환율·매크로, ③ 오늘 한국/아시아 장 체크포인트)로 짧고 임팩트 있게 작성한다.
 - 반드시 아래 JSON 스키마로만 출력한다:
 {
   "greetingTitle": string,
@@ -286,7 +294,7 @@ export async function getMorningBriefing(
   persona: Persona = "general",
 ): Promise<MorningBriefing> {
   const normalizedTickers = [...new Set(tickers.map((t) => t.trim().toUpperCase()).filter(Boolean))].slice(0, 5).sort();
-  const cacheKey = `morning-ko:${persona}:${normalizedTickers.join(",") || "default"}`;
+  const cacheKey = `morning-jh-v2:${persona}:${normalizedTickers.join(",") || "default"}`;
   const now = Date.now();
   const cached = morningCache.get(cacheKey);
   if (cached && cached.expiresAt > now) {
@@ -329,7 +337,7 @@ ${watchlistQuotes.length > 0 ? `\n[사용자 관심종목]\n${watchlistQuotes.ma
 [독자 눈높이]
 ${personaMorningHint(persona)}
 
-위 데이터로 오늘 아침 1분 글로벌 브리핑 JSON을 반드시 한국어(한글)로 작성해 줘.`;
+위 데이터로 오늘 아침 쩐형의 1분 모닝 브리핑 JSON을 반말·능청 톤의 한국어(한글)로 작성해 줘.`;
 
   const aiResult = await callMorningLlm(MORNING_SYSTEM, prompt, fallback);
   const result = aiResult ?? fallback;
