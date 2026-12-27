@@ -13,6 +13,8 @@ const DIRECT_MEDIA_SOURCES = new Set([
   "한국경제",
   "아시아경제",
   "NHK 경제",
+  "朝日新聞(아사히 경제)",
+  "時事通信(지지통신)",
   "東洋経済(동양경제)",
   "Yahoo!ニュース",
   "Nikkei Asia",
@@ -20,13 +22,44 @@ const DIRECT_MEDIA_SOURCES = new Set([
   "中央社(CNA)",
   "自由時報(LTN)",
   "新浪财经(시나재경)",
+  "SCMP Business",
+  "BBC Business",
+  "The Guardian Business",
+  "DW Business",
+  "Financial Times",
+  "Wall Street Journal",
+  "Bloomberg",
+  "Reuters",
+  "Barron's",
+  "CNBC",
+  "OpenAlex 논문",
+  "arXiv 논문",
 ]);
 
+function isTrustedSource(source?: string): boolean {
+  if (!source) return false;
+  return DIRECT_MEDIA_SOURCES.has(source) || source.endsWith("보고서");
+}
+
+function isResearchKind(item: NewsItem): "paper" | "report" | "news" {
+  if (item.title.startsWith("[논문]") || item.source === "OpenAlex 논문" || item.source === "arXiv 논문") {
+    return "paper";
+  }
+  if (item.title.startsWith("[보고서]") || Boolean(item.source?.endsWith("보고서"))) {
+    return "report";
+  }
+  return "news";
+}
+
+function isSafeHttpUrl(url: string): boolean {
+  return /^https?:\/\//i.test(url.trim());
+}
+
 const HIGH_SIGNAL_KEYWORDS =
-  /실적|영업이익|매출|수주|공급계약|목표가|목표주가|배당|자사주|유상증자|외국인|기관|공매도|가이던스|어닝|신고가|급등|급락|業績|営業利益|上方修正|下方修正|決算|配当|自社株|受注|目標株価|増益|減益|财报|財報|营收|營收|净利润|淨利|分红|分紅|目标价|目標價|外资|外資|法说会|法說會|订单|訂單|业绩|業績|cổ phiếu|lợi nhuận|doanh thu|cổ tức|khối ngoại|saham|laba|pendapatan|dividen|หุ้น|กำไร|รายได้|ปันผล|earnings|revenue|profit|guidance|target|dividend|buyback|upgrade|downgrade|forecast|margin|surge|plunge/i;
+  /실적|영업이익|매출|수주|공급계약|목표가|목표주가|투자의견|애널리스트|리포트|배당|자사주|유상증자|외국인|기관|공매도|가이던스|어닝|신고가|급등|급락|관세|금리|제재|業績|営業利益|上方修正|下方修正|決算|配当|自社株|受注|目標株価|レーティング|アナリスト|増益|減益|财报|財報|营收|營收|净利润|淨利|分红|分紅|目标价|目標價|研报|研報|评级|評級|外资|外資|法说会|法說會|订单|訂單|业绩|業績|cổ phiếu|lợi nhuận|doanh thu|cổ tức|khối ngoại|saham|laba|pendapatan|dividen|หุ้น|กำไร|รายได้|ปันผล|earnings|revenue|profit|guidance|target|price target|dividend|buyback|upgrade|downgrade|forecast|margin|surge|plunge|analyst|outlook|valuation|consensus|tariff|sanction|rate/i;
 
 const LOW_SIGNAL_NOISE_PATTERN =
-  /\[(특징주|마감시황|장중시황|시황|표|인사|부고|포토|게시판|카드뉴스|영상)\]|외\s*\d+\s*종목|관련주\s*(강세|급등|약세|들썩|주목)|테마주/i;
+  /\[(특징주|마감시황|장중시황|시황|표|인사|부고|포토|게시판|카드뉴스|영상|동영상)\]|외\s*\d+\s*종목|관련주\s*(강세|급등|약세|들썩|주목)|테마주|live updates|stock price today|share price quote|market size forecast 20/i;
 
 /** 제목 유사도 클러스터링용 2-gram 집합 (한국어·영문·일본어·중국어 공용) */
 export function buildTitleBigrams(title: string): Set<string> {
@@ -98,8 +131,13 @@ export function stripMediaNoise(rawTitle: string, source?: string): string {
 
   // 예: "... | ビジネス | 東洋経済オンライン", "... | 證券 | 工商時報"
   title = title.replace(/\s*\|\s*[^|]{1,24}\s*\|\s*[^|]{1,30}$/, "").trim();
-  // 끝의 단독 언론사 파이프 접미사 (예: " ... | 東洋経済オンライン")
-  title = title.replace(/\s*\|\s*(?:東洋経済オンライン|日本経済新聞|Yahoo!ニュース|Nikkei Asia|工商時報|經濟日報|鉅亨網)$/i, "").trim();
+  // 끝의 단독 언론사 파이프 접미사 (예: " ... | 東洋経済オンライン", " ... | Barron's")
+  title = title
+    .replace(
+      /\s*\|\s*(?:東洋経済オンライン|日本経済新聞|朝日新聞|Yahoo!ニュース|Nikkei Asia|工商時報|經濟日報|鉅亨網|Barron's|Reuters|Bloomberg|Financial Times|WSJ|CNBC|BBC|The Guardian)$/i,
+      "",
+    )
+    .trim();
 
   return title;
 }
@@ -133,14 +171,22 @@ export type NewsRankContext = {
   nowMs?: number;
 };
 
+function stripCorporateSuffix(name?: string): string {
+  if (!name) return "";
+  return name
+    .replace(/,?\s*\b(?:Inc\.?|Corp\.?|Corporation|Co\.?,?\s*Ltd\.?|Ltd\.?|Limited|Holdings|Group|PLC|AG|SE|SA|N\.?V\.?)\b\.?$/i, "")
+    .trim();
+}
+
 function hasDirectTargetMention(item: NewsItem, context: NewsRankContext): boolean {
   const titleLower = item.title.toLowerCase();
   const descLower = item.description.toLowerCase();
+  const cleanEn = stripCorporateSuffix(context.englishName);
   const nameTokens = [
     context.koName?.trim(),
     context.localName?.trim(),
-    context.englishName?.trim(),
-    context.englishName?.trim().split(/\s+/)[0],
+    cleanEn,
+    cleanEn.split(/\s+/)[0],
   ].filter((t): t is string => !!t && t.length >= 2);
 
   return nameTokens.some((token) => {
@@ -149,35 +195,36 @@ function hasDirectTargetMention(item: NewsItem, context: NewsRankContext): boole
   });
 }
 
-/** 종목 직접 언급 + 증시 핵심 키워드 + 저품질 노이즈 감점 + 1차 언론사 + 최신성 가중치 점수 */
+/** 종목 직접 언급 + 증시 핵심 키워드 + 저품질 노이즈 감점 + 1차 언론사/논문/보고서 + 최신성 가중치 점수 */
 export function scoreNewsRelevance(item: NewsItem, context: NewsRankContext): number {
   let score = 0;
   const titleLower = item.title.toLowerCase();
   const combined = `${item.title} ${item.description}`;
 
   // 1. 종목명 직접 언급 (+3)
+  const cleanEn = stripCorporateSuffix(context.englishName);
   const nameTokens = [
     context.koName?.trim(),
     context.localName?.trim(),
-    context.englishName?.trim().split(/\s+/)[0],
+    cleanEn.split(/\s+/)[0],
   ].filter((t): t is string => !!t && t.length >= 2);
 
   if (nameTokens.some((token) => titleLower.includes(token.toLowerCase()))) {
     score += 3;
   }
 
-  // 2. 핵심 증시/실적/수급 키워드 (+2)
+  // 2. 핵심 증시/실적/수급/정책/리포트 키워드 (+2)
   if (HIGH_SIGNAL_KEYWORDS.test(combined)) {
     score += 2;
   }
 
-  // 2-1. 저품질/단순 시황·특징주 노이즈 감점 (-2)
+  // 2-1. 저품질/단순 시황·특징주·SEO 스팸 노이즈 감점 (-2)
   if (LOW_SIGNAL_NOISE_PATTERN.test(item.title)) {
     score -= 2;
   }
 
-  // 3. 현지/국내 1차 언론사 직접 피드 보너스 (+1)
-  if (item.source && DIRECT_MEDIA_SOURCES.has(item.source)) {
+  // 3. 현지/국내 1차 언론사 직접 피드 및 싱크탱크·학술논문 보너스 (+1)
+  if (isTrustedSource(item.source)) {
     score += 1;
   }
 
@@ -205,7 +252,8 @@ export function preprocessAndRankNews(
 
   for (const raw of items) {
     const title = stripMediaNoise(raw.title, raw.source);
-    if (!title || !raw.link) continue;
+    if (!title || title.length < 4 || title.includes("\uFFFD")) continue;
+    if (!raw.link || !isSafeHttpUrl(raw.link)) continue;
     const description = cleanNewsDescription(raw.description, title);
     const cleaned: NewsItem = {
       ...raw,
@@ -220,22 +268,35 @@ export function preprocessAndRankNews(
     if (!existing) {
       byKey.set(key, cleaned);
     } else {
-      // 동일 기사라면 description이 더 풍부하거나 1차 언론사인 항목을 우선 보존
-      const existingDirect = existing.source ? DIRECT_MEDIA_SOURCES.has(existing.source) : false;
-      const candidateDirect = cleaned.source ? DIRECT_MEDIA_SOURCES.has(cleaned.source) : false;
+      // 동일 기사라면 description이 더 풍부하거나 1차/신뢰 소스인 항목을 우선 보존
+      const existingDirect = isTrustedSource(existing.source);
+      const candidateDirect = isTrustedSource(cleaned.source);
       if ((!existingDirect && candidateDirect) || (!existing.description && cleaned.description)) {
         byKey.set(key, cleaned);
       }
     }
   }
 
-  const scored = [...byKey.values()].map((item) => ({
+  const nowMs = context.nowMs ?? Date.now();
+  const MAX_NEWS_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+  const MAX_RESEARCH_AGE_MS = 365 * 24 * 60 * 60 * 1000;
+
+  const scoredAll = [...byKey.values()].map((item) => ({
     item,
+    kind: isResearchKind(item),
     score: scoreNewsRelevance(item, context),
     pubMs: new Date(item.pubDate).getTime(),
     directMention: hasDirectTargetMention(item, context),
     bigrams: buildTitleBigrams(item.title),
   }));
+
+  // 오래된 기사 컷오프 (일반 뉴스 30일, 논문/기관보고서 365일 — 단 유효 건수가 3건 미만이면 전체 폴백)
+  const freshOnly = scoredAll.filter((entry) => {
+    if (Number.isNaN(entry.pubMs)) return true;
+    const maxAge = entry.kind === "news" ? MAX_NEWS_AGE_MS : MAX_RESEARCH_AGE_MS;
+    return nowMs - entry.pubMs <= maxAge;
+  });
+  const scored = freshOnly.length >= 3 ? freshOnly : scoredAll;
 
   scored.sort((a, b) => {
     if (b.score !== a.score) return b.score - a.score;
@@ -252,18 +313,50 @@ export function preprocessAndRankNews(
   const candidates =
     context.overseas && directCount >= 3 ? scored.filter((entry) => entry.directMention) : scored;
 
-  // 2-gram Jaccard 유사도(>= 0.55) 기반 유사 기사 클러스터링: 동일 사건은 최고 점수 대표 기사 1건만 유지
+  // 2-gram Jaccard 유사도(>= 0.55) 기반 유사 기사 클러스터링 + 소스 다양성 상한 적용
   const maxItems = context.maxItems ?? 40;
   const SIMILARITY_THRESHOLD = 0.55;
+  const MAX_PER_SOURCE = 3;
+  const MAX_PAPERS = 2;
+  const MAX_REPORTS = 3;
   const selected: typeof scored = [];
+  const deferred: typeof scored = [];
+  const sourceCounts = new Map<string, number>();
+  let paperCount = 0;
+  let reportCount = 0;
 
   for (const entry of candidates) {
     const isNearDuplicate = selected.some(
       (kept) => jaccardSimilarity(entry.bigrams, kept.bigrams) >= SIMILARITY_THRESHOLD,
     );
     if (isNearDuplicate) continue;
+
+    const srcKey = (entry.item.source || "").trim().toLowerCase();
+    const srcCount = srcKey ? (sourceCounts.get(srcKey) ?? 0) : 0;
+    const hitsCap =
+      (srcKey && srcCount >= MAX_PER_SOURCE) ||
+      (entry.kind === "paper" && paperCount >= MAX_PAPERS) ||
+      (entry.kind === "report" && reportCount >= MAX_REPORTS);
+
+    if (hitsCap) {
+      deferred.push(entry);
+      continue;
+    }
+
     selected.push(entry);
+    if (srcKey) sourceCounts.set(srcKey, srcCount + 1);
+    if (entry.kind === "paper") paperCount++;
+    if (entry.kind === "report") reportCount++;
     if (selected.length >= maxItems) break;
+  }
+
+  // 전체 항목 수가 maxItems에 못 미치면 보류했던 후보로 중복 없이 보충
+  if (selected.length < maxItems) {
+    for (const entry of deferred) {
+      if (selected.some((kept) => jaccardSimilarity(entry.bigrams, kept.bigrams) >= SIMILARITY_THRESHOLD)) continue;
+      selected.push(entry);
+      if (selected.length >= maxItems) break;
+    }
   }
 
   return selected.map((entry) => entry.item);

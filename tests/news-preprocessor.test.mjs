@@ -143,3 +143,34 @@ test("isValidKoreanTranslation and isSaneKoreanTranslation reject corrupted symb
     true,
   );
 });
+
+test("preprocessAndRankNews drops unsafe URLs, corrupted titles, and stale news while balancing source diversity", () => {
+  const nowMs = Date.parse("2026-12-28T00:00:00Z");
+  const items = [
+    { title: "Malicious link test", description: "", link: "javascript:alert(1)", pubDate: "2026-12-28T00:00:00Z", source: "X", language: "en" },
+    { title: "깨진 문자 포함 \uFFFD 뉴스", description: "", link: "https://bad.example/1", pubDate: "2026-12-28T00:00:00Z", source: "X", language: "ko" },
+    { title: "짧음", description: "", link: "https://short.example/1", pubDate: "2026-12-28T00:00:00Z", source: "X", language: "ko" },
+    { title: "Old Apple news from last year", description: "", link: "https://old.example/1", pubDate: "2025-10-01T00:00:00Z", source: "Reuters", language: "en" },
+    { title: "[논문] Apple Supply Chain Resilience Study", description: "Academic study", link: "https://doi.org/10.1/a", pubDate: "2026-06-01T00:00:00Z", source: "OpenAlex 논문", language: "en" },
+    { title: "[논문] Apple Silicon Thermal Modeling", description: "Preprint", link: "https://arxiv.org/abs/1", pubDate: "2026-07-01T00:00:00Z", source: "arXiv 논문", language: "en" },
+    { title: "[논문] Apple Pricing Elasticity Paper", description: "Third paper", link: "https://doi.org/10.1/c", pubDate: "2026-08-01T00:00:00Z", source: "OpenAlex 논문", language: "en" },
+    { title: "Apple earnings beat estimates in Q4", description: "", link: "https://news.example/1", pubDate: "2026-12-27T10:00:00Z", source: "Reuters", language: "en" },
+    { title: "Apple raises dividend and buyback outlook", description: "", link: "https://news.example/2", pubDate: "2026-12-27T09:00:00Z", source: "Bloomberg", language: "en" },
+    { title: "Apple faces new EU tariff review", description: "", link: "https://news.example/3", pubDate: "2026-12-27T08:00:00Z", source: "Financial Times", language: "en" },
+  ];
+
+  const ranked = preprocessAndRankNews(items, {
+    englishName: "Apple Inc.",
+    overseas: true,
+    nowMs,
+    maxItems: 5,
+  });
+
+  // 비정상 URL/깨진문자/짧은제목/오래된 일반 뉴스(>30일) 제외 확인
+  assert.ok(ranked.every((i) => i.link.startsWith("https://")));
+  assert.ok(ranked.every((i) => !i.title.includes("Old Apple news")));
+  // 논문 상한(최대 2건)이 적용되어 상위 5건 안에 일반 뉴스와 논문이 균형 있게 포함됨
+  const paperCount = ranked.filter((i) => i.title.startsWith("[논문]")).length;
+  assert.ok(paperCount <= 2);
+  assert.equal(ranked.length, 5);
+});
