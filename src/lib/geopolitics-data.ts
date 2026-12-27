@@ -21,6 +21,7 @@ import {
   type GeopoliticsNewsItem,
 } from "./geopolitics-types";
 import { fetchNaverDomesticIndices } from "./naver-stock";
+import { buildThinkTankReportQuery } from "./research-papers";
 import { fetchDomesticIndicesYahooFallback } from "./overseas-indices";
 import type { ExchangeRate, MarketIndex } from "./types";
 
@@ -525,7 +526,15 @@ export async function fetchCountryPoliticalNews(
   if (pending) return pending;
 
   const task = (async () => {
-    const specs = COUNTRY_NEWS_QUERIES[country] ?? [];
+    const meta = GEOPOLITICS_COUNTRY_META[country];
+    const baseSpecs = COUNTRY_NEWS_QUERIES[country] ?? [];
+    const thinkTankQuery = buildThinkTankReportQuery(meta.nameEn);
+    const specs: CountryNewsQuerySpec[] = thinkTankQuery
+      ? [
+          ...baseSpecs,
+          { category: "policy", language: "en", query: thinkTankQuery, limit: 4 },
+        ]
+      : baseSpecs;
     const settled = await Promise.allSettled(specs.map((spec) => fetchGoogleNewsRssQuery(spec)));
     const collected: GeopoliticsNewsItem[] = [];
 

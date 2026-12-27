@@ -409,6 +409,12 @@ export async function getNewsFromLocalMedia(
       fetchRssDirect("https://www.malaymail.com/feed/rss/money", "Malay Mail", "en"),
       fetchRssDirect("https://www.freemalaysiatoday.com/feed/", "Free Malaysia Today", "en"),
     ];
+  } else if (suffix === ".L" || suffix === ".DE" || suffix === ".PA" || suffix === ".AS" || suffix === ".SW") {
+    tasks = [
+      fetchRssDirect("https://feeds.bbci.co.uk/news/business/rss.xml", "BBC Business", "en"),
+      fetchRssDirect("https://www.theguardian.com/uk/business/rss", "The Guardian Business", "en"),
+      fetchRssDirect("https://rss.dw.com/xml/rss-en-bus", "DW Business", "en"),
+    ];
   } else {
     return [];
   }

@@ -4,6 +4,7 @@ import { preprocessAndRankNews } from "./news-preprocessor";
 import { translateOverseasNewsTitles } from "./news-translator";
 import {
   extractEnglishSearchName,
+  extractExpertOpinionConfig,
   extractKoreanSearchName,
   extractLocalNewsConfig,
   extractMajorMediaSiteConfig,
@@ -11,6 +12,7 @@ import {
   LOCAL_NAME_MAP,
   type NewsLanguage,
 } from "./overseas-news-helpers";
+import { fetchResearchPapersAndReports, researchItemsToNewsItems } from "./research-papers";
 import { isOverseasTicker, isUsTicker, normalizeOverseasTicker, toYahooTicker } from "./overseas-stocks";
 import { serverEnv } from "./server-env";
 import { NewsItem } from "./types";
@@ -320,6 +322,9 @@ export async function getNewsMultiSource(
   const majorMediaSiteConfig = overseas
     ? extractMajorMediaSiteConfig(name, normalizedTicker, englishName)
     : null;
+  const expertOpinionConfig = overseas
+    ? extractExpertOpinionConfig(name, normalizedTicker, englishName)
+    : null;
 
   const taskEntries: Array<{ label: string; promise: Promise<NewsItem[]> }> = overseas
     ? [
@@ -370,7 +375,36 @@ export async function getNewsMultiSource(
               },
             ]
           : []),
+        ...(expertOpinionConfig
+          ? [
+              {
+                label: expertOpinionConfig.label,
+                promise: getNewsFromGoogleNewsWithLocale(
+                  expertOpinionConfig.query,
+                  {
+                    hl: expertOpinionConfig.hl,
+                    gl: expertOpinionConfig.gl,
+                    ceid: expertOpinionConfig.ceid,
+                  },
+                  expertOpinionConfig.language,
+                  8,
+                ),
+              },
+            ]
+          : []),
         ...(englishName && !usStock ? [{ label: "구글뉴스(해외)", promise: getNewsFromGoogleNews(englishName, "en", 10) }] : []),
+        ...(englishName
+          ? [
+              {
+                label: "학술논문·싱크탱크 보고서",
+                promise: fetchResearchPapersAndReports(englishName, {
+                  paperLimit: 2,
+                  reportLimit: 3,
+                  includeArxiv: true,
+                }).then(researchItemsToNewsItems),
+              },
+            ]
+          : []),
         ...(yahooTicker || englishName
           ? [{ label: "Yahoo Finance 뉴스", promise: getNewsFromYahooFinance(yahooTicker || englishName!) }]
           : []),
@@ -379,9 +413,25 @@ export async function getNewsMultiSource(
         { label: "네이버", promise: getNewsFromNaver(name) },
         { label: "다음뉴스", promise: getNewsFromDaum(name) },
         { label: "구글뉴스(국내)", promise: getNewsFromGoogleNews(name, "ko", 8) },
+        {
+          label: "국내 증권사 리포트·전문가 의견",
+          promise: getNewsFromGoogleNews(`${name} (증권사 OR 리포트 OR 목표주가 OR 투자의견 OR 애널리스트)`, "ko", 6),
+        },
         { label: "한국경제 RSS", promise: getNewsFromHankyung(name) },
         { label: "아시아경제 RSS", promise: getNewsFromAsiae(name) },
         ...(englishName ? [{ label: "구글뉴스(해외)", promise: getNewsFromGoogleNews(englishName, "en", 6) }] : []),
+        ...(englishName
+          ? [
+              {
+                label: "학술논문·싱크탱크 보고서",
+                promise: fetchResearchPapersAndReports(englishName, {
+                  paperLimit: 2,
+                  reportLimit: 3,
+                  includeArxiv: true,
+                }).then(researchItemsToNewsItems),
+              },
+            ]
+          : []),
       ];
 
   const results = await Promise.allSettled(

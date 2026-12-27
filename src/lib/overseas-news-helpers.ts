@@ -519,18 +519,18 @@ export function extractMajorMediaSiteConfig(
   let label = "메이저 언론 지정";
   if (!isEuropeanTicker(normalized) && /^[A-Z]{1,5}(\.[A-Z])?$/.test(normalized)) {
     sitesQuery =
-      "(site:cnn.com OR site:reuters.com OR site:wsj.com OR site:bloomberg.com OR site:nytimes.com OR site:apnews.com)";
-    label = "미국 메이저 언론(CNN/Reuters/WSJ)";
+      "(site:cnn.com OR site:reuters.com OR site:wsj.com OR site:bloomberg.com OR site:barrons.com OR site:marketwatch.com OR site:cnbc.com OR site:economist.com OR site:forbes.com OR site:ft.com)";
+    label = "미국 메이저 경제지(WSJ/Bloomberg/Barron's/FT/CNBC)";
   } else if (normalized.endsWith(".T")) {
     sitesQuery =
-      "(site:yomiuri.co.jp OR site:nikkei.com OR site:asahi.com OR site:mainichi.jp OR site:jp.reuters.com)";
-    label = "일본 메이저 언론(요미우리/닛케이/아사히/마이니치)";
+      "(site:nikkei.com OR site:yomiuri.co.jp OR site:asahi.com OR site:mainichi.jp OR site:diamond.jp OR site:toyokeizai.net OR site:kabutan.jp OR site:minkabu.jp OR site:bloomberg.co.jp OR site:jp.reuters.com)";
+    label = "일본 메이저 경제지·투자지(닛케이/다이아몬드/카부탄/로이터JP)";
   } else if (normalized.endsWith(".TW") || normalized.endsWith(".TWO")) {
-    sitesQuery = "(site:money.udn.com OR site:ctee.com.tw OR site:udn.com OR site:cna.com.tw)";
-    label = "대만 메이저 언론(경제일보/공상시보)";
+    sitesQuery = "(site:money.udn.com OR site:ctee.com.tw OR site:digitimes.com.tw OR site:cw.com.tw OR site:businesstoday.com.tw OR site:cna.com.tw)";
+    label = "대만 메이저 경제지(경제일보/공상시보/디지타임스/천하)";
   } else if (normalized.endsWith(".SS") || normalized.endsWith(".SZ") || normalized.endsWith(".HK")) {
-    sitesQuery = "(site:scmp.com OR site:caixin.com OR site:yicai.com OR site:cls.cn)";
-    label = "중화권 메이저 언론(SCMP/차이신/이차이)";
+    sitesQuery = "(site:scmp.com OR site:caixin.com OR site:yicai.com OR site:cls.cn OR site:stcn.com OR site:21jingji.com OR site:aastocks.com OR site:hkej.com)";
+    label = "중화권 메이저 경제지(SCMP/차이신/증권시보/AAStocks)";
   } else if (normalized.endsWith(".SI")) {
     sitesQuery = "(site:straitstimes.com OR site:channelnewsasia.com OR site:businesstimes.com.sg)";
     label = "싱가포르 메이저 언론(ST/CNA/BT)";
@@ -547,26 +547,62 @@ export function extractMajorMediaSiteConfig(
     sitesQuery = "(site:thestar.com.my OR site:nst.com.my OR site:theedgemalaysia.com)";
     label = "말련 메이저 언론(TheStar/NST/TheEdge)";
   } else if (normalized.endsWith(".L")) {
-    sitesQuery = "(site:ft.com OR site:reuters.com OR site:bbc.com OR site:theguardian.com)";
-    label = "영국 메이저 언론(FT/Reuters/BBC)";
+    sitesQuery = "(site:ft.com OR site:reuters.com OR site:economist.com OR site:cityam.com OR site:bbc.com OR site:theguardian.com)";
+    label = "영국 메이저 경제지(FT/Economist/CityAM/Reuters)";
   } else if (normalized.endsWith(".DE")) {
-    sitesQuery = "(site:handelsblatt.com OR site:faz.net OR site:manager-magazin.de OR site:boersen-zeitung.de)";
-    label = "독일 메이저 언론(Handelsblatt/FAZ)";
+    sitesQuery = "(site:handelsblatt.com OR site:faz.net OR site:manager-magazin.de OR site:boersen-zeitung.de OR site:boerse-online.de)";
+    label = "독일 메이저 경제지(Handelsblatt/FAZ/Börsen-Zeitung)";
   } else if (normalized.endsWith(".PA")) {
-    sitesQuery = "(site:lesechos.fr OR site:lefigaro.fr OR site:bfmtv.com OR site:boursorama.com)";
-    label = "프랑스 메이저 언론(LesEchos/LeFigaro)";
+    sitesQuery = "(site:lesechos.fr OR site:lefigaro.fr OR site:boursier.com OR site:zonebourse.com OR site:boursorama.com)";
+    label = "프랑스 메이저 경제지(LesEchos/Zonebourse/Boursier)";
   } else if (normalized.endsWith(".AS")) {
     sitesQuery = "(site:fd.nl OR site:nu.nl OR site:nos.nl)";
     label = "네덜란드 메이저 언론(FD/NU)";
   } else if (normalized.endsWith(".SW")) {
-    sitesQuery = "(site:nzz.ch OR site:swissinfo.ch OR site:fuw.ch)";
-    label = "스위스 메이저 언론(NZZ/Swissinfo)";
+    sitesQuery = "(site:nzz.ch OR site:swissinfo.ch OR site:fuw.ch OR site:cash.ch)";
+    label = "스위스 메이저 경제지(NZZ/FuW/Cash)";
   }
 
   if (!sitesQuery) return null;
   return {
     ...base,
     query: `${sitesQuery} (${base.query})`,
+    label,
+  };
+}
+
+/**
+ * 현지 증권사 리포트 · 애널리스트 투자의견 · 전문가 분석을 타겟팅하는 Google News 쿼리를 반환한다.
+ */
+export function extractExpertOpinionConfig(
+  name: string,
+  ticker?: string,
+  shortName?: string,
+): LocalNewsLocaleConfig | null {
+  const base = extractLocalNewsConfig(name, ticker, shortName);
+  if (!base || !ticker) return null;
+  const normalized = ticker.trim().toUpperCase();
+
+  let opinionTerms = "";
+  let label = "증권사 리포트·전문가 의견";
+  if (normalized.endsWith(".T")) {
+    opinionTerms = "(目標株価 OR レーティング OR アナリスト OR 証券 OR 野村 OR 大和 OR analyst OR \"price target\")";
+    label = "일본 증권사 리포트·전문가 의견";
+  } else if (normalized.endsWith(".TW") || normalized.endsWith(".TWO")) {
+    opinionTerms = "(目標價 OR 外資 OR 評等 OR 法人 OR 報告 OR analyst OR \"price target\")";
+    label = "대만 증권사·외국계 리포트";
+  } else if (normalized.endsWith(".SS") || normalized.endsWith(".SZ") || normalized.endsWith(".HK")) {
+    opinionTerms = "(研报 OR 目标价 OR 评级 OR 券商 OR 机构 OR analyst OR \"price target\")";
+    label = "중화권 증권사 리포트·전문가 의견";
+  } else {
+    opinionTerms =
+      "(analyst OR \"price target\" OR \"research report\" OR upgrade OR downgrade OR Goldman OR \"Morgan Stanley\" OR JPMorgan OR UBS OR Nomura OR Barclays)";
+    label = "글로벌 IB·전문가 리포트";
+  }
+
+  return {
+    ...base,
+    query: `(${base.query}) ${opinionTerms}`,
     label,
   };
 }
