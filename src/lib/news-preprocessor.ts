@@ -61,9 +61,70 @@ const HIGH_SIGNAL_KEYWORDS =
 const LOW_SIGNAL_NOISE_PATTERN =
   /\[(특징주|마감시황|장중시황|시황|표|인사|부고|포토|게시판|카드뉴스|영상|동영상)\]|외\s*\d+\s*종목|관련주\s*(강세|급등|약세|들썩|주목)|테마주|live updates|stock price today|share price quote|market size forecast 20/i;
 
+const INVISIBLE_CHARS_REGEX = /[\u0000-\u001F\u007F\u00AD\u200B-\u200F\u202A-\u202E\uFEFF]/g;
+
+const WIRE_PREFIX_REGEX =
+  /^(?:\s*(?:\[(?:속보|단독|종합|업데이트|1보|2보|3보|긴급|Exclusive|Breaking|Update)\]|(?:BREAKING|EXCLUSIVE|CORRECTED|RPT|UPDATE\s*\d*)\s*[:\-–—]))+\s*/i;
+
+const DESC_BOILERPLATE_REGEX =
+  /(?:무단\s*전재\s*(?:및\s*)?재배포\s*금지.*$|저작권자\s*©.*$|Copyright\s*©.*$|All\s+rights\s+reserved\.?.*$|Read\s+more\s*(?:at|on)?\s*\S*\.?$|(?:Click\s+here|Subscribe\s+to)\s+.*$)/i;
+
+const WORD_STOPWORDS = new Set([
+  "the", "and", "for", "with", "that", "this", "from", "are", "was", "were",
+  "has", "have", "had", "will", "into", "over", "after", "about", "amid", "as",
+  "its", "their", "new", "says", "said", "report", "news",
+]);
+
+const TRACKING_QUERY_PARAMS = new Set([
+  "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content",
+  "fbclid", "gclid", "mc_cid", "mc_eid", "ref", "ncid", "oc", "sr_share",
+]);
+
+/** 트래킹 쿼리·해시를 제거한 정규화 URL (동일 기사 URL 중복 차단용) */
+export function canonicalizeNewsUrl(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    parsed.hash = "";
+    for (const key of [...parsed.searchParams.keys()]) {
+      const lower = key.toLowerCase();
+      if (lower.startsWith("utm_") || TRACKING_QUERY_PARAMS.has(lower)) {
+        parsed.searchParams.delete(key);
+      }
+    }
+    parsed.searchParams.sort();
+    if (parsed.pathname.length > 1 && parsed.pathname.endsWith("/")) {
+      parsed.pathname = parsed.pathname.replace(/\/+$/, "");
+    }
+    return parsed.toString();
+  } catch {
+    return rawUrl.trim();
+  }
+}
+
+/** 통신사/속보 접두어 제거 (중복 비교용; [논문]/[보고서] 태그는 보존) */
+export function stripWirePrefixes(title: string): string {
+  if (title.startsWith("[논문]") || title.startsWith("[보고서]")) return title;
+  return title.replace(WIRE_PREFIX_REGEX, "").trim();
+}
+
+/** 영문·유럽어 어순 변경 중복 탐지용 단어 토큰 집합 (불용어 제외) */
+export function buildTitleWords(title: string): Set<string> {
+  const cleaned = stripWirePrefixes(normalizeNewsText(title))
+    .replace(/\[[^\]]*\]/g, " ")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .toLowerCase();
+  const words = new Set<string>();
+  for (const w of cleaned.split(/\s+/)) {
+    if (w.length >= 2 && !WORD_STOPWORDS.has(w)) {
+      words.add(w);
+    }
+  }
+  return words;
+}
+
 /** 제목 유사도 클러스터링용 2-gram 집합 (한국어·영문·일본어·중국어 공용) */
 export function buildTitleBigrams(title: string): Set<string> {
-  const cleaned = normalizeNewsText(title)
+  const cleaned = stripWirePrefixes(normalizeNewsText(title))
     .replace(/\[[^\]]*\]/g, " ")
     .replace(/[^\p{L}\p{N}\s]/gu, " ")
     .replace(/\s+/g, "")
@@ -108,10 +169,11 @@ function decodeHtmlEntities(text: string): string {
     .replace(/&gt;/g, ">");
 }
 
-/** HTML 제거 + 엔티티 디코딩 + NFKC 전각→반각 정규화 + 공백 정리 */
+/** HTML 제거 + 엔티티 디코딩 + 제어/제로폭 문자 제거 + NFKC 전각→반각 정규화 + 공백 정리 */
 export function normalizeNewsText(raw: string): string {
   if (!raw) return "";
   return decodeHtmlEntities(raw.replace(/<[^>]+>/g, " "))
+    .replace(INVISIBLE_CHARS_REGEX, " ")
     .normalize("NFKC")
     .replace(/\s+/g, " ")
     .trim();
@@ -142,16 +204,18 @@ export function stripMediaNoise(rawTitle: string, source?: string): string {
   return title;
 }
 
-/** 중복 키 생성용(공백·기호 제거 소문자) */
+/** 중복 키 생성용(속보 접두어·공백·기호 제거 소문자) */
 export function dedupeTitleKey(title: string): string {
-  return normalizeNewsText(title)
+  return stripWirePrefixes(normalizeNewsText(title))
     .replace(/[^\p{L}\p{N}]/gu, "")
     .toLowerCase();
 }
 
-/** Google News RSS 등에서 description이 제목 반복에 불과할 때 제거해 LLM 토큰 절약 */
+/** Google News RSS 등에서 description이 제목 반복·광고 보일러플레이트에 불과할 때 제거해 LLM 토큰 절약 */
 export function cleanNewsDescription(rawDescription: string, cleanTitle: string): string {
-  const desc = normalizeNewsText(rawDescription);
+  const desc = normalizeNewsText(rawDescription)
+    .replace(DESC_BOILERPLATE_REGEX, "")
+    .trim();
   if (!desc) return "";
 
   const titleKey = dedupeTitleKey(cleanTitle);
@@ -249,24 +313,30 @@ export function preprocessAndRankNews(
   context: NewsRankContext & { maxItems?: number } = {},
 ): NewsItem[] {
   const byKey = new Map<string, NewsItem>();
+  const seenUrls = new Set<string>();
 
   for (const raw of items) {
     const title = stripMediaNoise(raw.title, raw.source);
     if (!title || title.length < 4 || title.includes("\uFFFD")) continue;
     if (!raw.link || !isSafeHttpUrl(raw.link)) continue;
+    const canonicalUrl = canonicalizeNewsUrl(raw.link);
     const description = cleanNewsDescription(raw.description, title);
     const cleaned: NewsItem = {
       ...raw,
       title,
+      link: canonicalUrl,
       description,
     };
 
     const key = dedupeTitleKey(title);
     if (!key) continue;
 
+    // URL 중복(트래킹 파라미터만 다른 동일 기사)도 병합
     const existing = byKey.get(key);
+    if (!existing && seenUrls.has(canonicalUrl)) continue;
     if (!existing) {
       byKey.set(key, cleaned);
+      seenUrls.add(canonicalUrl);
     } else {
       // 동일 기사라면 description이 더 풍부하거나 1차/신뢰 소스인 항목을 우선 보존
       const existingDirect = isTrustedSource(existing.source);
@@ -280,15 +350,22 @@ export function preprocessAndRankNews(
   const nowMs = context.nowMs ?? Date.now();
   const MAX_NEWS_AGE_MS = 30 * 24 * 60 * 60 * 1000;
   const MAX_RESEARCH_AGE_MS = 365 * 24 * 60 * 60 * 1000;
+  const MAX_FUTURE_SKEW_MS = 24 * 60 * 60 * 1000;
 
-  const scoredAll = [...byKey.values()].map((item) => ({
-    item,
-    kind: isResearchKind(item),
-    score: scoreNewsRelevance(item, context),
-    pubMs: new Date(item.pubDate).getTime(),
-    directMention: hasDirectTargetMention(item, context),
-    bigrams: buildTitleBigrams(item.title),
-  }));
+  const scoredAll = [...byKey.values()].map((item) => {
+    const rawPubMs = new Date(item.pubDate).getTime();
+    // 미래 시각 이상치(clock skew)가 최상단에 고정되지 않도록 nowMs로 보정
+    const pubMs = !Number.isNaN(rawPubMs) && rawPubMs > nowMs + MAX_FUTURE_SKEW_MS ? nowMs : rawPubMs;
+    return {
+      item,
+      kind: isResearchKind(item),
+      score: scoreNewsRelevance(item, context),
+      pubMs,
+      directMention: hasDirectTargetMention(item, context),
+      bigrams: buildTitleBigrams(item.title),
+      words: buildTitleWords(item.title),
+    };
+  });
 
   // 오래된 기사 컷오프 (일반 뉴스 30일, 논문/기관보고서 365일 — 단 유효 건수가 3건 미만이면 전체 폴백)
   const freshOnly = scoredAll.filter((entry) => {
@@ -313,9 +390,18 @@ export function preprocessAndRankNews(
   const candidates =
     context.overseas && directCount >= 3 ? scored.filter((entry) => entry.directMention) : scored;
 
-  // 2-gram Jaccard 유사도(>= 0.55) 기반 유사 기사 클러스터링 + 소스 다양성 상한 적용
+  // 2-gram Jaccard(>= 0.55) + 영문/유럽어 단어 Jaccard(>= 0.65) 기반 유사 기사 클러스터링 + 소스 다양성 상한
   const maxItems = context.maxItems ?? 40;
   const SIMILARITY_THRESHOLD = 0.55;
+  const WORD_SIMILARITY_THRESHOLD = 0.65;
+  const isDuplicateOfAny = (entry: (typeof scored)[number], list: typeof scored) =>
+    list.some(
+      (kept) =>
+        jaccardSimilarity(entry.bigrams, kept.bigrams) >= SIMILARITY_THRESHOLD ||
+        (entry.words.size >= 4 &&
+          kept.words.size >= 4 &&
+          jaccardSimilarity(entry.words, kept.words) >= WORD_SIMILARITY_THRESHOLD),
+    );
   const MAX_PER_SOURCE = 3;
   const MAX_PAPERS = 2;
   const MAX_REPORTS = 3;
@@ -326,10 +412,7 @@ export function preprocessAndRankNews(
   let reportCount = 0;
 
   for (const entry of candidates) {
-    const isNearDuplicate = selected.some(
-      (kept) => jaccardSimilarity(entry.bigrams, kept.bigrams) >= SIMILARITY_THRESHOLD,
-    );
-    if (isNearDuplicate) continue;
+    if (isDuplicateOfAny(entry, selected)) continue;
 
     const srcKey = (entry.item.source || "").trim().toLowerCase();
     const srcCount = srcKey ? (sourceCounts.get(srcKey) ?? 0) : 0;
@@ -353,7 +436,7 @@ export function preprocessAndRankNews(
   // 전체 항목 수가 maxItems에 못 미치면 보류했던 후보로 중복 없이 보충
   if (selected.length < maxItems) {
     for (const entry of deferred) {
-      if (selected.some((kept) => jaccardSimilarity(entry.bigrams, kept.bigrams) >= SIMILARITY_THRESHOLD)) continue;
+      if (isDuplicateOfAny(entry, selected)) continue;
       selected.push(entry);
       if (selected.length >= maxItems) break;
     }

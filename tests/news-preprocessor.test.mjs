@@ -1,11 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  canonicalizeNewsUrl,
   cleanNewsDescription,
   isValidKoreanTranslation,
   normalizeNewsText,
   preprocessAndRankNews,
   stripMediaNoise,
+  stripWirePrefixes,
 } from "../src/lib/news-preprocessor.ts";
 import { isSaneKoreanTranslation } from "../src/lib/news-translator.ts";
 
@@ -173,4 +175,53 @@ test("preprocessAndRankNews drops unsafe URLs, corrupted titles, and stale news 
   const paperCount = ranked.filter((i) => i.title.startsWith("[논문]")).length;
   assert.ok(paperCount <= 2);
   assert.equal(ranked.length, 5);
+});
+
+test("cleansing removes zero-width chars, tracking params, wire prefixes, boilerplate, and word-order duplicates", () => {
+  assert.equal(normalizeNewsText("Nvidia\u200B\uFEFF\u00AD\tAI\nChip"), "Nvidia AI Chip");
+  assert.equal(
+    canonicalizeNewsUrl("https://example.com/news/1/?utm_source=x&fbclid=abc&id=42#top"),
+    "https://example.com/news/1?id=42",
+  );
+  assert.equal(stripWirePrefixes("[속보] 삼성전자 3분기 실적 발표"), "삼성전자 3분기 실적 발표");
+  assert.equal(stripWirePrefixes("UPDATE 1-Apple raises dividend"), "Apple raises dividend");
+  assert.equal(stripWirePrefixes("[논문] AI Supply Chain"), "[논문] AI Supply Chain");
+  assert.equal(
+    cleanNewsDescription("삼성전자 영업이익 증가. 무단 전재 및 재배포 금지", "삼성전자 실적 발표"),
+    "삼성전자 영업이익 증가.",
+  );
+
+  const nowMs = Date.parse("2026-12-28T00:00:00Z");
+  const deduped = preprocessAndRankNews(
+    [
+      {
+        title: "BREAKING: NVIDIA beats quarterly earnings estimates strongly",
+        description: "Strong GPU demand",
+        link: "https://a.example/nvda?utm_source=rss",
+        pubDate: "2026-12-27T10:00:00Z",
+        source: "Reuters",
+        language: "en",
+      },
+      {
+        title: "NVIDIA beats quarterly earnings estimates strongly",
+        description: "",
+        link: "https://b.example/nvda?utm_medium=social",
+        pubDate: "2026-12-27T09:00:00Z",
+        source: "Blog",
+        language: "en",
+      },
+      {
+        title: "Different link same tracking stripped",
+        description: "",
+        link: "https://a.example/nvda?utm_campaign=dup",
+        pubDate: "2026-12-27T08:00:00Z",
+        source: "Other",
+        language: "en",
+      },
+    ],
+    { englishName: "NVIDIA", overseas: true, nowMs },
+  );
+  // BREAKING 접두어 제거 중복 + 트래킹 제거 URL 중복 모두 병합되어 1건만 남음
+  assert.equal(deduped.length, 1);
+  assert.equal(deduped[0].link, "https://a.example/nvda");
 });
