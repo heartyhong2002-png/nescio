@@ -227,6 +227,47 @@ export function hasDeepLUnsupportedScript(titles: string[]): boolean {
   return titles.some((title) => /[\u0E00-\u0E7F\u1EA0-\u1EF9]/.test(title));
 }
 
+async function callLocalQwenTranslate(titles: string[]): Promise<string> {
+  const { serverEnv } = await loadEnvHelpers();
+  const baseUrl = (serverEnv("QWEN_BASE_URL") || serverEnv("LLAMA_BASE_URL"))?.trim().replace(/\/+$/, "");
+  if (!baseUrl) throw new Error("QWEN_BASE_URL 미설정");
+  const model = serverEnv("QWEN_MODEL")?.trim() || "qwen2.5-7b-instruct";
+  const apiKey = (serverEnv("QWEN_API_KEY") || serverEnv("LLAMA_API_KEY"))?.trim();
+
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), OLLAMA_TIMEOUT_MS);
+  try {
+    const response = await fetch(`${baseUrl}/v1/chat/completions`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        model,
+        temperature: 0.1,
+        max_tokens: 1200,
+        response_format: { type: "json_object" },
+        messages: [
+          { role: "system", content: SYSTEM_PROMPT },
+          { role: "user", content: JSON.stringify({ titles }) },
+        ],
+      }),
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error(`로컬 Qwen 번역 오류 (${response.status})`);
+    const payload = (await response.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    const content = payload.choices?.[0]?.message?.content;
+    if (!content) throw new Error("로컬 Qwen 번역 응답 비어 있음");
+    return content;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function callDeepLTranslate(titles: string[]): Promise<string> {
   const { serverEnv } = await loadEnvHelpers();
   const apiKey = serverEnv("DEEPL_API_KEY")?.trim();
@@ -331,6 +372,10 @@ async function translateChunkWithProviders(
   }
 
   const { serverEnv } = await loadEnvHelpers();
+  const localQwenProvider = {
+    hasKey: !!(serverEnv("QWEN_BASE_URL") || serverEnv("LLAMA_BASE_URL"))?.trim(),
+    call: () => callLocalQwenTranslate(chunkTitles),
+  };
   const ollamaProvider = {
     hasKey: !!serverEnv("OLLAMA_BASE_URL"),
     call: () => callOllamaTranslate(chunkTitles),
@@ -340,10 +385,11 @@ async function translateChunkWithProviders(
     { hasKey: !!serverEnv("GEMINI_API_KEY"), call: () => callGeminiTranslate(chunkTitles) },
     { hasKey: !!serverEnv("GROQ_API_KEY"), call: () => callGroqTranslate(chunkTitles) },
   ];
-  // 기본값은 번역 특화 DeepL(키 설정 시) -> 초고속 Gemini Flash-Lite/Flash -> Groq GPT-OSS 120B -> Ollama 순.
-  // 로컬 Ollama(translategemma 등)를 최우선으로 쓰고 싶으면 OLLAMA_TRANSLATE_PRIORITY=primary를 설정하면 된다.
+  // 로컬 Qwen(llama.cpp) 설정 시 1순위로 사용하고, 미설정/실패 시 DeepL -> Gemini -> Groq -> Ollama 순으로 폴백한다.
   const preferOllama = serverEnv("OLLAMA_TRANSLATE_PRIORITY")?.toLowerCase() === "primary";
-  const providers = preferOllama ? [ollamaProvider, ...cloudProviders] : [...cloudProviders, ollamaProvider];
+  const providers = preferOllama
+    ? [ollamaProvider, localQwenProvider, ...cloudProviders]
+    : [localQwenProvider, ...cloudProviders, ollamaProvider];
 
   for (const provider of providers) {
     if (!provider.hasKey) continue;

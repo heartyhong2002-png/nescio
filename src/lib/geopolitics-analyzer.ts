@@ -663,10 +663,10 @@ async function callGeopoliticsLlmChain(
         const ollamaBase = serverEnv("OLLAMA_BASE_URL")?.trim().replace(/\/+$/, "");
         const model = serverEnv("EXAONE_MODEL")?.trim() || attempt.model;
 
-        if (exaoneBase && exaoneKey) {
+        if (exaoneBase) {
           const content = await callOpenAiCompatibleJson({
-            url: `${exaoneBase}/chat/completions`,
-            apiKey: exaoneKey,
+            url: `${exaoneBase}/v1/chat/completions`,
+            apiKey: exaoneKey || undefined,
             model,
             system,
             prompt,

@@ -157,6 +157,44 @@ async function callMorningLlm(
 ): Promise<MorningBriefing | null> {
   const { serverEnv, resolveGroqModel, resolveGeminiModel } = await import("./server-env");
 
+  // 1순위: 로컬 EXAONE(llama.cpp / OpenAI 호환 서버, EXAONE_BASE_URL)
+  const exaoneBase = serverEnv("EXAONE_BASE_URL")?.trim().replace(/\/+$/, "");
+  if (exaoneBase) {
+    try {
+      const apiKey = serverEnv("EXAONE_API_KEY")?.trim();
+      const model = serverEnv("EXAONE_MODEL")?.trim() || "exaone3.5-7.8b";
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+      const res = await fetch(`${exaoneBase}/v1/chat/completions`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          model,
+          temperature: 0.75,
+          max_tokens: 700,
+          response_format: { type: "json_object" },
+          messages: [
+            { role: "system", content: system },
+            { role: "user", content: prompt },
+          ],
+        }),
+        cache: "no-store",
+        signal: AbortSignal.timeout(12_000),
+      });
+      if (res.ok) {
+        const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
+        const content = json.choices?.[0]?.message?.content;
+        if (content) {
+          const validated = parseKoreanMorningBriefing(content, fallback);
+          if (validated) return validated;
+          console.warn("[morning-briefing] EXAONE 비한국어/형식 불일치 응답 → Groq 폴백");
+        }
+      }
+    } catch (err) {
+      console.warn("[morning-briefing] EXAONE 실패 → Groq 폴백:", err instanceof Error ? err.message : err);
+    }
+  }
+
   const groqKey = serverEnv("GROQ_API_KEY");
   if (groqKey) {
     try {
@@ -287,7 +325,7 @@ function personaMorningHint(persona: Persona): string {
 }
 
 /**
- * 밤사이 글로벌 모닝 브리핑을 생성한다 (30분 인메모리 캐시 + Groq → Gemini → 룰베이스 무중단 폴백).
+ * 밤사이 글로벌 모닝 브리핑을 생성한다 (30분 인메모리 캐시 + EXAONE → Groq → Gemini → 룰베이스 무중단 폴백).
  */
 export async function getMorningBriefing(
   tickers: string[] = [],

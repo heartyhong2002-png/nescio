@@ -191,7 +191,10 @@ async function callOpenAiCompatible(opts: {
     try {
       const response = await fetch(opts.url, {
         method: "POST",
-        headers: { Authorization: `Bearer ${opts.apiKey}`, "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(opts.apiKey ? { Authorization: `Bearer ${opts.apiKey}` } : {}),
+        },
         body: JSON.stringify({
           model: opts.model,
           temperature: opts.temperature,
@@ -265,6 +268,30 @@ function callNvidia(
  * 요구사항에 맞춰 1순위 제공자로 쓴다. 분석 화면의 대기 시간을 줄이기 위해
  * 기본 모델은 Groq에서 저지연으로 제공하는 GPT-OSS로 둔다.
  */
+function callExaone(
+  system: string,
+  prompt: string,
+  temperature: number,
+  opts?: { json?: boolean; maxTokens?: number },
+): Promise<string> {
+  const baseUrl = serverEnv("EXAONE_BASE_URL")?.trim().replace(/\/+$/, "");
+  if (!baseUrl) throw new Error("EXAONE_BASE_URL 미설정");
+  const apiKey = serverEnv("EXAONE_API_KEY")?.trim() || "";
+  const model = serverEnv("EXAONE_MODEL")?.trim() || "exaone3.5-7.8b";
+  return callOpenAiCompatible({
+    label: "EXAONE",
+    url: `${baseUrl}/v1/chat/completions`,
+    apiKey,
+    model,
+    system,
+    prompt,
+    temperature,
+    json: opts?.json,
+    maxTokens: opts?.maxTokens,
+    timeoutMs: 12_000,
+  });
+}
+
 function callGroq(
   system: string,
   prompt: string,
@@ -683,6 +710,7 @@ async function rewritePlain(
   const prompt = buildRewritePrompt(name, ticker, rawAnalysis, news);
 
   const content = await withFallbackChain("2단계 쩐형 재작성", [
+    { name: "EXAONE", hasKey: !!serverEnv("EXAONE_BASE_URL")?.trim(), call: () => callExaone(system, prompt, 0.65, { json: true, maxTokens: 2000 }) },
     { name: "Groq", hasKey: !!serverEnv("GROQ_API_KEY"), call: () => callGroq(system, prompt, 0.6, { json: true, maxTokens: 2000 }) },
     { name: "Gemini", hasKey: !!serverEnv("GEMINI_API_KEY"), call: () => callGemini(system, prompt, { temperature: 0.6, json: true }) },
     { name: "Gemini-Lite", hasKey: !!serverEnv("GEMINI_API_KEY"), call: () => callGemini(system, prompt, { temperature: 0.6, json: true, modelOverride: "gemini-3.5-flash-lite" }) },
