@@ -1,12 +1,108 @@
 import type { ExchangeRate, MarketIndex, Persona } from "./types";
 
+export type MarketSession = "pre" | "intraday" | "post";
+
+export interface MarketSessionInfo {
+  session: MarketSession;
+  isWeekend: boolean;
+  label: string;
+  shortLabel: string;
+  timeRangeLabel: string;
+  kstTimeLabel: string;
+}
+
 export interface MorningBriefing {
+  session?: MarketSession;
+  sessionLabel?: string;
+  isWeekend?: boolean;
   greetingTitle: string;
   marketMood: "bullish" | "bearish" | "mixed";
   bulletPoints: string[];
   personalizedNote?: string | null;
   generatedAt: string;
   source: "ai" | "rule";
+}
+
+/**
+ * 서버 시스템 타임존(Vercel UTC 등)과 무관하게 Asia/Seoul(KST) 기준으로
+ * 현재 주식시장 시간대(장 전 / 장 중 / 장 후)를 판별한다.
+ */
+export function resolveMarketSession(date: Date = new Date()): MarketSessionInfo {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Seoul",
+    weekday: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(date);
+
+  const weekday = parts.find((p) => p.type === "weekday")?.value ?? "Mon";
+  const rawHour = Number(parts.find((p) => p.type === "hour")?.value ?? "0");
+  const hour = rawHour === 24 ? 0 : rawHour;
+  const minute = Number(parts.find((p) => p.type === "minute")?.value ?? "0");
+  const totalMinutes = hour * 60 + minute;
+  const isWeekend = weekday === "Sat" || weekday === "Sun";
+  const kstTimeLabel = `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")} KST`;
+
+  if (isWeekend) {
+    return {
+      session: "post",
+      isWeekend: true,
+      label: "주말 마감 정리",
+      shortLabel: "장 후",
+      timeRangeLabel: "주말 휴장",
+      kstTimeLabel,
+    };
+  }
+
+  if (totalMinutes < 9 * 60) {
+    return {
+      session: "pre",
+      isWeekend: false,
+      label: "장 전 브리핑",
+      shortLabel: "장 전",
+      timeRangeLabel: "00:00~08:59",
+      kstTimeLabel,
+    };
+  }
+
+  if (totalMinutes < 15 * 60 + 30) {
+    return {
+      session: "intraday",
+      isWeekend: false,
+      label: "장 중 브리핑",
+      shortLabel: "장 중",
+      timeRangeLabel: "09:00~15:29",
+      kstTimeLabel,
+    };
+  }
+
+  return {
+    session: "post",
+    isWeekend: false,
+    label: "장 후 브리핑",
+    shortLabel: "장 후",
+    timeRangeLabel: "15:30~23:59",
+    kstTimeLabel,
+  };
+}
+
+export function getMarketSessionMeta(session: MarketSession, isWeekend = false): MarketSessionInfo {
+  const now = resolveMarketSession();
+  if (session === "pre") {
+    return { session: "pre", isWeekend, label: "장 전 브리핑", shortLabel: "장 전", timeRangeLabel: "00:00~08:59", kstTimeLabel: now.kstTimeLabel };
+  }
+  if (session === "intraday") {
+    return { session: "intraday", isWeekend, label: "장 중 브리핑", shortLabel: "장 중", timeRangeLabel: "09:00~15:29", kstTimeLabel: now.kstTimeLabel };
+  }
+  return {
+    session: "post",
+    isWeekend,
+    label: isWeekend ? "주말 마감 정리" : "장 후 브리핑",
+    shortLabel: "장 후",
+    timeRangeLabel: isWeekend ? "주말 휴장" : "15:30~23:59",
+    kstTimeLabel: now.kstTimeLabel,
+  };
 }
 
 export interface WatchlistBriefingQuote {
@@ -48,38 +144,70 @@ export function inferMarketMood(usIndices: MarketIndex[]): "bullish" | "bearish"
   return "mixed";
 }
 
-export function buildRuleBasedMorningBriefing(input: MorningBriefingInput): MorningBriefing {
-  const mood = inferMarketMood(input.usIndices);
+export function buildRuleBasedMorningBriefing(
+  input: MorningBriefingInput,
+  sessionInfo: MarketSessionInfo = resolveMarketSession(),
+): MorningBriefing {
+  const mood = inferMarketMood(
+    sessionInfo.session === "intraday" && input.domesticIndices.length > 0
+      ? input.domesticIndices
+      : input.usIndices,
+  );
 
-  // ① 간밤 미국 증시
   const usSummary = input.usIndices.length
     ? input.usIndices.map((idx) => `${idx.name} ${fmtRate(idx.changeRate)}`).join(", ")
     : "미국 주요 지수는 아직 집계 중이야";
-  const bullet1 =
-    mood === "bullish"
-      ? `간밤 미국장은 ${usSummary}로 시원하게 올라주며 마감했어!`
-      : mood === "bearish"
-        ? `간밤 미국장은 ${usSummary}로 좀 얻어맞으며 마감했네. 정신 바짝 차리자고.`
-        : `간밤 미국장은 ${usSummary}로 이쪽저쪽 눈치 보면서 혼조세로 끝났어.`;
+  const domSummary = input.domesticIndices.length
+    ? input.domesticIndices.map((idx) => `${idx.name} ${fmtRate(idx.changeRate)}`).join(", ")
+    : "";
+  const asiaTop = input.asiaIndices.slice(0, 2).map((idx) => `${idx.name} ${fmtRate(idx.changeRate)}`).join(", ");
 
-  // ② 환율·매크로
   const usd = input.rates.find((r) => r.code === "USD");
   const jpy = input.rates.find((r) => r.code === "JPY");
   const fxParts: string[] = [];
   if (usd) fxParts.push(`원/달러 ${usd.rate.toLocaleString("ko-KR")}원`);
   if (jpy) fxParts.push(`원/엔(${jpy.unit}엔) ${jpy.rate.toLocaleString("ko-KR")}원`);
-  const bullet2 = fxParts.length
-    ? `환율은 ${fxParts.join(", ")} 수준이야. 외국인 수급이랑 수출주 움직임 같이 체크해 둬.`
-    : "원/달러·원/엔 환율이랑 글로벌 금리부터 개장 전에 슬쩍 훑어봐.";
 
-  // ③ 오늘 한국/아시아 장 체크포인트
-  const domSummary = input.domesticIndices.length
-    ? input.domesticIndices.map((idx) => `${idx.name} ${fmtRate(idx.changeRate)}`).join(", ")
-    : "";
-  const asiaTop = input.asiaIndices.slice(0, 2).map((idx) => `${idx.name} ${fmtRate(idx.changeRate)}`).join(", ");
-  const bullet3 = domSummary
-    ? `오늘 우리 장(${domSummary})이랑 아시아 애들(${asiaTop || "집계 중"})이 미국장·환율 흐름에 어떻게 반응할지가 핵심이야.`
-    : "오늘 한국·아시아 장은 간밤 미국장 분위기랑 외국인 손길부터 먼저 챙겨 봐.";
+  let greetingTitle: string;
+  let bullet1: string;
+  let bullet2: string;
+  let bullet3: string;
+
+  if (sessionInfo.session === "intraday") {
+    greetingTitle = "장 중 체크! 지금 우리 장 흐름 한눈에 보기";
+    bullet1 = domSummary
+      ? `현재 우리 장은 ${domSummary} 수준으로 움직이는 중이야.`
+      : "현재 국내 주요 지수 흐름을 집계하는 중이야.";
+    bullet2 = fxParts.length
+      ? `환율은 ${fxParts.join(", ")}이고, 아시아 주요 장은 ${asiaTop || "집계 중"}이야. 외국인 수급 같이 보자.`
+      : `아시아 주요 장(${asiaTop || "집계 중"})이랑 환율 움직임을 함께 확인해 봐.`;
+    bullet3 = `오후장까지 ${usSummary} 흐름이 이어지는지, 급등락 종목의 뉴스 원인이 뭔지 체크해 둬.`;
+  } else if (sessionInfo.session === "post") {
+    greetingTitle = sessionInfo.isWeekend
+      ? "주말 마감 정리! 이번 주 글로벌 장 핵심 요약"
+      : "장 마감 수고했어! 오늘 증시 1분 정리";
+    bullet1 = domSummary
+      ? `오늘 우리 장은 ${domSummary}로 마감했어.`
+      : "오늘 국내 장 마감 지수를 정리하는 중이야.";
+    bullet2 = fxParts.length
+      ? `아시아(${asiaTop || "집계 중"})랑 환율(${fxParts.join(", ")})까지 같이 보면 수급 분위기가 딱 잡혀.`
+      : `아시아 주요 장(${asiaTop || "집계 중"}) 마감 흐름과 원/달러 환율을 함께 확인해 둬.`;
+    bullet3 = `이제 시선은 밤사이 미국장(${usSummary})이야. 주요 실적·지표 발표 일정이 있는지 미리 훑어봐.`;
+  } else {
+    greetingTitle = "야 일어났냐? 개장 전 1분 장 전 브리핑!";
+    bullet1 =
+      mood === "bullish"
+        ? `간밤 미국장은 ${usSummary}로 시원하게 올라주며 마감했어!`
+        : mood === "bearish"
+          ? `간밤 미국장은 ${usSummary}로 좀 얻어맞으며 마감했네. 정신 바짝 차리자고.`
+          : `간밤 미국장은 ${usSummary}로 이쪽저쪽 눈치 보면서 혼조세로 끝났어.`;
+    bullet2 = fxParts.length
+      ? `환율은 ${fxParts.join(", ")} 수준이야. 외국인 수급이랑 수출주 움직임 같이 체크해 둬.`
+      : "원/달러·원/엔 환율이랑 글로벌 금리부터 개장 전에 슬쩍 훑어봐.";
+    bullet3 = domSummary
+      ? `오늘 우리 장(${domSummary})이랑 아시아 애들(${asiaTop || "집계 중"})이 미국장·환율 흐름에 어떻게 반응할지가 핵심이야.`
+      : "오늘 한국·아시아 장은 간밤 미국장 분위기랑 외국인 손길부터 먼저 챙겨 봐.";
+  }
 
   // 관심종목 개인화 포인트 (선택)
   let personalizedNote: string | null = null;
@@ -89,11 +217,20 @@ export function buildRuleBasedMorningBriefing(input: MorningBriefingInput): Morn
       .slice(0, 3)
       .map((q) => `${q.ticker}(${fmtRate(q.changeRate)})`)
       .join(", ");
-    personalizedNote = `네 관심종목(${desc}) 직전 흐름 보고 장 초반 변동성만 쓱 확인해 둬.`;
+    const timingHint =
+      sessionInfo.session === "intraday"
+        ? "현재 변동성"
+        : sessionInfo.session === "post"
+          ? "오늘 마감 흐름"
+          : "개장 전 직전 흐름";
+    personalizedNote = `네 관심종목(${desc}) ${timingHint}만 쓱 확인해 둬.`;
   }
 
   return {
-    greetingTitle: "야 일어났냐? 쩐형의 1분 모닝 브리핑!",
+    session: sessionInfo.session,
+    sessionLabel: sessionInfo.label,
+    isWeekend: sessionInfo.isWeekend,
+    greetingTitle,
     marketMood: mood,
     bulletPoints: [bullet1, bullet2, bullet3],
     ...(personalizedNote ? { personalizedNote } : {}),
@@ -138,6 +275,9 @@ export function parseKoreanMorningBriefing(raw: string, fallback: MorningBriefin
       rawNote && hasKoreanText(rawNote, 4) ? rawNote : fallback.personalizedNote ?? undefined;
 
     return {
+      session: fallback.session,
+      sessionLabel: fallback.sessionLabel,
+      isWeekend: fallback.isWeekend,
       greetingTitle,
       marketMood: fallback.marketMood,
       bulletPoints: bullets,
@@ -325,14 +465,21 @@ function personaMorningHint(persona: Persona): string {
 }
 
 /**
- * 밤사이 글로벌 모닝 브리핑을 생성한다 (30분 인메모리 캐시 + EXAONE → Groq → Gemini → 룰베이스 무중단 폴백).
+ * KST 시간대(장 전 / 장 중 / 장 후)별 글로벌 시장 브리핑을 생성한다.
+ * (30분 인메모리 캐시 + EXAONE → Groq → Gemini → 룰베이스 무중단 폴백)
  */
 export async function getMorningBriefing(
   tickers: string[] = [],
   persona: Persona = "general",
+  requestedSession?: MarketSession,
 ): Promise<MorningBriefing> {
+  const autoSession = resolveMarketSession();
+  const sessionInfo = requestedSession
+    ? getMarketSessionMeta(requestedSession, autoSession.isWeekend)
+    : autoSession;
+
   const normalizedTickers = [...new Set(tickers.map((t) => t.trim().toUpperCase()).filter(Boolean))].slice(0, 5).sort();
-  const cacheKey = `morning-jh-v2:${persona}:${normalizedTickers.join(",") || "default"}`;
+  const cacheKey = `morning-jh-v3:${sessionInfo.session}:${persona}:${normalizedTickers.join(",") || "default"}`;
   const now = Date.now();
   const cached = morningCache.get(cacheKey);
   if (cached && cached.expiresAt > now) {
@@ -357,11 +504,22 @@ export async function getMorningBriefing(
     rates: fxResult.rates,
     watchlistQuotes,
   };
-  const fallback = buildRuleBasedMorningBriefing(input);
+  const fallback = buildRuleBasedMorningBriefing(input, sessionInfo);
+
+  const sessionGuide =
+    sessionInfo.session === "intraday"
+      ? "현재는 한국 주식시장 **장 중(09:00~15:29 KST)**이다. ① 현재 국내 지수 흐름, ② 실시간 환율·아시아 장 동향, ③ 오후장 체크포인트 순서로 브리핑하라."
+      : sessionInfo.session === "post"
+        ? `현재는 한국 주식시장 **${sessionInfo.isWeekend ? "주말 휴장" : "장 후 마감(15:30~23:59 KST)"}**이다. ① 오늘 국내 장 마감 총평, ② 아시아·환율 마감 흐름, ③ 밤사이 미국장·다음 거래일 체크포인트 순서로 브리핑하라.`
+        : "현재는 한국 주식시장 **장 전(00:00~08:59 KST)**이다. ① 간밤 미국 증시 마감, ② 환율·매크로, ③ 오늘 한국/아시아 장 개장 전 체크포인트 순서로 브리핑하라.";
 
   const usd = fxResult.rates.find((r) => r.code === "USD");
   const jpy = fxResult.rates.find((r) => r.code === "JPY");
-  const prompt = `[간밤 미국 지수]
+  const prompt = `[현재 시장 시간대]
+- 구분: ${sessionInfo.label} (${sessionInfo.kstTimeLabel})
+- 작성 가이드: ${sessionGuide}
+
+[간밤 미국 지수]
 ${usIndices.map((i) => `- ${i.name}: ${i.close ?? "N/A"} (${fmtRate(i.changeRate)})`).join("\n") || "데이터 없음"}
 
 [국내·아시아 지수]
@@ -375,7 +533,7 @@ ${watchlistQuotes.length > 0 ? `\n[사용자 관심종목]\n${watchlistQuotes.ma
 [독자 눈높이]
 ${personaMorningHint(persona)}
 
-위 데이터로 오늘 아침 쩐형의 1분 모닝 브리핑 JSON을 반말·능청 톤의 한국어(한글)로 작성해 줘.`;
+위 데이터로 현재 시간대(${sessionInfo.label})에 맞춘 1분 시장 브리핑 JSON을 한국어(한글)로 작성해 줘.`;
 
   const aiResult = await callMorningLlm(MORNING_SYSTEM, prompt, fallback);
   const result = aiResult ?? fallback;

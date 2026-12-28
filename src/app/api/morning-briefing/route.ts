@@ -3,6 +3,8 @@ import { readSharedCache, writeSharedCache } from "@/lib/ai-shared-cache";
 import {
   buildRuleBasedMorningBriefing,
   getMorningBriefing,
+  resolveMarketSession,
+  type MarketSession,
   type MorningBriefing,
 } from "@/lib/morning-briefing";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
@@ -17,15 +19,24 @@ function parsePersonaParam(raw: string | null): Persona {
   return "general";
 }
 
-function morningSharedCacheKey(tickers: string[], persona: Persona): string {
-  const normalized = [...new Set(tickers.map((t) => t.trim().toUpperCase()).filter(Boolean))].slice(0, 5).sort();
-  return `morning:v2-jh:${persona}:${normalized.join(",") || "default"}`;
+function parseSessionParam(raw: string | null): MarketSession | undefined {
+  if (raw === "pre" || raw === "intraday" || raw === "post") return raw;
+  return undefined;
 }
 
-async function computeAndPersistMorning(tickers: string[], persona: Persona): Promise<MorningBriefing> {
-  const briefing = await getMorningBriefing(tickers, persona);
+function morningSharedCacheKey(tickers: string[], persona: Persona, session: MarketSession): string {
+  const normalized = [...new Set(tickers.map((t) => t.trim().toUpperCase()).filter(Boolean))].slice(0, 5).sort();
+  return `morning:v3-jh:${session}:${persona}:${normalized.join(",") || "default"}`;
+}
+
+async function computeAndPersistMorning(
+  tickers: string[],
+  persona: Persona,
+  session: MarketSession,
+): Promise<MorningBriefing> {
+  const briefing = await getMorningBriefing(tickers, persona, session);
   if (briefing.source === "ai") {
-    await writeSharedCache(morningSharedCacheKey(tickers, persona), briefing, {
+    await writeSharedCache(morningSharedCacheKey(tickers, persona, session), briefing, {
       ttlMs: MORNING_CACHE_TTL_MS,
       staleTtlMs: MORNING_STALE_TTL_MS,
     });
@@ -49,14 +60,16 @@ export async function GET(request: Request) {
   const rawTickers = searchParams.get("tickers") ?? "";
   const tickers = parseTickerList(rawTickers, 5);
   const persona = parsePersonaParam(searchParams.get("persona"));
-  const key = morningSharedCacheKey(tickers, persona);
+  const requestedSession = parseSessionParam(searchParams.get("session"));
+  const activeSession = requestedSession ?? resolveMarketSession().session;
+  const key = morningSharedCacheKey(tickers, persona, activeSession);
 
   try {
     const cached = await readSharedCache<MorningBriefing>(key);
     if (cached) {
       if (cached.status === "stale") {
         after(() =>
-          computeAndPersistMorning(tickers, persona).catch(() => {
+          computeAndPersistMorning(tickers, persona, activeSession).catch(() => {
             /* SWR 백그라운드 갱신 실패 무시 */
           }),
         );
@@ -64,7 +77,7 @@ export async function GET(request: Request) {
       return NextResponse.json(cached.payload, { headers: { "Cache-Control": "no-store" } });
     }
 
-    const briefing = await computeAndPersistMorning(tickers, persona);
+    const briefing = await computeAndPersistMorning(tickers, persona, activeSession);
     return NextResponse.json(briefing, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.warn("[api/morning-briefing] 예기치 못한 오류 → 룰베이스 안전 반환:", error);

@@ -1,10 +1,9 @@
 import { NextResponse } from "next/server";
-import type { User } from "@supabase/supabase-js";
+import { isAdminUser, logAdminAudit } from "@/lib/admin-auth";
 import { feedbackPostAdminUpdateSchema, feedbackPostCreateSchema } from "@/lib/api-schemas";
 import { clientIp, rateLimitDistributed } from "@/lib/rate-limit";
 import { requireAuth } from "@/lib/require-auth";
 import { maskApiError, sanitizeRedirectPath, verifySameOrigin } from "@/lib/security";
-import { serverEnv } from "@/lib/server-env";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient as createServerSupabaseClient } from "@/lib/supabase/server";
 
@@ -24,18 +23,6 @@ export type FeedbackPostRow = {
   replied_at: string | null;
   created_at: string;
 };
-
-function isAdminUser(user: User | null): boolean {
-  if (!user) return false;
-  if (user.app_metadata?.role === "admin") return true;
-  const rawAdmins = serverEnv("ADMIN_EMAILS") ?? "";
-  const adminEmails = rawAdmins
-    .split(",")
-    .map((e) => e.trim().toLowerCase())
-    .filter(Boolean);
-  if (adminEmails.length === 0 || !user.email) return false;
-  return adminEmails.includes(user.email.trim().toLowerCase());
-}
 
 function validateGuestContact(type: string | null | undefined, value: string | null | undefined): string | null {
   if (!type) return "연락 수단(전화번호·카카오·구글)을 선택해 주세요.";
@@ -224,6 +211,18 @@ export async function PATCH(request: Request) {
       const message = maskApiError(error, "제보 상태를 업데이트하지 못했습니다.", "feedback/posts:patch");
       return NextResponse.json({ error: message }, { status: 500 });
     }
+
+    await logAdminAudit({
+      actorId: auth.user.id,
+      actorEmail: auth.user.email ?? null,
+      action: "feedback.update",
+      targetType: "feedback_posts",
+      targetId: parsed.data.id,
+      metadata: {
+        status: parsed.data.status ?? null,
+        hasReply: parsed.data.adminReply !== undefined,
+      },
+    });
 
     return NextResponse.json({ ok: true, post: data });
   } catch (error) {

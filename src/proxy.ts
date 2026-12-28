@@ -11,7 +11,7 @@ import { updateSession } from "@/lib/supabase/middleware";
 // ---------------------------------------------------------------------------
 
 // 로그인해야만 볼 수 있는 페이지 경로. 비로그인이면 /onboarding/login으로 리다이렉트.
-const PROTECTED_PAGES = ["/my", "/watchlist", "/alerts"];
+const PROTECTED_PAGES = ["/my", "/watchlist", "/alerts", "/admin"];
 const MFA_PAGE = "/onboarding/verify-mfa";
 const MFA_ALLOWED_PAGES = [MFA_PAGE, "/onboarding/update-password"];
 

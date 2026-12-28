@@ -1,3 +1,15 @@
+# Handoff notes (2026-12-28) — DB Backup 워크플로 인증 실패 장애 [복구 완료]
+
+## 장애 및 복구 현황
+- **워크플로**: `.github/workflows/db-backup.yml` (`DB Backup`)
+- **발생 시각**: 2026-12-28 00:12, 00:16 KST (`52128191339`, `52128699672` — 2회 실패)
+- **실패 단계 / 에러**: `Dump public schema` 단계에서 `pg_dump`가 `password authentication failed for user postgres`로 종료
+- **복구 확인**: 2026-12-28 13:09 KST 수동 실행(`52222059460`) **성공 (26s)** — `db-backups` 브랜치에 `backups/2026-12-28.sql` (**4,345,661 bytes**) 정상 생성 확인 (직전 정상 `2026-12-20.sql`: 4,264,870 bytes)
+- **주의사항**: `backups/2026-12-27.sql` (**905 bytes**)은 테이블이 비어 있는 스텁 파일(`CREATE SCHEMA public;`만 존재)이므로 복구 시 **사용 금지** (`2026-12-28.sql` 이후 정상 백업 사용)
+- **참고(비차단 경고)**: `actions/checkout@v4` Node.js 20 deprecation 안내 출력 중 — 추후 `v5` 이상 업그레이드 검토 가능
+
+---
+
 # Handoff notes (2026-12-07) — 유럽 증시(4대 지수 · 유럽 통합 탭) UI 통합 & E2E 검수
 
 ## 최신 인계 — 유럽 4대 지수 홈 탭 · 현지 뉴스 배지 · 차트 통화/직접 URL 수정 & 프로덕션 E2E (2026-12-07)
