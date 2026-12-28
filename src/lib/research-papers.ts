@@ -1,4 +1,28 @@
+import { XMLParser } from "fast-xml-parser";
+import { decode as decodeHtml } from "he";
 import type { NewsItem } from "./types";
+
+const xmlParser = new XMLParser({
+  ignoreAttributes: false,
+  attributeNamePrefix: "@_",
+  trimValues: true,
+  processEntities: true,
+});
+
+function asArray<T>(value: T | T[] | undefined | null): T[] {
+  if (!value) return [];
+  return Array.isArray(value) ? value : [value];
+}
+
+function xmlNodeText(node: unknown): string {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (node && typeof node === "object") {
+    const rec = node as Record<string, unknown>;
+    if (typeof rec["#text"] === "string" || typeof rec["#text"] === "number") return String(rec["#text"]);
+    if (typeof rec.__cdata === "string") return rec.__cdata;
+  }
+  return "";
+}
 
 export type ResearchPaperItem = {
   title: string;
@@ -24,22 +48,8 @@ const THINK_TANK_SITES =
   "(site:imf.org OR site:bis.org OR site:oecd.org OR site:worldbank.org OR site:nber.org OR site:brookings.edu OR site:piie.com OR site:csis.org OR site:mckinsey.com OR site:bcg.com OR site:goldmansachs.com OR site:jpmorgan.com)";
 
 function cleanXmlText(raw: string): string {
-  return raw
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&#(\d+);/g, (_, d) => {
-      const code = Number.parseInt(d, 10);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : "";
-    })
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => {
-      const code = Number.parseInt(h, 16);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : "";
-    })
+  return decodeHtml(raw.replace(/<[^>]+>/g, " "))
+    .normalize("NFKC")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -100,20 +110,25 @@ export function parseOpenAlexWorks(payload: unknown, limit = 4): ResearchPaperIt
 }
 
 export function parseArxivAtomXml(xml: string, limit = 3): ResearchPaperItem[] {
-  const entries = xml.match(/<entry[\s\S]*?<\/entry>/g) ?? [];
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = xmlParser.parse(xml) as Record<string, unknown>;
+  } catch {
+    return [];
+  }
+  const entries = asArray((parsed.feed as { entry?: unknown } | undefined)?.entry);
   const items: ResearchPaperItem[] = [];
 
   for (const raw of entries) {
-    const pick = (tag: string) => {
-      const m = raw.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`, "i"));
-      return m ? cleanXmlText(m[1]) : "";
-    };
-    const title = pick("title");
-    const link = pick("id");
-    const pubDate = pick("published").slice(0, 10);
-    const abstract = pick("summary");
-    const authorMatches = [...raw.matchAll(/<name>([\s\S]*?)<\/name>/gi)];
-    const authors = authorMatches.slice(0, 3).map((m) => cleanXmlText(m[1])).filter(Boolean);
+    const rec = (raw ?? {}) as Record<string, unknown>;
+    const title = cleanXmlText(xmlNodeText(rec.title));
+    const link = xmlNodeText(rec.id).trim();
+    const pubDate = xmlNodeText(rec.published).slice(0, 10);
+    const abstract = cleanXmlText(xmlNodeText(rec.summary));
+    const authors = asArray(rec.author)
+      .slice(0, 3)
+      .map((a) => cleanXmlText(xmlNodeText((a as { name?: unknown } | undefined)?.name)))
+      .filter(Boolean);
     if (!title || !link) continue;
 
     items.push({
@@ -131,18 +146,21 @@ export function parseArxivAtomXml(xml: string, limit = 3): ResearchPaperItem[] {
 }
 
 export function parseThinkTankRssXml(xml: string, limit = 5): ResearchPaperItem[] {
-  const blocks = xml.match(/<item[\s\S]*?<\/item>/g) ?? [];
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = xmlParser.parse(xml) as Record<string, unknown>;
+  } catch {
+    return [];
+  }
+  const entries = asArray((parsed.rss as { channel?: { item?: unknown } } | undefined)?.channel?.item);
   const items: ResearchPaperItem[] = [];
 
-  for (const raw of blocks) {
-    const pick = (tag: string) => {
-      const m = raw.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`, "i"));
-      return m ? cleanXmlText(m[1]) : "";
-    };
-    const rawTitle = pick("title");
-    const link = pick("link");
-    const pubDate = pick("pubDate");
-    const source = pick("source") || "글로벌 싱크탱크";
+  for (const raw of entries) {
+    const rec = (raw ?? {}) as Record<string, unknown>;
+    const rawTitle = cleanXmlText(xmlNodeText(rec.title));
+    const link = xmlNodeText(rec.link).trim();
+    const pubDate = xmlNodeText(rec.pubDate).trim();
+    const source = cleanXmlText(xmlNodeText(rec.source)) || "글로벌 싱크탱크";
     if (!rawTitle || !link) continue;
 
     const suffix = ` - ${source}`;

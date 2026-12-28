@@ -1,3 +1,4 @@
+import { decode as decodeHtml } from "he";
 import type { NewsItem } from "./types";
 
 /**
@@ -152,21 +153,7 @@ export function jaccardSimilarity(a: Set<string>, b: Set<string>): number {
 }
 
 function decodeHtmlEntities(text: string): string {
-  return text
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => {
-      const code = Number.parseInt(hex, 16);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : "";
-    })
-    .replace(/&#(\d+);/g, (_, dec) => {
-      const code = Number.parseInt(dec, 10);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : "";
-    })
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&amp;/g, "&")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">");
+  return decodeHtml(text);
 }
 
 /** HTML 제거 + 엔티티 디코딩 + 제어/제로폭 문자 제거 + NFKC 전각→반각 정규화 + 공백 정리 */

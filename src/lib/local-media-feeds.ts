@@ -1,3 +1,5 @@
+import { XMLParser } from "fast-xml-parser";
+import { decode as decodeHtml } from "he";
 import type { NewsLanguage } from "./overseas-news-helpers";
 import type { NewsItem } from "./types";
 
@@ -29,50 +31,75 @@ const FETCH_HEADERS = {
 type CachedFeed = { items: NewsItem[]; expiresAt: number };
 const feedCache = new Map<string, CachedFeed>();
 
+const xmlParser = new XMLParser({
+  ignoreAttributes: false,
+  attributeNamePrefix: "@_",
+  trimValues: true,
+  processEntities: true,
+});
+
+function asArray<T>(value: T | T[] | undefined | null): T[] {
+  if (!value) return [];
+  return Array.isArray(value) ? value : [value];
+}
+
+function xmlNodeText(node: unknown): string {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (node && typeof node === "object") {
+    const rec = node as Record<string, unknown>;
+    if (typeof rec["#text"] === "string" || typeof rec["#text"] === "number") return String(rec["#text"]);
+    if (typeof rec.__cdata === "string") return rec.__cdata;
+  }
+  return "";
+}
+
 function cleanText(value: string): string {
-  return value
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&#x27;/gi, "'")
-    .replace(/&#39;/g, "'")
-    .replace(/&amp;/g, "&")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&#(\d+);/g, (_, dec) => {
-      const code = Number(dec);
-      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : " ";
-    })
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
-      const code = parseInt(hex, 16);
-      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : " ";
-    })
+  return decodeHtml(value.replace(/<[^>]+>/g, " "))
     .normalize("NFKC")
     .replace(/\s+/g, " ")
     .trim();
 }
 
-function parseRssXml(xml: string, source: string, language: NewsLanguage): NewsItem[] {
-  const rssBlocks = xml.match(/<item[\s\S]*?<\/item>/g) ?? [];
-  const atomBlocks = rssBlocks.length === 0 ? (xml.match(/<entry[\s\S]*?<\/entry>/g) ?? []) : [];
-  const blocks = rssBlocks.length > 0 ? rssBlocks : atomBlocks;
-  const items: NewsItem[] = [];
-  for (const raw of blocks) {
-    const pick = (tag: string) => {
-      const cdata = raw.match(new RegExp(`<${tag}[^>]*>\\s*<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>\\s*<\\/${tag}>`));
-      if (cdata) return cdata[1];
-      const plain = raw.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`));
-      return plain ? plain[1] : "";
-    };
-    const title = cleanText(pick("title"));
-    let link = pick("link").trim();
-    if (!link) {
-      const atomLink = raw.match(/<link[^>]+href=["']([^"']+)["']/i);
-      if (atomLink) link = atomLink[1].trim();
+function extractNodeLink(node: unknown): string {
+  if (typeof node === "string") return node.trim();
+  const candidates = asArray(node);
+  for (const item of candidates) {
+    if (typeof item === "string" && item.trim()) return item.trim();
+    if (item && typeof item === "object") {
+      const rec = item as Record<string, unknown>;
+      if (typeof rec["@_href"] === "string" && rec["@_href"].trim()) return rec["@_href"].trim();
+      const text = xmlNodeText(rec).trim();
+      if (text) return text;
     }
-    const pubDate = (pick("pubDate") || pick("dc:date") || pick("updated") || pick("published")).trim();
-    const description = cleanText(pick("description") || pick("summary") || pick("content")) || title;
+  }
+  return "";
+}
+
+function parseRssXml(xml: string, source: string, language: NewsLanguage): NewsItem[] {
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = xmlParser.parse(xml) as Record<string, unknown>;
+  } catch {
+    return [];
+  }
+  const rssItems = asArray((parsed.rss as { channel?: { item?: unknown } } | undefined)?.channel?.item);
+  const rdfItems = asArray((parsed["rdf:RDF"] as { item?: unknown } | undefined)?.item);
+  const atomEntries = asArray((parsed.feed as { entry?: unknown } | undefined)?.entry);
+  const records = rssItems.length > 0 ? rssItems : rdfItems.length > 0 ? rdfItems : atomEntries;
+
+  const items: NewsItem[] = [];
+  for (const raw of records) {
+    const rec = (raw ?? {}) as Record<string, unknown>;
+    const title = cleanText(xmlNodeText(rec.title));
+    const link = extractNodeLink(rec.link) || xmlNodeText(rec.id).trim();
+    const pubDate = (
+      xmlNodeText(rec.pubDate) ||
+      xmlNodeText(rec["dc:date"]) ||
+      xmlNodeText(rec.updated) ||
+      xmlNodeText(rec.published)
+    ).trim();
+    const descRaw = xmlNodeText(rec.description) || xmlNodeText(rec.summary) || xmlNodeText(rec.content);
+    const description = cleanText(descRaw) || title;
     if (title && link) {
       items.push({ title, description, link, pubDate, source, language });
     }

@@ -1,4 +1,28 @@
+import { XMLParser } from "fast-xml-parser";
+import { decode as decodeHtml } from "he";
 import type { StockDisclosureItem } from "./stock-signals";
+
+const xmlParser = new XMLParser({
+  ignoreAttributes: false,
+  attributeNamePrefix: "@_",
+  trimValues: true,
+  processEntities: true,
+});
+
+function asArray<T>(value: T | T[] | undefined | null): T[] {
+  if (!value) return [];
+  return Array.isArray(value) ? value : [value];
+}
+
+function xmlNodeText(node: unknown): string {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (node && typeof node === "object") {
+    const rec = node as Record<string, unknown>;
+    if (typeof rec["#text"] === "string" || typeof rec["#text"] === "number") return String(rec["#text"]);
+    if (typeof rec.__cdata === "string") return rec.__cdata;
+  }
+  return "";
+}
 
 const EUROPEAN_SUFFIXES = [".L", ".DE", ".PA", ".AS", ".SW"];
 
@@ -63,22 +87,8 @@ const EU_COMPANY_QUERY_MAP: Record<string, string> = {
 };
 
 function decodeXmlText(raw: string): string {
-  return raw
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&#(\d+);/g, (_, d) => {
-      const code = Number.parseInt(d, 10);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : "";
-    })
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => {
-      const code = Number.parseInt(h, 16);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : "";
-    })
+  return decodeHtml(raw.replace(/<[^>]+>/g, " "))
+    .normalize("NFKC")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -162,18 +172,22 @@ export function parseEuDisclosureRss(
   _companyTerm?: string,
   limit = 5,
 ): StockDisclosureItem[] {
-  const blocks = xml.match(/<item[\s\S]*?<\/item>/g) ?? [];
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = xmlParser.parse(xml) as Record<string, unknown>;
+  } catch {
+    return [];
+  }
+  const entries = asArray((parsed.rss as { channel?: { item?: unknown } } | undefined)?.channel?.item);
   const items: StockDisclosureItem[] = [];
 
-  for (let i = 0; i < blocks.length; i += 1) {
-    const raw = blocks[i];
-    const pick = (tag: string) => {
-      const m = raw.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`, "i"));
-      return m ? decodeXmlText(m[1]) : "";
-    };
-    let title = pick("title").replace(/\s+-\s+(?:Investegate|EQS News|GlobeNewswire|Actusnews|DGAP)$/i, "").trim();
-    const link = pick("link");
-    const pubDate = pick("pubDate");
+  for (let i = 0; i < entries.length; i += 1) {
+    const rec = (entries[i] ?? {}) as Record<string, unknown>;
+    let title = decodeXmlText(xmlNodeText(rec.title))
+      .replace(/\s+-\s+(?:Investegate|EQS News|GlobeNewswire|Actusnews|DGAP)$/i, "")
+      .trim();
+    const link = xmlNodeText(rec.link).trim();
+    const pubDate = xmlNodeText(rec.pubDate).trim();
     if (!title || !link) continue;
 
     // 거래소 안내·휴장일 등 일반 페이지 노이즈만 제외 (RNS/EQS 헤드라인 자체는 회사명을 생략하는 경우가 많음)
