@@ -179,7 +179,7 @@ export function getCountryProviderChain(
     return [
       { kind: "deepseek", model: "deepseek-chat" },
       { kind: "groq", model: GROQ_QWEN_MODEL, reasoningEffort: "none", maxTokens: QWEN_GROQ_MAX_TOKENS },
-      { kind: "nvidia", model: "z-ai/glm-5.3-flash" },
+      { kind: "nvidia", model: "qwen/qwen4-35b-a3b" },
       { kind: "groq", model: groqDefaultModel, reasoningEffort: "low" },
       { kind: "nvidia", model: nvidiaDefaultModel },
       { kind: "gemini", model: geminiDefaultModel },

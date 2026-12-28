@@ -5,6 +5,7 @@ import { requireAuth } from "@/lib/require-auth";
 import { serverEnv, resolveGroqModel, resolveGeminiModel } from "@/lib/server-env";
 import { getPriceForTicker } from "@/lib/krx";
 import { fetchMajorRatesSummary, fetchInternationalRatesSummary } from "@/lib/exim";
+import { crossVerifyBriefing } from "@/lib/briefing-cross-verifier";
 import { verifyAndEnrichBriefing } from "@/lib/briefing-verifier";
 import { formatCurrencyLabel, formatMarketCap, formatPrice } from "@/lib/format";
 import { getNewsMultiSource } from "@/lib/news-sources";
@@ -605,8 +606,8 @@ async function analyzeRaw(
     signalsSummary,
   );
   return withFallbackChain("1단계 원본 분석", [
+    { name: "NVIDIA-Qwen4", hasKey: !!serverEnv("NVIDIA_API_KEY"), call: () => callNvidia(system, prompt, 0.2, { maxTokens: 1500, modelOverride: "qwen/qwen4-35b-a3b", timeoutMs: PRIMARY_NVIDIA_TIMEOUT_MS }) },
     { name: "NVIDIA", hasKey: !!serverEnv("NVIDIA_API_KEY"), call: () => callNvidia(system, prompt, 0.2, { maxTokens: 1500, timeoutMs: PRIMARY_NVIDIA_TIMEOUT_MS }) },
-    { name: "NVIDIA-Lightning", hasKey: !!serverEnv("NVIDIA_API_KEY"), call: () => callNvidia(system, prompt, 0.2, { maxTokens: 1500, modelOverride: "nvidia/nemotron-3.5-lightning-30b-a3b" }) },
     { name: "Groq", hasKey: !!serverEnv("GROQ_API_KEY"), call: () => callGroq(system, prompt, 0.2, { maxTokens: 1500 }) },
     { name: "Gemini", hasKey: !!serverEnv("GEMINI_API_KEY"), call: () => callGemini(system, prompt, { temperature: 0.2 }) },
   ]);
@@ -980,6 +981,30 @@ async function generateAnalysis(userId: string, name: string, ticker: string, to
   });
   if (ungroundedPercentages.length > 0) {
     console.warn(`[analyze] 2단계 출력 미근거 % 수치 감지(${normalizedTicker}):`, ungroundedPercentages.join(", "));
+  }
+
+  // 응답 경로를 막지 않고 after()에서 이종 모델(llama.cpp -> Ollama -> Gemini-Lite -> Groq) 교차검증 실행
+  if (!fallbackUsed) {
+    const priceSummary = `${price.close !== null ? `${price.close}` : "N/A"} ${price.currency ?? "KRW"} (${price.changeRate ?? "N/A"}%)`;
+    const newsTitles = briefingNews.map((item) => item.translatedTitle || item.title);
+    after(async () => {
+      const verdict = await crossVerifyBriefing({
+        stockName: name,
+        ticker: normalizedTicker,
+        priceSummary,
+        newsTitles,
+        rawAnalysis: raw,
+        briefing: verifiedBriefing,
+      });
+      if (verdict && verdict.verdict !== "pass") {
+        console.warn(
+          `[cross-verify:${verdict.verdict}] ${normalizedTicker} (${verdict.verifierProvider}):`,
+          verdict.shortNote || "주의 항목 감지",
+          verdict.unsupportedClaims.length ? verdict.unsupportedClaims : "",
+          verdict.hasInvestmentAdvice ? "[투자권유 의심]" : "",
+        );
+      }
+    });
   }
 
   return {

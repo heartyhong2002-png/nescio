@@ -223,12 +223,12 @@ async function analyzeMarket(indices: MarketIndex[], headlines: MarketHeadline[]
   const system = buildAnalystSystem();
   const prompt = buildAnalysisPrompt(indices, headlines);
   return withFallbackChain("1단계 시장 분석", [
-    { name: "NVIDIA", hasKey: !!serverEnv("NVIDIA_API_KEY"), call: () => callNvidia(system, prompt, 0.2, 2200) },
     {
-      name: "NVIDIA-Lightning",
+      name: "NVIDIA-Qwen4",
       hasKey: !!serverEnv("NVIDIA_API_KEY"),
-      call: () => callNvidia(system, prompt, 0.2, 2200, "nvidia/nemotron-3.5-lightning-30b-a3b"),
+      call: () => callNvidia(system, prompt, 0.2, 2200, "qwen/qwen4-35b-a3b"),
     },
+    { name: "NVIDIA", hasKey: !!serverEnv("NVIDIA_API_KEY"), call: () => callNvidia(system, prompt, 0.2, 2200) },
     { name: "Groq", hasKey: !!serverEnv("GROQ_API_KEY"), call: () => callGroq(system, prompt, 0.2, 2200) },
     { name: "Gemini", hasKey: !!serverEnv("GEMINI_API_KEY"), call: () => callGemini(system, prompt, 0.2) },
   ]);
